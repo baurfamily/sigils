@@ -223,3 +223,100 @@ code: |
   99 [@0]
 error: syntax-error
 stack: [99]
+---
+name: postfix logical operators combine already produced booleans
+confidence: medium
+code: |
+  .false .false &&
+  .false .true &&
+  .true .false &&
+  .true .true &&
+  .false .false ||
+  .false .true ||
+  .true .false ||
+  .true .true ||
+output:
+stack: [false, false, false, true, false, true, true, true]
+---
+name: nested bracketed logical expressions combine comparison results
+confidence: medium
+code: |
+  99
+  [[3 < 4] && [4 < 5]]
+  [[3 > 4] || [4 > 5]]
+output:
+stack: [99, true, false]
+---
+name: bracketed logical operators skip unneeded right hand lookups
+confidence: medium
+code: |
+  99
+  [.false && missing]
+  [.false && .maybe]
+  [.true || missing]
+  [.true || .maybe]
+output:
+stack: [99, false, false, true, true]
+---
+name: true logical and evaluates its required right hand operand
+confidence: medium
+code: |
+  99 [.true && missing]
+error: undefined-variable
+stack: [99]
+---
+name: false logical or evaluates its required right hand operand
+confidence: medium
+code: |
+  99 [.false || missing]
+error: undefined-variable
+stack: [99]
+---
+name: postfix logical operators do not implicitly coerce operands
+confidence: medium
+code: |
+  99 .true 1 &&
+error: type-error
+stack: [99, true, 1]
+---
+name: bracketed logical and requires its evaluated right hand operand to be boolean
+confidence: medium
+code: |
+  99 [.true && 1]
+error: type-error
+stack: [99]
+---
+name: bracketed logical or requires its evaluated right hand operand to be boolean
+confidence: medium
+code: |
+  99 [.false || ""]
+error: type-error
+stack: [99]
+---
+name: logical left operand type is checked before right hand lookup
+confidence: medium
+code: |
+  99 [1 && missing]
+error: type-error
+stack: [99]
+---
+name: logical and underflow preserves its available operand
+confidence: medium
+code: |
+  .true &&
+error: stack-underflow
+stack: [true]
+---
+name: logical or underflow preserves its available operand
+confidence: medium
+code: |
+  .false ||
+error: stack-underflow
+stack: [false]
+---
+name: short circuiting does not excuse malformed expression syntax
+confidence: medium
+code: |
+  99 [.false && ]
+error: syntax-error
+stack: [99]

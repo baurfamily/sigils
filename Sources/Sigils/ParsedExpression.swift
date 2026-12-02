@@ -9,6 +9,8 @@ internal enum BinaryOperation: String, Sendable {
     case greaterOrEqual = ">="
     case equal = "=="
     case notEqual = "<>"
+    case and = "&&"
+    case or = "||"
 }
 
 internal indirect enum ParsedExpression: Sendable {

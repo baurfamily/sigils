@@ -228,7 +228,7 @@ fileprivate struct Parser: Sendable {
             stack.append(try scalar())
         case "+", "-", "*", "/":
             try applyPostfixOperation()
-        case "<", ">", "=":
+        case "<", ">", "=", "&", "|":
             try applyPostfixOperation()
         case "!":
             position += 1
@@ -439,6 +439,12 @@ fileprivate struct Parser: Sendable {
         case .subtract: return try evaluate("-", left: left, right: right)
         case .multiply: return try evaluate("*", left: left, right: right)
         case .divide: return try evaluate("/", left: left, right: right)
+        case .and, .or:
+            guard case .boolean(let lhs) = left, case .boolean(let rhs) = right else {
+                throw error("Logical operators require two booleans; use [value] to coerce",
+                            code: .typeError)
+            }
+            return .boolean(operation == .and ? lhs && rhs : lhs || rhs)
         case .equal, .notEqual:
             switch (left, right) {
             case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null):
@@ -537,6 +543,16 @@ fileprivate struct Parser: Sendable {
             return try variable(named: name, in: scope)
         case .binary(let operation, let left, let right, let start):
             let lhs = try evaluateExpression(left)
+            if operation == .and || operation == .or {
+                instructionStart = start
+                guard case .boolean(let boolean) = lhs else {
+                    throw error("Logical operators require booleans; use [value] to coerce",
+                                code: .typeError)
+                }
+                if (operation == .and && !boolean) || (operation == .or && boolean) {
+                    return lhs
+                }
+            }
             let rhs = try evaluateExpression(right)
             instructionStart = start
             return try evaluateOperation(operation, left: lhs, right: rhs)

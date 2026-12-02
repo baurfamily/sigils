@@ -268,8 +268,21 @@ intermediate values on the caller stack; source text is not arbitrarily reordere
 
 A single operand `[value]` explicitly coerces to boolean: zero, empty string,
 and null are false; other numbers and nonempty strings are true; booleans remain
-unchanged. Functions and error values cannot coerce. Logical `&&`/`||`,
-user-defined infix calls, and operator overloading are not implemented.
+unchanged. Functions and error values cannot coerce.
+
+Logical `&&` and `||` require boolean operands, with no implicit coercion.
+Bracketed expressions short-circuit: `[.false && missing]` is `.false`, and
+`[.true || missing]` is `.true`, without looking up `missing`. A required operand
+must evaluate to a boolean; skipped operands must still have valid expression
+syntax. Continue using explicit nesting instead of precedence:
+
+```text
+[[x <> 5] && [x <> 3]]
+```
+
+Postfix `.true .false &&` combines already-evaluated values; it cannot skip
+instructions that produced them. Both operands are validated before consumption.
+User-defined infix calls and operator overloading are not implemented.
 
 ### Conditional execution
 

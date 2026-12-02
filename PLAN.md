@@ -241,10 +241,10 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
    Keep these documents as proposals, not executable specifications.
-8. The first boolean/expression/conditional pass is implemented: all 52 new cases
+8. The first boolean/expression/conditional pass is implemented: all 64 new cases
    pass without expectation changes. Exercise first-match chains, explicit
-   conditional invocation, and direct gates before expanding logical operators
-   or infix calls. Loops are the next language-design focus.
+   conditional invocation, direct gates, and short-circuit logical operators
+   before expanding infix calls. Loops are the next language-design focus.
 9. Design bounded stack segments and array construction, then tuples and simple
    anonymous records. Decide value ownership, element order, and failure boundaries
    before adding stack-consuming/collection loops. Use these to replace repeated
@@ -329,12 +329,12 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   while `{ ... }` constructs and pushes a closure without running its body. Normal
   function stack/capture rules remain unchanged; `->:x` writes the lexical parent.
   Unbraced single-branch gates execute directly in the surrounding scope.
-- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 52
+- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 64
   medium-confidence review cases split by boolean/expression and conditional behavior
-  for the first pass. All 52 cases pass with designer-approved expectations;
-  the complete suite has 181 enforced passes and 11 low-confidence passes.
+  for the first pass. All 64 cases pass with designer-approved expectations;
+  the complete suite has 193 enforced passes and 11 low-confidence passes.
   Direct YAML boolean stack assertions are supported, with focused tooling tests.
-  Logical short-circuit rules and malformed skipped branches still need decisions.
+  Broader syntax validation of malformed skipped conditional bodies remains open.
   Review cases now cover explicit calls, conditional closure construction/storage,
   direct unbraced gates, ordered first-match chains, and invoking a function
   returned by a selected factory. Most invocation examples use outer `!(? ... )`;
@@ -379,7 +379,11 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   scanner preserves lazy function-body instruction parsing. Chain condition
   grammar and function-definition boundaries are checked when locating branches;
   body instructions and name lookups execute only when selected/invoked.
-  Logical short-circuit operators and user-defined infix calls remain deferred.
+  Logical operators use boolean-only operands: postfix combines existing values;
+  bracketed `&&`/`||` short-circuit without evaluating or resolving skipped operands.
+  Expression syntax is still parsed on both sides. Twelve approved cases cover
+  truth tables, nested comparisons, lazy lookup, strict types, underflow, and
+  malformed expression syntax. User-defined infix calls remain deferred.
   Expression/direct conditional nesting is capped at 128; calls retain the
   existing recursion/depth guard. No loop, array, or boundary implementation is
   bundled into this pass.
@@ -400,8 +404,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   infix arithmetic. Decide whether operands are literals/reads/nested expressions
   only, whether `@index` copies or moves there, and whether calls or side effects
   are allowed. A boundary alone does not determine operand evaluation semantics.
-- Decide short-circuit behavior for `&&`/`||`. Even without precedence, correct
-  short-circuiting requires parsing without eagerly executing the skipped operand.
+- `&&`/`||` now short-circuit in bracketed expressions, parsing without eagerly
+  executing the skipped operand; postfix forms combine already-evaluated booleans.
   `||` must remain distinguishable from an empty pipe array.
 - Treat `(? condition then else)` as a lazy control form, not an ordinary
   eagerly evaluated tuple. Unchosen calls/bodies must not run; choose whether the

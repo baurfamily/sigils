@@ -418,22 +418,41 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Stack boundaries, arrays, tuples, and iteration
 
-- The designer's latest preferred form is `|` to start a segment and attached `|>`
-  to close and collect it, visually echoing `->`. A distinct `<|` opener is not
+- Boundary-case drafting decisions: ordinary reads observe null at a boundary
+  without removing it or crossing into earlier values, including storage and
+  arithmetic. Collection and bounded-input calls without a boundary use the
+  entire stack instead of reporting a missing-boundary error. Empty stacks are
+  valid sources: collection produces an empty array, and bounded calls receive
+  an empty private stack (normal body/return underflow rules still apply).
+  Bounded functions use `<|` to consume
+  the nearest segment and marker, and `?<|` to preserve both while copying values;
+  existing fixed output counts and append-order rules apply. Indexed access and
+  fixed-count inputs at boundaries remain outside this first case set.
+  Collection syntax is now decided: `|>name` collects directly into storage,
+  analogous to `->name`; `|<` collects into one array left on the stack.
+  `| 1 2 3 |>items` and `| 1 2 3 |< ->items` are equivalent.
+  Bare `|>` is missing a storage destination, not an array push.
+- `Spec/TestCases/09.00-boundaries-and-arrays.yml` and
+  `09.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
+  Runtime and nested-array YAML decoding are not implemented yet; do not change
+  expectations to accommodate missing support. Preserve the existing case baseline.
+  Array values use nested YAML sequences; raw marker assertions, cross-submission
+  open boundaries, and copied-input state after failure need focused interpreter
+  tests when implementing. Array printing/equality/indexing, fixed-count input
+  interactions with boundaries, loops, and arbitrary returns remain separate.
+- The designer's latest preferred form is `|` to start a segment, attached `|>name`
+  to collect into storage, and `|<` to collect onto the stack. A distinct `<|` opener is not
   required: lookahead can distinguish a new bare boundary from the compound closer.
   Bare boundaries can still support consumers such as the hypothetical average.
   Reconcile earlier `|...| ->name` and inline bare-pipe examples with this direction;
-  they do not establish an additional agreed closing form. Decide whether `|>`
-  pushes a collected array for ordinary `->name` storage or also supports a direct
-  destination, and whether it closes the nearest live runtime boundary or a lexical
-  opener. Nested unclosed boundaries are the important semantic question, not
-  whether the opener needs a second symbol.
-- The designer leans toward a closer collecting back to the nearest open boundary,
-  and toward ordinary operations encountering a boundary coercing it to the
-  existing null value rather than failing (`| !print` would emit nothing).
-  These boundary semantics remain under discussion: decide whether the operation
-  consumes the marker or merely observes null while preserving it, whether deeper
-  values remain inaccessible, and how an eventual closer behaves after consumption.
+  they do not establish an additional closing form. Closers consume the nearest
+  live boundary and its segment, not a statically paired lexical opener. Nested
+  unclosed boundaries are the semantic concern, not a special opening symbol.
+- The designer selected closers that collect back to the nearest open boundary,
+  and ordinary operations that observe the existing null value at a boundary
+  rather than removing it or crossing into earlier values (`| !print` emits nothing).
+  Explicit closers and consuming bounded inputs remove their boundary; ordinary
+  reads leave it available for later collection.
   Keep the marker distinguishable internally from an actual null array element.
   A retained boundary must not make exhaustion-based loops repeat forever by
   returning null indefinitely; termination needs an explicit boundary-aware rule.
@@ -485,7 +504,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   `(<| ... )` iterates an isolated source. The designer decided that loop `<|`
   consumes the segment into isolation, reserving `?<|` for preserving the source.
   This follows the existing `<N` consuming / `?<N` copying distinction; the
-  corresponding bounded function-input extension remains proposed.
+  corresponding bounded function-input extension is now included in review cases.
 - Distinguish the invocation's private input stack from each iteration's working
   stack and accumulated outputs. Copying an entire segment once does not itself
   prevent the loop from reading its own results if the body pushes onto that copy.

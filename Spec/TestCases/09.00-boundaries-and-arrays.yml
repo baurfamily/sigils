@@ -1,0 +1,241 @@
+# Designer review cases; boundary/array runtime support is not implemented yet.
+# |>name collects and stores; |< collects and pushes one array.
+# Both consume the nearest boundary, preserving values' bottom-to-top order.
+# Without a boundary, they collect the entire stack, including an empty stack.
+# Nested YAML sequences denote array values; the spec runner needs support for them.
+# Bare markers are structural, not actual null values. Ordinary reads see null
+# without removing a marker or reaching earlier values.
+---
+name: collecting storage removes the segment from the surrounding stack
+confidence: medium
+code: |
+  99 | 1 2 3 |>items
+  items
+output:
+stack: [99, [1, 2, 3]]
+---
+name: collecting read leaves one array on the surrounding stack
+confidence: medium
+code: |
+  99 | 1 2 3 |<
+output:
+stack: [99, [1, 2, 3]]
+---
+name: collecting storage is equivalent to collecting read followed by storage
+confidence: medium
+code: |
+  | 1 2 3 |>direct
+  | 1 2 3 |< ->separate
+  direct separate
+output:
+stack: [[1, 2, 3], [1, 2, 3]]
+---
+name: nested stored segments do not automatically become nested arrays
+confidence: medium
+commentary: |
+  |>hundreds removes the inner segment and stores its array in a variable,
+  leaving no array on the outer segment. Only 10 and 30 remain for |>tens.
+code: |
+  99
+  | 10
+    | 100 200 |>hundreds
+    30
+  |>tens
+  tens hundreds
+output:
+stack: [99, [10, 30], [100, 200]]
+---
+name: nested collecting reads create nested array values
+confidence: medium
+code: |
+  99
+  |
+    | 1 2 |<
+    | 3 4 |<
+  |>pairs
+  pairs
+output:
+stack: [99, [[1, 2], [3, 4]]]
+---
+name: a collecting read closes the nearest remaining boundary
+confidence: medium
+commentary: |
+  The first |< replaces the inner segment with [2, 3], leaving it as one value
+  in the outer segment. The second |< collects 1, that array, and 4 together.
+code: |
+  99 | 1 | 2 3 |< 4 |<
+output:
+stack: [99, [1, [2, 3], 4]]
+---
+name: an empty segment can be collected into storage
+confidence: medium
+code: |
+  | |>empty
+  empty
+output:
+stack: [[]]
+---
+name: an empty collecting read pushes an empty array
+confidence: medium
+code: |
+  | |<
+output:
+stack: [[]]
+---
+name: spaced boundaries can nest empty arrays without using logical or
+confidence: medium
+commentary: |
+  The spaces keep the two opening markers distinct from the || operator.
+  The first |< pushes an empty array; the second collects that single array.
+code: |
+  | | |< |<
+output:
+stack: [[[]]]
+---
+name: arrays retain heterogeneous scalar values in their original order
+confidence: medium
+code: |
+  | 1 "two" .null .true .false |>items
+  items
+output:
+stack: [[1, "two", null, true, false]]
+---
+name: ordinary computations inside a segment contribute their results
+confidence: medium
+code: |
+  99 | 1 2 + 4 * |>computed
+  computed
+output:
+stack: [99, [12]]
+---
+name: stack boundaries do not introduce a lexical variable scope
+confidence: medium
+code: |
+  10 ->x
+  | 20 ->x x |>items
+  x items
+output:
+stack: [20, [20]]
+---
+name: rebinding an array does not alter an earlier read
+confidence: medium
+code: |
+  | 1 2 |>items
+  items
+  | 3 4 |>items
+  items
+output:
+stack: [[1, 2], [3, 4]]
+---
+name: printing at a boundary observes null without consuming the boundary
+confidence: medium
+code: |
+  99 | !print 1 |>items
+  items
+output:
+stack: [99, [1]]
+---
+name: peek storage at a boundary stores null without pushing a value or removing the boundary
+confidence: medium
+commentary: |
+  ?->nothing binds the observed null but leaves no actual null on the stack.
+  The later variable read pushes null; the collected segment contains only 1.
+code: |
+  99 | ?->nothing 1 |>items
+  nothing items
+output:
+stack: [99, null, [1]]
+---
+name: consuming storage at a boundary also stores null without pushing a value or removing the boundary
+confidence: medium
+commentary: |
+  ->nothing also leaves the structural marker intact, despite being a consuming
+  read. Reading nothing explicitly pushes actual null into the segment, so it
+  becomes array data. The final nothing read pushes a separate null beside items.
+code: |
+  99 | ->nothing
+  nothing |>items
+  nothing items
+output:
+stack: [99, null, [null]]
+---
+name: arithmetic at a boundary does not consume earlier values
+confidence: medium
+commentary: |
+  + consumes 2, then observes null at the boundary instead of reaching 99.
+  The result is actual null, which is pushed above the marker and collected.
+code: |
+  99 | 2 + |>items
+  items
+output:
+stack: [99, [null]]
+---
+name: both missing arithmetic operands can observe the same preserved boundary
+confidence: medium
+commentary: |
+  Neither operand read removes the marker, so both observe null. Unlike those
+  reads, + produces an actual null value, which becomes the array's sole element.
+code: |
+  99 | + |>items
+  items
+output:
+stack: [99, [null]]
+---
+name: actual null data is retained rather than mistaken for a boundary
+confidence: medium
+code: |
+  99 | .null 1 + 2 |>items
+  items
+output:
+stack: [99, [null, 2]]
+---
+name: collecting read without a boundary collects the entire stack
+confidence: medium
+code: |
+  99 1 2 |<
+output:
+stack: [[99, 1, 2]]
+---
+name: collecting storage without a boundary collects the entire stack
+confidence: medium
+code: |
+  99 1 2 |>items
+  items
+output:
+stack: [[99, 1, 2]]
+---
+name: collecting read on an empty stack pushes an empty array
+confidence: medium
+code: |
+  |<
+output:
+stack: [[]]
+---
+name: collecting storage on an empty stack stores an empty array
+confidence: medium
+code: |
+  |>items
+  items
+output:
+stack: [[]]
+---
+name: collecting storage requires an attached destination
+confidence: medium
+code: |
+  99 |>
+error: missing-attached-destination
+stack: [99]
+---
+name: collecting storage does not accept a detached destination
+confidence: medium
+code: |
+  99 |> items
+error: missing-attached-destination
+stack: [99]
+---
+name: collecting storage rejects an invalid destination
+confidence: medium
+code: |
+  99 |>1
+error: invalid-destination
+stack: [99]

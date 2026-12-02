@@ -1,0 +1,179 @@
+# Designer review cases; loop initialization is not implemented yet.
+# A top-level ; separates once-only initialization from the repeated body.
+# Select the source first, then run initialization on the private working stack,
+# even for empty input. No source element is supplied until initialization ends.
+# Push each element above the carried state and apply the existing iteration
+# carry contract. On empty input, apply the final return contract to initial state.
+# Parentheses introduce no lexical scope; initialization uses ordinary bindings.
+# No ; means no initialization phase: existing unseeded cases remain unchanged.
+# Repetition-loop initialization, label restart interactions, multiple separators,
+# and ~ defaulting semantics are outside this first case set.
+---
+name: seeded array reduction supplies the first arithmetic operand
+confidence: medium
+commentary: |
+  Initialization leaves 0 before the first element arrives. The body then sees
+  [0, 1], [1, 2], and [3, 3]. >1 carries each sum and finally returns scalar 6.
+code: |
+  99 | 1 2 3 |< (0; +)>1
+output:
+stack: [99, 6]
+---
+name: seeded reduction returns its initial value for an empty array
+confidence: medium
+commentary: |
+  Initialization runs even though no body iterations occur. Its 0 satisfies
+  >1 without changing the unseeded empty-loop output-shortfall rule.
+code: |
+  99 | |< (0; +)>1
+output:
+stack: [99, 0]
+---
+name: a product reduction chooses its own identity rather than an implicit zero
+confidence: medium
+code: |
+  | 2 3 4 |< (1; *)>1
+  | |< (1; *)>1
+output:
+stack: [24, 1]
+---
+name: initialized segment loops retain top-first traversal
+confidence: medium
+commentary: |
+  Appending digits makes order visible: 0 becomes 3, then 32, then 321.
+  Initialization is not another element of the unread source.
+code: |
+  99 | 1 2 3 |(0; ->element 10 * element +)>1
+output:
+stack: [99, 321]
+---
+name: initialization runs exactly once before nonempty iteration
+confidence: medium
+code: |
+  | 1 2 3 |< (
+    "initialize" !print
+    0;
+    +
+  )>1
+output: "initialize"
+stack: [6]
+---
+name: empty input still executes initializer effects without executing the body
+confidence: medium
+code: |
+  | |< (
+    "initialize" !print
+    7;
+    !missing
+  )>1
+output: "initialize"
+stack: [7]
+---
+name: multiple initial values support sum and count as carried state
+confidence: medium
+commentary: |
+  Initial state is [sum, count] = [0, 0]. Each new element is pushed on top.
+  The body consumes the three values and reconstructs [updated sum, updated count].
+  >2 carries that pair and returns both values after the last iteration.
+code: |
+  | 4 10 7 |< (
+    0 0;
+    ->element ->count ->sum
+    sum element +
+    count 1 +
+  )>2
+output:
+stack: [21, 3]
+---
+name: empty input returns multiple initial values in their original order
+confidence: medium
+code: |
+  | |< (10 20; !missing)>2
+output:
+stack: [10, 20]
+---
+name: array collection returns include retained initial state
+confidence: medium
+commentary: |
+  >| retains everything, including the initial value. It is not a special
+  accumulator slot that disappears when results are packaged.
+code: |
+  | 1 2 3 |< (99; ->element element element *)>|
+output:
+stack: [[99, 1, 4, 9]]
+---
+name: empty array collection returns package the initial working stack
+confidence: medium
+code: |
+  | |< (10 20; !missing)>|
+output:
+stack: [[10, 20]]
+---
+name: empty segment collection returns bound the initial values
+confidence: medium
+commentary: |
+  The result gets its own boundary even though there were no source elements.
+  The final |< must collect 7 without also collecting the caller's 99.
+code: |
+  99 | |(7; !missing)>| |<
+output:
+stack: [99, [7]]
+---
+name: initialization uses surrounding bindings even when the source is empty
+confidence: medium
+commentary: |
+  The initializer creates initialized in the surrounding lexical scope.
+  The repeated-body binding element is never created.
+code: |
+  | |< (
+    42 ->initialized;
+    ->element
+  )
+  initialized
+output:
+stack: [42]
+---
+name: source selection precedes initialization and missing input prevents its effects
+confidence: medium
+code: |
+  ("initialize" !print 0; +)>1
+output:
+error: stack-underflow
+stack: []
+---
+name: initialization has no access to unread source values
+confidence: medium
+commentary: |
+  Selecting the source consumes its array, but does not put its elements on the
+  working stack yet. + therefore fails in initialization. Neither the array nor
+  its unread elements are restored; caller prefix 99 remains.
+code: |
+  99 | 1 2 3 |< (+; !missing)>1
+output:
+error: stack-underflow
+stack: [99]
+---
+name: initialization errors preserve preceding effects but return no partial state
+confidence: medium
+code: |
+  99 | |< (
+    7 ->initialized
+    "before" !print
+    123
+    !missing;
+    !missingBody
+  )>1
+output: "before"
+error: unknown-function
+stack: [99]
+---
+name: initialization does not waive an unsatisfied final return count
+confidence: medium
+commentary: |
+  The initializer supplies only one value. Empty input executes no body that
+  could supply another, so >2 still reports a shortfall rather than padding null.
+code: |
+  99 | |< (0; 1)>2
+output:
+error: stack-underflow
+stack: [99]

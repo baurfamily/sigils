@@ -1,0 +1,325 @@
+# Designer review cases; loops are not implemented yet.
+# (...) consumes a top array (or scalar singleton), visiting left-to-right.
+# |(...) consumes the nearest segment, or whole stack, visiting top-to-bottom.
+# Unread source elements are isolated from the iteration's working stack.
+# Each element is pushed above retained working values; parentheses add no scope.
+# No annotation or >0 discards working values after each iteration.
+# >N carries only the top N values; >| carries everything.
+# At completion, >N returns N values directly; >| packages an array for (...)
+# or a bounded result segment for |(...). Collect segment results to check markers.
+# Explicit seeding and source-preserving loops remain outside this first case set.
+---
+name: array loops visit elements from left to right
+confidence: medium
+code: |
+  | 1 2 3 |< (->element element !print)
+output: |
+  1
+  2
+  3
+stack: []
+---
+name: segment loops visit elements from top to bottom
+confidence: medium
+code: |
+  99 | 1 2 3 |(->element element !print)
+output: |
+  3
+  2
+  1
+stack: [99]
+---
+name: collecting a segment changes its default loop traversal
+confidence: medium
+commentary: |
+  Collection keeps the array in stored order [1, 2, 3]. The subsequent array
+  loop therefore visits 1 first, unlike a loop over the original live segment.
+code: |
+  99 | 1 2 3 |< (->element element !print)
+output: |
+  1
+  2
+  3
+stack: [99]
+---
+name: segment loops without a marker consume the whole stack
+confidence: medium
+code: |
+  1 2 3 |(->element element !print)
+output: |
+  3
+  2
+  1
+stack: []
+---
+name: ordinary loops consume only the top value
+confidence: medium
+commentary: |
+  The scalar 7 supplies one iteration. The earlier 99 is not an implicit source
+  or working operand and stays on the caller stack.
+code: |
+  99 7 (1 +)>|
+output:
+stack: [99, [8]]
+---
+name: a scalar null supplies one iteration rather than an empty source
+confidence: medium
+code: |
+  .null (->element)
+  element
+output:
+stack: [null]
+---
+name: empty array loops do not execute their bodies
+confidence: medium
+code: |
+  99 | |< ("unexpected" !print)
+output:
+stack: [99]
+---
+name: empty segment loops do not execute their bodies
+confidence: medium
+code: |
+  99 | |("unexpected" !print)
+output:
+stack: [99]
+---
+name: an absent ordinary loop input fails before entering the body
+confidence: medium
+commentary: |
+  Unlike an empty array, there is no top value to select. No body output occurs.
+code: |
+  ("unexpected" !print)
+output:
+error: stack-underflow
+stack: []
+---
+name: loop storage writes ordinary surrounding bindings
+confidence: medium
+commentary: |
+  ->element is normal storage, not an implicitly scoped loop declaration.
+  Each iteration rebinds the same name; its final value remains visible.
+code: |
+  99 ->element
+  | 1 2 3 |< (->element)
+  element
+output:
+stack: [3]
+---
+name: empty loops leave existing bindings unchanged
+confidence: medium
+code: |
+  99 ->element
+  | |< (->element)
+  element
+output:
+stack: [99]
+---
+name: explicit closure calls give each iteration fresh local bindings
+confidence: medium
+commentary: |
+  ->element is inside the invoked closure, so it does not overwrite the outer
+  element binding. Bare braces without ! would only construct a closure.
+code: |
+  99 ->element
+  | 1 2 3 |(
+    !{ ->element element !print }
+  )
+  element
+output: |
+  3
+  2
+  1
+stack: [99]
+---
+name: loop-created closures use existing snapshot captures
+confidence: medium
+commentary: |
+  Each closure snapshots the then-current element binding, even though the
+  loop uses one surrounding scope. Unpacking and invoking them later yields
+  1, 2, 3 rather than three reads of the final element.
+code: |
+  | 1 2 3 |< (->element { element })>|
+  !{<|
+    ->third ->second ->first
+    !first !second !third
+  }>3
+output:
+stack: [1, 2, 3]
+---
+name: loops discard working values by default
+confidence: medium
+commentary: |
+  Each body computes a square, but no carry annotation retains it. Successful
+  body computations do not implicitly become caller-stack results.
+code: |
+  99 | 1 2 3 |< (->element element element *)
+output:
+stack: [99]
+---
+name: explicit zero carry discards every iteration result
+confidence: medium
+code: |
+  99 | 1 2 3 |(->element element element *)>0
+output:
+stack: [99]
+---
+name: fixed carry prunes old results after each iteration
+confidence: medium
+commentary: |
+  The working stacks finish as [1], then [1, 4], then [4, 9].
+  >1 keeps only each top square, so completion returns scalar 9, not a history.
+code: |
+  | 1 2 3 |< (->element element element *)>1
+output:
+stack: [9]
+---
+name: fixed carry keeps multiple values while dropping older working values
+confidence: medium
+commentary: |
+  Each body appends the current element and ten times that element. >2 drops
+  earlier carried pairs and finally returns 3 and 30 as separate scalar values.
+code: |
+  | 1 2 3 |< (->element element element 10 *)>2
+output:
+stack: [3, 30]
+---
+name: collection carry retains all mapped array results
+confidence: medium
+commentary: |
+  Only the new element is consumed by ->element. Earlier squares remain below
+  it, growing the working stack to [1, 4, 9]. >| packages the final array.
+code: |
+  | 1 2 3 |< (->element element element *)>|
+output:
+stack: [[1, 4, 9]]
+---
+name: collection carry retains mapped segment results in visitation order
+confidence: medium
+commentary: |
+  Segment visitation produces 9, 4, 1. >| returns those values behind a new
+  marker, so the final |< collects only the results and leaves 99 untouched.
+code: |
+  99 | 1 2 3 |(->element element element *)>| |<
+output:
+stack: [99, [9, 4, 1]]
+---
+name: retained results never become unread source elements
+confidence: medium
+commentary: |
+  If the growing results were mistaken for new inputs, this would not finish.
+  The isolated source supplies exactly the original three elements.
+code: |
+  0 ->visits
+  | 1 2 3 |< (
+    visits 1 + ->visits
+  )>|
+  visits
+output:
+stack: [[1, 2, 3], 3]
+---
+name: nested arrays remain single elements during iteration
+confidence: medium
+code: |
+  | | 1 2 |< | 3 |< |< ()>|
+output:
+stack: [[[1, 2], [3]]]
+---
+name: empty array collection return produces one empty array
+confidence: medium
+code: |
+  99 | |< ()>|
+output:
+stack: [99, []]
+---
+name: empty segment collection return preserves an empty result boundary
+confidence: medium
+commentary: |
+  The empty output marker prevents the final |< from collecting 99.
+code: |
+  99 | |()>| |<
+output:
+stack: [99, []]
+---
+name: empty whole-stack segment loops also return an empty bounded result
+confidence: medium
+code: |
+  |(7)>| |<
+output:
+stack: [[]]
+---
+name: fixed carry on empty input reports an output shortfall
+confidence: medium
+code: |
+  99 | |< ()>1
+output:
+error: stack-underflow
+stack: [99]
+---
+name: a body that consumes its only value cannot satisfy fixed carry
+confidence: medium
+commentary: |
+  The first element is bound successfully, leaving an empty working stack.
+  >1 then fails; unread elements from the consumed array are not restored.
+code: |
+  99 | 1 2 3 |< (->element)>1
+output:
+error: stack-underflow
+stack: [99]
+---
+name: a first-element-initialized reduction feeds its return into the next step
+confidence: medium
+commentary: |
+  The first iteration keeps its element unchanged. Later iterations add the
+  previous retained sum to the newly pushed element. This avoids changing +
+  underflow behavior or inventing an explicit seed-input spelling.
+code: |
+  .true ->first
+  | 1 2 3 |< (
+    (? first !{ .false ->:first } !{ + })
+  )>1
+output:
+stack: [6]
+---
+name: unseeded arithmetic still requires two working operands
+confidence: medium
+code: |
+  99 | 1 2 3 |< (+)>1
+output:
+error: stack-underflow
+stack: [99]
+---
+name: private iteration reads cannot consume caller prefix values
+confidence: medium
+commentary: |
+  The first !print consumes the selected top element 2. The second has no
+  working value and must fail instead of consuming the caller's protected 99.
+code: |
+  99 | 1 2 |(!print !print)
+output: "2"
+error: stack-underflow
+stack: [99]
+---
+name: loop body failures preserve output and ordinary writes but return no values
+confidence: medium
+code: |
+  99 | 1 2 |(
+    ->element
+    element !print
+    !missing
+  )>|
+output: "2"
+error: unknown-function
+stack: [99]
+---
+name: an enclosing closure can select less than the loop carries
+confidence: medium
+commentary: |
+  The loop retains two values for its last step. The surrounding private
+  function returns just the top one, separating iteration state from final output.
+code: |
+  | 1 2 3 |< !{<1
+    (->element element element 10 *)>2
+  }>1
+output:
+stack: [30]

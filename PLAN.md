@@ -240,7 +240,15 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    function-aware Step Into/Out before expanding the debugger.
    `Samples/fibonacci.sigils` and `Samples/factorial.sigils` now exercise returning
    stateful closures with live lexical writes. Their drivers repeat calls explicitly;
-   arbitrary-input calculations can now use loops; revising these samples is optional.
+   preserve them as closure examples. Separate `Samples/fibonacci-loop.sigils`
+   and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
+   and guarded repetition for both computation and printing, with no retained
+   state between calls.
+   Follow up explicitly on recursion: discuss direct and mutual calls, self-name
+   lookup, fresh call-frame bindings, depth limits and failure-state ownership,
+   and whether tail-call optimization belongs in the first pass. Add
+   designer-approved specs before changing the current recursion guard, then
+   add third Fibonacci/factorial samples alongside the closure and loop versions.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
@@ -255,7 +263,8 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    array operations, then tuples and simple anonymous records. Source selection,
    loop carry/return contracts, guards, labeled repetition, and collection
    initialization are implemented. Exercise variable-length algorithms before
-   extending these rules; optionally replace repeated sample driver calls.
+   extending these rules; loop-based numeric samples now complement the original
+   explicitly repeated closure drivers.
 10. Add optional named call arguments and signature/default binding rules on top of
     records. Design conditional dispatch separately after two-way branching; it
     depends on copied-stack and short-circuit/first-match decisions, not on classes.

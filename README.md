@@ -589,6 +589,8 @@ Runnable scripts live in [Samples](Samples):
 ```sh
 swift run sigils run Samples/fibonacci.sigils
 swift run sigils run Samples/factorial.sigils
+swift run sigils run Samples/fibonacci-loop.sigils
+swift run sigils run Samples/factorial-loop.sigils
 swift run sigils run Samples/vector-dot-product.sigils
 swift run sigils run Samples/three-reading-statistics.sigils
 swift run sigils run Samples/moving-average.sigils
@@ -600,6 +602,13 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   `0, 1, 1, 2, 3, 5, 8, 13, 21, 34`, one number per line.
 - [Factorial](Samples/factorial.sigils) prints 0! through 6!:
   `1, 1, 2, 6, 24, 120, 720`, one number per line.
+- [Loop Fibonacci](Samples/fibonacci-loop.sigils) and
+  [loop factorial](Samples/factorial-loop.sigils) print the same sequences using
+  reusable `!fibonacci` and `!factorial` functions, each consuming one nonnegative
+  integer and returning its result. Both computation and printing use guarded
+  repetition loops. The zero-input cases return `0` and `1` respectively,
+  without entering the computation body. Change the driver's upper bound to
+  print more terms; these examples do not validate inputs outside their domain.
 - [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
   or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
   compare the same vectors through both call forms; the others show squared
@@ -627,15 +636,15 @@ because array printing is not implemented. Inspect them in Studio, for example:
 swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/head-and-tail.sigils
 ```
 
-The Fibonacci and factorial factories return a stateful anonymous function.
+The original Fibonacci and factorial factories return a stateful anonymous function.
 Each call returns the current
 term and advances live bindings in its retained defining scope. The computation
 is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
 The original driver calls remain explicitly repeated to illustrate closures;
-loops are now available, but recursion is still unsupported. These are useful non-trivial closure examples,
-not yet arbitrary-input `fib(n)` or `factorial(n)` functions. Values still use
+the separate loop examples instead compute each requested term from scratch,
+without retained state between calls. Recursion is still unsupported. Values use
 `Double`; sufficiently large terms lose integer precision or overflow.
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.

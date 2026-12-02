@@ -208,3 +208,23 @@ func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int) {
         .array([.array([])]),
     ])
 }
+
+@Test(arguments: ["fibonacci", "factorial"])
+func numericLoopSamplesPrintSequencesAndSupportIndependentCalls(name: String) throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/\(name)-loop.sigils"), encoding: .utf8
+    )
+    let sequence = name == "fibonacci"
+        ? [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+        : [1, 1, 2, 6, 24, 120, 720]
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute("99\n" + source) == sequence.map { "\($0)\n" }.joined())
+    #expect(interpreter.stack == [.number(99)])
+    _ = try interpreter.execute("0 !\(name) 10 !\(name) 1 !\(name)")
+    #expect(interpreter.stack == [
+        .number(99), .number(name == "fibonacci" ? 0 : 1),
+        .number(name == "fibonacci" ? 55 : 3_628_800), .number(1),
+    ])
+}

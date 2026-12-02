@@ -267,6 +267,14 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Lexical and parser groundwork
 
+- Emerging language principle: parentheses group or control execution without
+  introducing a lexical scope; braces define a function/closure with its own
+  invocation scope. `{ ... }` captures a callable value without running the body;
+  `!{ ... }` invokes it with fresh locals. A direct conditional gate introduces
+  neither a scope nor a hidden closure. Stack isolation is a separate ownership
+  concern and does not itself require a new variable scope.
+  Explore the same distinction for loops before deciding their variable bindings,
+  iteration persistence, or capture behavior; those loop rules are not settled.
 - Establish explicit token/context rules for `|` versus `||`, `<`/`>` comparisons
   versus function counts and `<<`/`>>` records, `?` inspection versus `(?`
   control forms, and colon scope hints versus field labels and qualified names.
@@ -288,9 +296,14 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   expressions. Decide whether empty brackets remain a collection special case or
   whether pipe arrays supersede that proposal. Neither form is implemented.
 - The designer decided on `.true`/`.false` boolean literals, with no general enum
-  machinery in the initial implementation. Unknown dot names should report an
-  error rather than imply undeclared enum cases. Bare `true`/`false` remain ordinary
+  machinery in the initial implementation. Unknown dot names have valid literal
+  syntax but fail name lookup; the proposed category is `name-lookup-error`,
+  distinct from malformed syntax and existing variable/function lookup errors.
+  The runtime/spec decoder needs that category before its review case can run.
+  Bare `true`/`false` remain ordinary
   identifiers. General enum cases and type inference remain separate future topics.
+  The designer also selected `.null` as an explicit literal for the existing null
+  value; no new absence type or `.nothing` alias is introduced.
   The current number grammar requires a leading digit, so `0.5` and `.true` can
   coexist without ambiguity; future `.5` numbers or dot member access need rules.
 - Single quotes, `#` comments, and detached `-> isTrue` appear in examples but are
@@ -303,6 +316,62 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Booleans, expressions, and two-way conditionals
 
+- First-pass case-design decisions: conditions require booleans, but single-operand
+  `[value]` explicitly coerces to boolean: zero, empty string, and null are false;
+  other numbers/nonempty strings are true; booleans are unchanged; functions and
+  error values are rejected.
+  Else is optional; false with no else does nothing. Bracket operands initially
+  allow literals, variable reads, and nested binary expressions, not calls or
+  `@` reads. Equality covers numbers, strings, booleans, and null with mismatched
+  types reporting an error; ordering is numeric only. The designer selected explicit
+  function invocation for conditional branches: `!{ ... }` invokes with fresh locals,
+  while `{ ... }` constructs and pushes a closure without running its body. Normal
+  function stack/capture rules remain unchanged; `->:x` writes the lexical parent.
+  Unbraced single-branch gates execute directly in the surrounding scope.
+- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 45
+  medium-confidence review cases split by boolean/expression and conditional behavior
+  for the first pass. Runtime support is not implemented; new failures are expected
+  until the designer reviews the cases and authorizes implementation. Existing
+  cases must continue passing. Boolean outcomes are observed through branches,
+  leaving direct YAML boolean stack assertions for the tooling implementation.
+  Logical short-circuit rules and malformed skipped branches still need decisions.
+  Review cases now cover explicit calls, conditional closure construction/storage,
+  direct unbraced gates, ordered first-match chains, and invoking a function
+  returned by a selected factory. Most invocation examples use outer `!(? ... )`;
+  a few retain `(? ... !{ ... })` to demonstrate both equivalent invocation forms.
+- Conditional entries now use whitespace, not commas:
+  `(? condition !{ then-body } !{ else-body })` invokes functions; substituting
+  bare `{ ... }` selects a closure value instead. Conditions are bounded
+  expressions/reads/literals; multi-branch entries use explicit body boundaries.
+- The current review direction extends `(?` to ordered condition/body pairs with an optional
+  final unconditional body: first match wins and later conditions/bodies are
+  skipped. An unbraced single-branch gate executes all remaining instructions
+  through `)`, so `(? condition !first !second)` runs both calls when true and
+  does not mean then/else. No implicit function wrapper or block scope is introduced.
+  This may supersede the separate exclusive-dispatch sketch, not all-match dispatch.
+- The condition-result case asserts that evaluating a condition consumes its
+  boolean for branch selection without leaking it onto the caller stack; it does
+  not consume the variable binding. `!missing` in an unselected branch tests
+  skipped lookup/execution, not skipped syntax checking: the call has valid syntax.
+  Whether malformed skipped code is diagnosed remains a separate open decision.
+- The designer supports `!(? ... )`: evaluate the conditional and invoke the
+  single callable produced by its selected branch. No matching branch produces
+  no stack values, not `.null`, and triggers no invocation. A selected branch
+  producing zero/multiple values or a non-callable must not cause an unrelated
+  existing stack value to be invoked; exact error behavior needs review cases.
+  `!(? condition { body })` can therefore match `(? condition !{ body })`.
+  A selected explicit call may be a factory: `!(? condition !{ { body } })`
+  invokes the factory first, then the returned closure. The outer `!` is one
+  additional invocation, not an override of the branch's own execution policy.
+  This is agreed design direction, not implemented runtime support; parentheses
+  introduce no implicit variable scope and closure capture rules still apply.
+- Bracket implementation proposal: parse a valid binary expression and lower its
+  operands and operation to the same execution primitives as postfix instructions,
+  using an isolated evaluation stack. Do not reorder raw text or arbitrarily accept
+  `[1 2 3]` as an executable shuffle. Such lowering could eventually support explicit
+  user-defined infix calls, but operator naming/overloading, argument/return rules,
+  and short-circuit logic require separate agreement. First-pass bracketed-call
+  restrictions remain unchanged pending that discussion.
 - Add a boolean runtime value, explicit equality/ordering rules, postfix comparisons
   (`>`, `<=`, `==`, and the rest of the agreed set), and logical operators. Decide
   mixed-type comparison, callable equality, null/error handling, and strict booleans
@@ -316,7 +385,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Decide short-circuit behavior for `&&`/`||`. Even without precedence, correct
   short-circuiting requires parsing without eagerly executing the skipped operand.
   `||` must remain distinguishable from an empty pipe array.
-- Treat `(? condition, then, else)` as a proposed lazy control form, not an ordinary
+- Treat `(? condition then else)` as a lazy control form, not an ordinary
   eagerly evaluated tuple. Unchosen calls/bodies must not run; choose whether the
   selected entry is invoked or returned as a value, optional-else behavior, branch
   stack sharing/outputs, condition consumption, and failure/side-effect rules.

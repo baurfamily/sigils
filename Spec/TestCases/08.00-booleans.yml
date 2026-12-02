@@ -1,0 +1,164 @@
+# Designer review cases; boolean/expression runtime support is not implemented.
+# Boolean results are observed through branches so scalar expectations suffice.
+# Direct YAML boolean stack assertions will need spec-runner support.
+# name-lookup-error is a proposed new error category, not yet in the runtime.
+---
+name: boolean literals can be stored and read
+confidence: medium
+code: |
+  .true ->yes
+  .false ->no
+  !(? yes { 1 } { 0 })
+  !(? no { 0 } { 2 })
+output:
+stack: [1, 2]
+---
+name: bare boolean spellings remain ordinary variable names
+confidence: medium
+code: |
+  10 ->true
+  20 ->false
+  true false
+output:
+stack: [10, 20]
+---
+name: explicit null literal pushes the existing null value
+confidence: medium
+code: |
+  99 .null
+output:
+stack: [99, null]
+---
+name: unknown dot value has valid syntax but fails name lookup
+confidence: medium
+code: |
+  99 .maybe
+error: name-lookup-error
+stack: [99]
+---
+name: explicit numeric coercion distinguishes zero and nonzero values
+confidence: medium
+code: |
+  !(? [0] { 0 } { 1 })
+  !(? [-2] { 2 } { 0 })
+  !(? [0.5] { 3 } { 0 })
+output:
+stack: [1, 2, 3]
+---
+name: explicit string coercion distinguishes empty and nonempty values
+confidence: medium
+code: |
+  !(? [""] { 0 } { 1 })
+  !(? ["false"] { 2 } { 0 })
+  !(? ["0"] { 3 } { 0 })
+output:
+stack: [1, 2, 3]
+---
+name: explicit coercion preserves booleans and maps null to false
+confidence: medium
+code: |
+  !(? [.true] { 1 } { 0 })
+  !(? [.false] { 0 } { 2 })
+  !(? [.null] { 0 } { 3 })
+output:
+stack: [1, 2, 3]
+---
+name: coercing a function value is a type error
+confidence: medium
+code: |
+  { } ->callable
+  99 [callable]
+error: type-error
+stack: [99]
+---
+name: postfix comparisons consume operands in existing stack order
+confidence: medium
+code: |
+  99 10 20 > ->greater
+  10 20 <= ->lessOrEqual
+  !(? greater { 0 } { 1 })
+  !(? lessOrEqual { 2 } { 0 })
+output:
+stack: [99, 1, 2]
+---
+name: bracketed numeric comparisons leave intermediate values off the stack
+confidence: medium
+code: |
+  99
+  !(? [3 < 4] { 1 } { 0 })
+  !(? [4 >= 4] { 2 } { 0 })
+  !(? [4 > 5] { 0 } { 3 })
+output:
+stack: [99, 1, 2, 3]
+---
+name: equality supports strings booleans numbers and null
+confidence: medium
+code: |
+  .null ->nothing
+  !(? ["a" == "a"] { 1 } { 0 })
+  !(? [.true == .false] { 0 } { 2 })
+  !(? [3 == 3] { 3 } { 0 })
+  !(? [.null == nothing] { 4 } { 0 })
+output:
+stack: [1, 2, 3, 4]
+---
+name: mismatched equality types report a type error
+confidence: medium
+code: |
+  99 1 "1" ==
+error: type-error
+stack: [99, 1, "1"]
+---
+name: string ordering is not implicitly enabled
+confidence: medium
+code: |
+  99 "a" "b" <
+error: type-error
+stack: [99, "a", "b"]
+---
+name: comparison underflow preserves its available operand
+confidence: medium
+code: |
+  10 >
+error: stack-underflow
+stack: [10]
+---
+name: explicitly nested arithmetic and comparison need no precedence rules
+confidence: medium
+code: |
+  99
+  !(? [[[3 * 3] / [1 + 2]] == 3] { 1 } { 0 })
+output:
+stack: [99, 1]
+---
+name: bracketed expressions can read variables
+confidence: medium
+code: |
+  10 ->left
+  20 ->right
+  99 [left + right]
+output:
+stack: [99, 30]
+---
+name: compound infix expressions require explicit nesting
+confidence: medium
+code: |
+  99 [1 + 2 * 3]
+error: syntax-error
+stack: [99]
+---
+name: bracketed calls are outside the first pass
+confidence: medium
+code: |
+  {:f "not run" !print 1 }
+  99 [!f]
+error: syntax-error
+output:
+stack: [99]
+---
+name: bracketed stack reads are outside the first pass
+confidence: medium
+code: |
+  99 [@0]
+error: syntax-error
+stack: [99]

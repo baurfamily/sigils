@@ -1,0 +1,241 @@
+# Designer review cases; conditional runtime support is not implemented yet.
+# (? condition then else) uses whitespace, not commas, between its entries.
+# !{ ... } invokes a function; { ... } constructs and pushes a closure.
+# Most invocation examples use !(? ... ) to run the selected callable.
+# Unbraced single-branch gates execute instructions directly in the caller scope.
+# !missing is syntactically valid: skipped branches must not resolve/invoke it.
+# These cases do not decide syntax checking of malformed unselected bodies.
+---
+name: true condition invokes only its selected branch
+confidence: medium
+code: |
+  99
+  !(? .true { "then" !print 1 } { !missing })
+output: "then"
+stack: [99, 1]
+---
+name: false condition invokes only its selected branch
+confidence: medium
+code: |
+  99
+  !(? .false { !missing } { "else" !print 2 })
+output: "else"
+stack: [99, 2]
+---
+name: false condition without else leaves caller state unchanged
+confidence: medium
+code: |
+  99
+  !(? .false { !missing })
+output:
+stack: [99]
+---
+name: true condition without else invokes its branch
+confidence: medium
+code: |
+  99
+  !(? .true { 1 })
+output:
+stack: [99, 1]
+---
+name: condition result is consumed without leaking onto the caller stack
+confidence: medium
+commentary: |
+  Reading condition normally pushes its boolean value. Here that value is used
+  only to select a branch, not left between the caller's 99 and the branch's 1.
+  The variable binding itself is not consumed.
+code: |
+  .true ->condition
+  99
+  !(? condition { 1 })
+output:
+stack: [99, 1]
+---
+name: selected branch uses the caller stack
+confidence: medium
+code: |
+  99 10 20
+  (? .true !{ + })
+output:
+stack: [99, 30]
+---
+name: anonymous branch writes use fresh local bindings
+confidence: medium
+code: |
+  10 ->x
+  !(? .true { 20 ->x x })
+  x
+output:
+stack: [20, 10]
+---
+name: explicit parent write updates the surrounding binding
+confidence: medium
+code: |
+  10 ->x
+  (? .true !{ 20 ->:x })
+  x
+output:
+stack: [20]
+---
+name: selected named call follows normal invocation rules
+confidence: medium
+code: |
+  {:chosen "chosen" !print 7 }
+  !(? .true { !chosen } { !missing })
+output: "chosen"
+stack: [7]
+---
+name: nested conditionals preserve lexical parent access
+confidence: medium
+code: |
+  10 ->x
+  !(? .true {
+    20 ->x
+    !(? .false { !missing } { :x ::x })
+  })
+output:
+stack: [20, 10]
+---
+name: selected branch failure retains output and shared stack prefix
+confidence: medium
+code: |
+  99
+  (? .true !{ "before" !print 1 ->:x + })
+  100
+error: stack-underflow
+output: "before"
+stack: [99]
+---
+name: nonboolean number condition is rejected without running a branch
+confidence: medium
+code: |
+  99
+  !(? 1 { "not run" !print })
+error: type-error
+output:
+stack: [99]
+---
+name: nonboolean string condition is rejected
+confidence: medium
+code: |
+  99
+  !(? "yes" { 1 })
+error: type-error
+stack: [99]
+---
+name: nonboolean null condition is rejected
+confidence: medium
+code: |
+  99
+  !(? .null { 1 })
+error: type-error
+stack: [99]
+---
+name: missing condition variable does not execute either branch
+confidence: medium
+code: |
+  99
+  !(? missing { 1 } { 2 })
+error: undefined-variable
+stack: [99]
+---
+name: missing condition and branch is malformed
+confidence: medium
+code: |
+  99 (? )
+error: syntax-error
+stack: [99]
+---
+name: unattached conditional question mark is malformed
+confidence: medium
+code: |
+  99 ( ? .true !{ 1 })
+error: syntax-error
+stack: [99]
+---
+name: selected closure is stored without executing its body
+confidence: medium
+code: |
+  99
+  (? .true { "later" !print 7 }) ->saved
+output:
+stack: [99]
+---
+name: conditionally constructed closure can be invoked later
+confidence: medium
+code: |
+  (? .true { "later" !print 7 }) ->saved
+  !saved
+output: "later"
+stack: [7]
+---
+name: conditional closure keeps normal snapshot and live capture behavior
+confidence: medium
+code: |
+  10 ->x
+  (? .true { x :x }) ->saved
+  20 ->x
+  !saved
+output:
+stack: [10, 20]
+---
+name: false gate does not construct or invoke a closure
+confidence: medium
+code: |
+  99
+  (? .false { !missing })
+output:
+stack: [99]
+---
+name: unbraced gate executes directly in the surrounding scope
+confidence: medium
+code: |
+  0 ->x
+  (? .true 1 ->x x !print)
+  x
+output: "1"
+stack: [1]
+---
+name: unbraced gate can execute several calls without treating one as else
+confidence: medium
+code: |
+  {:first "first" !print }
+  {:second "second" !print }
+  (? .true !first !second)
+output: |
+  first
+  second
+stack: []
+---
+name: conditional chain selects the first matching branch only
+confidence: medium
+code: |
+  10 ->value
+  !(?
+    [value < 0] { !missing }
+    [value == 10] { "ten" !print 10 }
+    missing { "not reached" !print }
+    { "default" !print }
+  )
+output: "ten"
+stack: [10]
+---
+name: conditional chain invokes its default when all conditions are false
+confidence: medium
+code: |
+  99
+  !(?
+    .false { !missing }
+    [0] { !missing }
+    { "default" !print 1 }
+  )
+output: "default"
+stack: [99, 1]
+---
+name: outer invocation runs a function returned by the selected factory
+confidence: medium
+code: |
+  99
+  !(? .true !{ { "returned function" !print 7 } })
+output: "returned function"
+stack: [99, 7]

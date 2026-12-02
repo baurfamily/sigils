@@ -237,10 +237,264 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    `Samples/fibonacci.sigils` and `Samples/factorial.sigils` now exercise returning
    stateful closures with live lexical writes. Their drivers repeat calls explicitly;
    arbitrary-input calculations still need agreed control-flow mechanics.
-7. Decide array construction/grouping, then loops and control flow; add cases
-   incrementally rather than treating uncertain examples as finalized syntax.
-8. Verify Linux and Windows builds and interactive behavior, then add continuous
+7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
+   and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
+   keywords, parentheses, pipes, bracketed expressions, and attached call options.
+   Keep these documents as proposals, not executable specifications.
+8. Add approved boolean and postfix comparison cases, then explicitly bracketed
+   binary expressions and lazy two-way conditionals. This can unlock useful
+   branching without waiting for arrays or an object system.
+9. Design bounded stack segments and array construction, then tuples and simple
+   anonymous records. Decide value ownership, element order, and failure boundaries
+   before adding stack-consuming/collection loops. Use these to replace repeated
+   driver calls in the Fibonacci/factorial samples once loop behavior is agreed.
+10. Add optional named call arguments and signature/default binding rules on top of
+    records. Design conditional dispatch separately after two-way branching; it
+    depends on copied-stack and short-circuit/first-match decisions, not on classes.
+11. Revisit named structs, construction, receiver dispatch, and value/reference
+    types only after the smaller pieces work. Add cases incrementally with designer
+    permission; do not treat illustrative snippets as approved expectations.
+12. Verify Linux and Windows builds and interactive behavior, then add continuous
    platform checks once a hosting/CI setup is chosen.
+
+## New design proposals: collections, calls, and flow control
+
+Sources: `Spec/collection_ideas.md` and `Spec/flow_control.md`. Neither document
+changes confirmed behavior on its own. Preserve the symbol-only keyword goal;
+the stack can remain the default data path without forcing literal fields and
+optional configuration through it. The phases below are a suggested order for
+discussion and designer-approved cases, not approval of any syntax or semantics.
+
+### Lexical and parser groundwork
+
+- Establish explicit token/context rules for `|` versus `||`, `<`/`>` comparisons
+  versus function counts and `<<`/`>>` records, `?` inspection versus `(?`
+  control forms, and colon scope hints versus field labels and qualified names.
+  Prefix lookahead and context are sufficient in principle; the current parser
+  dispatches characters directly and has no shared tokenization layer.
+- Parentheses are proposed for tuples `(a, b)`, conditionals `(? ...)`, dispatch
+  `?(...)`, and historical loops `( ... )`. Choose a distinguishing rule for
+  each before implementing any ambiguous bare-parenthesis form. Commas also
+  conflict with the older brainstorm's array-construction shorthand.
+  The designer wants to explore a shared mental/structural model before assigning
+  more delimiters; an attached control sigil may be enough to distinguish forms.
+  A possible direction, not a decision, is parentheses for grouped entries with
+  a leading sigil choosing evaluation policy. The designer confirmed `(?` as the
+  flow-control introducer; the earlier `?(` dispatch sketch should be reconciled
+  with that direction, not treated as a second agreed introducer.
+  Keep ordinary tuple construction distinct from lazy branch execution. Historical
+  bare loops need a distinguishing rule from tuples, not necessarily new delimiters.
+- `[]` was historically an empty-array literal, but brackets now delimit infix
+  expressions. Decide whether empty brackets remain a collection special case or
+  whether pipe arrays supersede that proposal. Neither form is implemented.
+- The designer decided on `.true`/`.false` boolean literals, with no general enum
+  machinery in the initial implementation. Unknown dot names should report an
+  error rather than imply undeclared enum cases. Bare `true`/`false` remain ordinary
+  identifiers. General enum cases and type inference remain separate future topics.
+  The current number grammar requires a leading digit, so `0.5` and `.true` can
+  coexist without ambiguity; future `.5` numbers or dot member access need rules.
+- Single quotes, `#` comments, and detached `-> isTrue` appear in examples but are
+  not supported. Detached storage contradicts confirmed attached-destination
+  behavior; record these as illustrative inconsistencies, not parser changes.
+- Add shared delimiter/string/comment handling before expanding literal syntax:
+  the function-body scanner currently balances braces and skips only double-quoted
+  strings. New quoting/comments must not make it mistake text braces for code.
+  Preserve original locations, lazy branch execution, and successful-prefix errors.
+
+### Booleans, expressions, and two-way conditionals
+
+- Add a boolean runtime value, explicit equality/ordering rules, postfix comparisons
+  (`>`, `<=`, `==`, and the rest of the agreed set), and logical operators. Decide
+  mixed-type comparison, callable equality, null/error handling, and strict booleans
+  versus truthiness. Swift's current `Value` equality is not a language-level rule.
+- Bracketed expressions evaluate operands without leaking intermediate values onto
+  the caller stack. Start with one binary operation per bracket pair and explicit
+  nested brackets, as proposed; do not add implicit precedence or reinstate general
+  infix arithmetic. Decide whether operands are literals/reads/nested expressions
+  only, whether `@index` copies or moves there, and whether calls or side effects
+  are allowed. A boundary alone does not determine operand evaluation semantics.
+- Decide short-circuit behavior for `&&`/`||`. Even without precedence, correct
+  short-circuiting requires parsing without eagerly executing the skipped operand.
+  `||` must remain distinguishable from an empty pipe array.
+- Treat `(? condition, then, else)` as a proposed lazy control form, not an ordinary
+  eagerly evaluated tuple. Unchosen calls/bodies must not run; choose whether the
+  selected entry is invoked or returned as a value, optional-else behavior, branch
+  stack sharing/outputs, condition consumption, and failure/side-effect rules.
+- A pipe-delimited condition that produces one boolean needs a defined extraction
+  rule, not accidental array truthiness. Resolve the stray `l[` and the mismatch
+  between `response` and `continue` in the illustrative examples before case writing.
+  Input/prompt support is a separate feature, not a prerequisite for conditionals.
+
+### Stack boundaries, arrays, tuples, and iteration
+
+- The designer's latest preferred form is `|` to start a segment and attached `|>`
+  to close and collect it, visually echoing `->`. A distinct `<|` opener is not
+  required: lookahead can distinguish a new bare boundary from the compound closer.
+  Bare boundaries can still support consumers such as the hypothetical average.
+  Reconcile earlier `|...| ->name` and inline bare-pipe examples with this direction;
+  they do not establish an additional agreed closing form. Decide whether `|>`
+  pushes a collected array for ordinary `->name` storage or also supports a direct
+  destination, and whether it closes the nearest live runtime boundary or a lexical
+  opener. Nested unclosed boundaries are the important semantic question, not
+  whether the opener needs a second symbol.
+- The designer leans toward a closer collecting back to the nearest open boundary,
+  and toward ordinary operations encountering a boundary coercing it to the
+  existing null value rather than failing (`| !print` would emit nothing).
+  These boundary semantics remain under discussion: decide whether the operation
+  consumes the marker or merely observes null while preserving it, whether deeper
+  values remain inaccessible, and how an eventual closer behaves after consumption.
+  Keep the marker distinguishable internally from an actual null array element.
+  A retained boundary must not make exhaustion-based loops repeat forever by
+  returning null indefinitely; termination needs an explicit boundary-aware rule.
+- Boundaries should be distinguished from null data. Decide whether markers are
+  visible/indexable/movable values or protected stack metadata, whether `@index`
+  and private/shared function inputs can cross them, whether a consumer removes
+  the boundary, and what empty segments, underflow, nesting, and partial failure do.
+  Specify loop termination explicitly rather than swallowing arbitrary body errors.
+- Keep arrays as single values when collected; nested arrays are not automatically
+  implied by a nested boundary stored in a separate variable. The example using
+  `|...| ->@0` contains a designer-confirmed typo, not a proposal to change indexed
+  replacement or introduce syntax. Keep `->@0` unchanged; correct the illustration
+  only after collection construction is settled and document edits are authorized.
+  The designer likes pipes both as one-sided boundaries and paired delimiters,
+  but wants to avoid awkward interactions. Explore the preferred `| ... |>` form
+  before introducing more compound delimiters. Also settle `||`: logical OR versus
+  two adjacent bare boundaries; the older empty-array spelling is not yet agreed.
+- Tuples `(a, b, ...)` are directly constructed values, not temporary public-stack
+  pushes. Settle zero/one-element syntax, element evaluation/order, heterogeneous
+  members, and tuple-versus-array operations. Proposed `!tuple` consumes a default
+  count, with an optional count override. The designer confirmed that `n` is the
+  number of items consumed and the three-item example should say `n: 3`, not `2`.
+  Element order and the default count still need agreement before creating cases.
+- Once segment/collection consumption is clear, revisit the historical stack and
+  array loops, accumulator returns, predicates, stop markers, and collection returns.
+  Distinguish tuples from loops explicitly. Recursion remains a separate decision;
+  branching by itself does not remove the runtime's recursion guard.
+- The designer wants bounded consumers such as `| 10 20 30 !average` to consume
+  their boundary, while ordinary operations may observe null without removing it.
+  Explore an explicit loop input declaration `(<| ... )`, analogous to function
+  input annotations, rather than deriving termination from a body's failed read.
+  This is a proposal, not decided syntax; its relationship to the agreed `(?`
+  flow-control introducer and ordinary tuples still needs resolution.
+- The designer corrected the squaring example: `| 1 2 3` should produce `9 4 1`,
+  consuming inputs top-first in ordinary stack order. The earlier `1 4 9` was a
+  typo, not a request for bottom-to-top traversal.
+  Separate unread input from iteration outputs so a produced square cannot become
+  the next iteration's input. Decide per-iteration stack/return rules,
+  empty/missing-boundary behavior, and ownership/state after a body error.
+  Examples with `-> x` remain illustrative; confirmed storage is attached `->x`.
+  An eventual array `!reverse` operation is a future idea, not approved behavior.
+- A possible shared model, not an implementation decision, is to let boundary
+  segments and array values supply the same ordered iteration interface. The
+  consumer explicitly owns/removes a segment boundary; ordinary scalar operations
+  do not. This permits convenience without requiring arrays and live stack
+  segments to have identical representation, aliasing, or mutation semantics.
+- Latest discussion proposes reusing private-function stack behavior for bounded
+  inputs: `{:name<| ...}` obtains all values back to the nearest boundary, while
+  `(<| ... )` iterates an isolated source. The designer decided that loop `<|`
+  consumes the segment into isolation, reserving `?<|` for preserving the source.
+  This follows the existing `<N` consuming / `?<N` copying distinction; the
+  corresponding bounded function-input extension remains proposed.
+- Distinguish the invocation's private input stack from each iteration's working
+  stack and accumulated outputs. Copying an entire segment once does not itself
+  prevent the loop from reading its own results if the body pushes onto that copy.
+  Explore top-first, one-item private invocations per iteration, with outputs
+  appended separately; multi-item iteration and accumulators remain open.
+- Variable-length input does not imply variable-length output: existing `}>1`
+  can still return one computed result from a bounded-input function. Returning
+  the entire remaining private stack as separate caller entries versus packaging
+  it as one array needs explicit, distinct return policies; no spelling is chosen.
+  Consuming loop ownership preserves the earlier destructive squaring example
+  and boundary-consuming intent. For source-preserving iteration, still decide
+  result placement relative to the retained boundary.
+- The designer proposes equivalent iteration for `myArray (->element ... )`,
+  `| 10 20 30 (<| ->element ... )`, and
+  `| 10 20 30 |> (->element ... )`, with identical element order and body behavior.
+  Recommended source distinction: ordinary `(->element ... )` consumes the array
+  value on top; explicit `(<| ... )` consumes the segment to a boundary. No
+  automatic scalar-to-boundary fallback is needed. Reading `myArray` first pushes
+  a value, so consuming it does not erase the variable's stored array.
+- Next discussion is loop returns: distinguish selecting each iteration's outputs
+  from packaging the accumulated results as separate stack entries or one array.
+  Candidate `)>N` could select the top N outputs per iteration, analogous to
+  private function returns, but must not silently mean accumulator carry or total
+  loop output count. Reconcile with historical accumulator proposals before approval.
+  The designer selected no returned values by default; loop results require an
+  explicit return annotation. Earlier unannotated squaring examples therefore
+  need an annotation when converted to approved cases. Per-iteration versus
+  aggregate annotation semantics, array-return spelling, empty-loop behavior,
+  and reducers remain undecided.
+- Consider a future explicit operation that pushes to the parent stack from
+  inside a private loop or function, independently of declared returns. The
+  designer raised this for later discussion, not as a decision or implementation
+  request. Syntax, parent identity, result ordering, and failure effects are deferred.
+
+### Anonymous records and optional named arguments
+
+- Do another one or two design passes on flow syntax, pipe boundaries, and boolean
+  literals before starting structs. None of these clarifications authorizes runtime
+  implementation or changes to behavior cases yet.
+- `<<name: value, ...>>` proposes a record/dictionary-like value, with shorthand
+  `<<font, size, style>>` reading matching local bindings. Settle duplicate/unknown
+  fields, key syntax, field access, ordering/equality, nesting, and whether values
+  are expressions or literals/reads only. Inline pipe computation needs a separate
+  evaluation context if it must not disturb the caller's working stack.
+- Attached `!name<<...>>` would supply optional configuration separately from the
+  primary stack operands. Parse the attachment before executing the call: today
+  `!name` executes immediately, so parsing a suffix afterwards would be too late.
+  Retain ordinary positional/private stack ownership unless explicitly revised.
+- `{:name<1 >(font, size, style) ...}` and named primary inputs such as `<(str)`
+  require a new signature grammar. Decide defaults and required/optional status,
+  parameter scope/binding, conflicts with captured locals, evaluation timing,
+  and interaction with the existing trailing `}>count` return declaration.
+- Passing an existing record needs a chosen syntax; `>>saved<<` is only a question
+  in the design doc. Do not commit the runtime to reversed delimiters yet.
+  Font/style printing is a syntax illustration, not approval for rich-text console
+  output or a change to the portable plain-text `!print` built-in.
+
+### Conditional dispatch and named types
+
+- Proposed `?(<2 ...)>1` consumes inputs and gives each condition a copy. Define
+  whether clauses are first-match or all-match: "each matching tuple" suggests the
+  latter, but the example expects only `greater` despite an unconditional default.
+  Decide default placement/eligibility, per-clause false paths, condition-result
+  cardinality, selected body ownership, result merging, and output shortfall.
+  Copied stacks do not isolate explicit outer writes, printed output, or future
+  reference objects; define which effects survive unsuccessful predicates.
+- Named `<<StyledString ...>>` types propose required fields, defaults, methods,
+  quick construction, and possible coercion. Resolve record/type distinction and
+  construction before visibility, static members, type annotations, or classes.
+- `!StyledString:print` requires qualified-name parsing; `StyledString:"World"`
+  requires constructor/conversion rules. Neither follows from current `:name`
+  lexical-parent access. Built-in `!print` currently wins over a local callable,
+  so receiver-based dispatch requires an explicit lookup/precedence policy.
+- Do not reuse `{:name}` versus `{name}` for visibility without revisiting current
+  behavior: the first binds a local callable and the second is an anonymous function
+  whose body starts by reading `name`. Colon is not currently an export marker.
+- Swift value structs/arrays are a natural basis for copied records and arrays;
+  copy-on-write can avoid eager copying. Reference classes are a larger semantic
+  addition: decide aliasing, mutation, capture copy depth, cycles/lifetime, and
+  threading/Sendable guarantees before promising reference behavior.
+  The designer explicitly prefers named structs first and deferring reference
+  classes, while retaining classes as a longer-term design topic.
+
+### Runtime and tooling considerations across phases
+
+- Small comparison/value additions can extend the current interpreter. Compound
+  expressions, lazy branches, records, and eventual loops justify a shared tokenizer
+  and parsed block/expression representation rather than more ad hoc scanners.
+  Avoid forcing a whole-program eager parse that changes successful-prefix behavior;
+  decide separately when malformed skipped bodies should be diagnosed.
+- Calls currently run synchronously inside one debugger instruction. Loops and
+  dispatch should have resumable execution frames and agreed stepping granularity
+  before becoming long-running instructions; otherwise Stop cannot interrupt them.
+- Extend YAML expected values, REPL formatting, and Studio value/type displays with
+  each new value type. The current spec decoder accepts numbers, strings, and null,
+  not language boolean/tuple/array/record expectations.
+- Retained closure environments currently discover callable references only through
+  stack/binding values and callable captures. Collections/records containing closures
+  must participate in that traversal or their live defining scopes could be lost
+  between submissions. Reference objects would additionally require cycle handling.
 
 ## Design notes to revisit
 

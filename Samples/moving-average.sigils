@@ -1,0 +1,21 @@
+{:makeMovingAverage3<1
+  ->window
+
+  {<1
+    ->next
+
+    :window !{<|
+      ->latest ->middle ->oldest
+      middle latest next
+    }>3 |< ->:window
+
+    :window !{<| + + 3 / }>1
+  }>1
+}>1
+
+| 10 12 14 |!makeMovingAverage3 ->average
+
+16 !average !print
+18 !average !print
+20 !average !print
+22 !average !print

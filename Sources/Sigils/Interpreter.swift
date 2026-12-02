@@ -6,6 +6,10 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case null
     case error(LanguageError)
     case function(FunctionValue)
+    case boolean(Bool)
+    case array([Value])
+    // Structural stack entry; ordinary reads observe null, never this marker.
+    case boundary
 
     public var description: String {
         switch self {
@@ -20,6 +24,15 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
             return "err:<\(error.code.rawValue), \(error.line)>"
         case .function(let function):
             return function.description
+        case .boolean(let boolean):
+            return boolean ? ".true" : ".false"
+        case .array(let elements):
+            return "[" + elements.map { element in
+                if case .string(let text) = element { return String(reflecting: text) }
+                return element.description
+            }.joined(separator: ", ") + "]"
+        case .boundary:
+            return "|"
         }
     }
 }
@@ -35,6 +48,7 @@ public enum ErrorCode: String, Sendable {
     case invalidDestination = "invalid-destination"
     case invalidStackIndex = "invalid-stack-index"
     case stackIndexOutOfBounds = "stack-index-out-of-bounds"
+    case nameLookupError = "name-lookup-error"
 }
 
 public struct LanguageError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -101,7 +115,7 @@ public struct ExecutionSession: Sendable {
     public private(set) var error: LanguageError?
     public private(set) var lastInstruction: SourceSpan?
 
-    public var stack: [Value] { parser.stack }
+    public var stack: [Value] { parser.stack.values }
     public var variables: [String: Value] { parser.variables }
     public var failureLocation: SourceLocation? {
         error.map { SourceLocation(line: $0.line, column: $0.column) }
@@ -139,11 +153,27 @@ public struct ExecutionSession: Sendable {
     }
 }
 
+fileprivate struct LoopFrame: Sendable {
+    let label: String?
+    let repeating: Bool
+}
+
+fileprivate enum LoopTransfer: Sendable {
+    case stop(Int)
+    case restart(Int)
+
+    var target: Int {
+        switch self {
+        case .stop(let target), .restart(let target): return target
+        }
+    }
+}
+
 fileprivate struct Parser: Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
     var position = 0
-    var stack: [Value]
+    var stack: EvaluationStack
     var context: FunctionContext
     let scopeID: Int
     var variables: [String: Value] {
@@ -151,6 +181,9 @@ fileprivate struct Parser: Sendable {
         context.scopes[scopeID]!.bindings
     }
     var instructionStart = 0
+    var controlDepth = 0
+    var loops: [LoopFrame] = []
+    var loopTransfer: LoopTransfer?
 
     init(source: String, stack: [Value], context: FunctionContext) {
         characters = Array(source)
@@ -164,12 +197,12 @@ fileprivate struct Parser: Sendable {
         }
         locations.append(SourceLocation(line: line, column: column))
         self.locations = locations
-        self.stack = stack
+        self.stack = EvaluationStack(stack)
         self.context = context
         scopeID = 0
     }
 
-    init(body: FunctionBody, stack: [Value], context: FunctionContext, scopeID: Int) {
+    init(body: FunctionBody, stack: EvaluationStack, context: FunctionContext, scopeID: Int) {
         characters = body.characters
         locations = body.locations
         self.stack = stack
@@ -187,6 +220,18 @@ fileprivate struct Parser: Sendable {
 
     mutating func instruction(output: inout String) throws(LanguageError) {
         switch characters[position] {
+        case ".":
+            let name = try dotName()
+            stack.append(try dotValue(name))
+        case "[":
+            let expression = try bracketedExpression(depth: 0)
+            stack.append(try evaluateExpression(expression))
+        case "(":
+            if position + 1 < characters.count, characters[position + 1] == "?" {
+                _ = try conditional(output: &output)
+            } else {
+                try loop(segmentInput: false, output: &output)
+            }
         case "{":
             let function = try functionDefinition()
             if let name = function.name {
@@ -199,7 +244,9 @@ fileprivate struct Parser: Sendable {
             stack.append(try variable(named: reference.name, in: reference.scope))
         case "?":
             position += 1
-            if position < characters.count, characters[position] == "@" {
+            if position < characters.count, characters[position] == "[" {
+                try loopTest()
+            } else if position < characters.count, characters[position] == "@" {
                 try accessStack(consuming: false)
             } else if position + 1 < characters.count,
                       characters[position] == "-", characters[position + 1] == ">" {
@@ -214,46 +261,21 @@ fileprivate struct Parser: Sendable {
         case "-" where position + 1 < characters.count && isDigit(characters[position + 1]):
             stack.append(try scalar())
         case "+", "-", "*", "/":
-            let operation = characters[position]
-            guard stack.count >= 2 else {
-                throw error("Operator \(operation) needs two values on the stack", code: .stackUnderflow)
-            }
-            let left = stack[stack.count - 2]
-            let right = stack[stack.count - 1]
-            let result = try evaluate(operation, left: left, right: right)
-            stack.removeLast(2)
-            stack.append(result)
+            try applyPostfixOperation()
+        case "|" where position + 1 < characters.count && characters[position + 1] == "|":
+            try applyPostfixOperation()
+        case "|" where position + 1 < characters.count && characters[position + 1] == "!":
             position += 1
+            try call(segmentInput: true, output: &output)
+        case "|" where position + 1 < characters.count && characters[position + 1] == "(":
+            position += 1
+            try loop(segmentInput: true, output: &output)
+        case "|":
+            try collectSegment()
+        case "<", ">", "=", "&":
+            try applyPostfixOperation()
         case "!":
-            position += 1
-            if position < characters.count, characters[position] == "{" {
-                let function = try functionDefinition()
-                guard function.name == nil else {
-                    throw error("An immediate call requires an anonymous function")
-                }
-                try invoke(function, output: &output)
-                return
-            }
-            let reference: (name: String, scope: Int)
-            if position < characters.count, characters[position] == ":" {
-                reference = try scopedName()
-            } else {
-                reference = (identifier(), scopeID)
-            }
-            if reference.name == "print", reference.scope == scopeID {
-                guard let value = stack.popLast() else {
-                    throw error("!print needs a value on the stack", code: .stackUnderflow)
-                }
-                if value != .null { output += value.description + "\n" }
-            } else {
-                guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
-                    throw error("Unknown function !\(reference.name)", code: .unknownFunction)
-                }
-                guard case .function(let function) = value else {
-                    throw error("!\(reference.name) requires a function value", code: .typeError)
-                }
-                try invoke(function, output: &output)
-            }
+            try call(segmentInput: false, output: &output)
         default:
             if isIdentifierStart(characters[position]) {
                 let name = identifier()
@@ -262,6 +284,82 @@ fileprivate struct Parser: Sendable {
                 stack.append(try scalar())
             }
         }
+    }
+
+    mutating func call(segmentInput: Bool, output: inout String) throws(LanguageError) {
+        position += 1
+        if position < characters.count, characters[position] == "(" {
+            let origin = stack.nextOrigin
+            guard try conditional(output: &output) else { return }
+            guard let function = stack.producedCallable(since: origin) else {
+                throw error("Conditional invocation requires exactly one new callable on top",
+                            code: .typeError)
+            }
+            stack.removeLast()
+            try invoke(function, segmentInput: segmentInput, output: &output)
+            return
+        }
+        if position < characters.count, characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("An immediate call requires an anonymous function")
+            }
+            try invoke(function, segmentInput: segmentInput, output: &output)
+            return
+        }
+        let reference: (name: String, scope: Int)
+        if position < characters.count, characters[position] == ":" {
+            reference = try scopedName()
+        } else {
+            reference = (identifier(), scopeID)
+        }
+        if reference.name == "print", reference.scope == scopeID {
+            guard !segmentInput else {
+                throw error("|!print does not declare private inputs", code: .typeError)
+            }
+            guard let value = stack.last else {
+                throw error("!print needs a value on the stack", code: .stackUnderflow)
+            }
+            if case .array = value {
+                throw error("Array printing is not supported yet", code: .typeError)
+            }
+            _ = stack.popLast()
+            if value != .null { output += value.description + "\n" }
+        } else {
+            guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
+                throw error("Unknown function !\(reference.name)", code: .unknownFunction)
+            }
+            guard case .function(let function) = value else {
+                throw error("!\(reference.name) requires a function value", code: .typeError)
+            }
+            try invoke(function, segmentInput: segmentInput, output: &output)
+        }
+    }
+
+    mutating func collectSegment() throws(LanguageError) {
+        position += 1
+        guard position < characters.count, characters[position] == "<" || characters[position] == ">" else {
+            stack.append(.boundary)
+            return
+        }
+        let storing = characters[position] == ">"
+        position += 1
+        if storing {
+            let reference = try storageDestination()
+            try bind(.array(stack.takeSegment(consuming: true)), named: reference.name, in: reference.scope)
+        } else {
+            stack.append(.array(stack.takeSegment(consuming: true)))
+        }
+    }
+
+    mutating func storageDestination() throws(LanguageError) -> (name: String, scope: Int) {
+        guard position < characters.count,
+              isIdentifierStart(characters[position]) || characters[position] == ":" else {
+            let code: ErrorCode = position == characters.count || characters[position].isWhitespace
+                ? .missingAttachedDestination : .invalidDestination
+            throw error("Attach a destination name to storage", code: code)
+        }
+        return try scopedName()
     }
 
     mutating func store(consuming: Bool) throws(LanguageError) {
@@ -275,6 +373,9 @@ fileprivate struct Parser: Sendable {
         }
         if position < characters.count, characters[position] == "@" {
             let index = try stackIndex()
+            guard stack.segmentCount > 0 || stack.segmentStart == 0 else {
+                throw error("Indexed storage at a boundary is not supported yet", code: .typeError)
+            }
             guard let source = stack.last else {
                 throw error("Storage needs a value on the stack", code: .stackUnderflow)
             }
@@ -289,18 +390,12 @@ fileprivate struct Parser: Sendable {
             }
             return
         }
-        guard position < characters.count,
-              isIdentifierStart(characters[position]) || characters[position] == ":" else {
-            let code: ErrorCode = position == characters.count || characters[position].isWhitespace
-                ? .missingAttachedDestination : .invalidDestination
-            throw error("Attach a destination name to the arrow: ->x", code: code)
-        }
-        let reference = try scopedName()
+        let reference = try storageDestination()
         guard let value = stack.last else {
             throw error("Storage needs a value on the stack", code: .stackUnderflow)
         }
         try bind(value, named: reference.name, in: reference.scope)
-        if consuming { stack.removeLast() }
+        if consuming { _ = stack.popLast() }
     }
 
     mutating func accessStack(consuming: Bool) throws(LanguageError) {
@@ -334,7 +429,11 @@ fileprivate struct Parser: Sendable {
         guard let index = Int(exactly: index), index >= -count, index < count else {
             throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
         }
-        return index >= 0 ? count - 1 - index : -index - 1
+        let destination = index >= 0 ? count - 1 - index : -index - 1
+        guard destination >= stack.segmentStart else {
+            throw error("Indexed access to or across a boundary is not supported yet", code: .typeError)
+        }
+        return destination
     }
 
     func variable(named name: String) throws(LanguageError) -> Value {
@@ -375,7 +474,440 @@ fileprivate struct Parser: Sendable {
         return (identifier(), scope)
     }
 
+    mutating func dotName() throws(LanguageError) -> String {
+        position += 1
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a value name to the dot")
+        }
+        return identifier()
+    }
+
+    func dotValue(_ name: String) throws(LanguageError) -> Value {
+        switch name {
+        case "true": return .boolean(true)
+        case "false": return .boolean(false)
+        case "null": return .null
+        default: throw error("Unknown value .\(name)", code: .nameLookupError)
+        }
+    }
+
+    mutating func binaryOperation() throws(LanguageError) -> BinaryOperation {
+        if position + 1 < characters.count,
+           let operation = BinaryOperation(rawValue: String(characters[position...position + 1])) {
+            position += 2
+            return operation
+        }
+        if position < characters.count,
+           let operation = BinaryOperation(rawValue: String(characters[position])) {
+            position += 1
+            return operation
+        }
+        throw error("Expected a binary operation")
+    }
+
+    mutating func applyPostfixOperation() throws(LanguageError) {
+        let operation = try binaryOperation()
+        let available = stack.segmentCount
+        guard available >= 2 || stack.segmentStart > 0 else {
+            throw error("Operator \(operation.rawValue) needs two values on the stack", code: .stackUnderflow)
+        }
+        let left: Value = available >= 2 ? stack[stack.count - 2] : .null
+        let right: Value = available >= 1 ? stack[stack.count - 1] : .null
+        let result = try evaluateOperation(operation, left: left, right: right)
+        stack.removeLast(min(2, available))
+        stack.append(result)
+    }
+
+    func evaluateOperation(_ operation: BinaryOperation, left: Value, right: Value) throws(LanguageError) -> Value {
+        switch operation {
+        case .add: return try evaluate("+", left: left, right: right)
+        case .subtract: return try evaluate("-", left: left, right: right)
+        case .multiply: return try evaluate("*", left: left, right: right)
+        case .divide: return try evaluate("/", left: left, right: right)
+        case .and, .or:
+            guard case .boolean(let lhs) = left, case .boolean(let rhs) = right else {
+                throw error("Logical operators require two booleans; use [value] to coerce",
+                            code: .typeError)
+            }
+            return .boolean(operation == .and ? lhs && rhs : lhs || rhs)
+        case .equal, .notEqual:
+            switch (left, right) {
+            case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null):
+                return .boolean(operation == .equal ? left == right : left != right)
+            default:
+                throw error("Equality requires matching scalar types", code: .typeError)
+            }
+        case .less, .lessOrEqual, .greater, .greaterOrEqual:
+            guard case .number(let lhs) = left, case .number(let rhs) = right else {
+                throw error("Ordering requires two numbers", code: .typeError)
+            }
+            switch operation {
+            case .less: return .boolean(lhs < rhs)
+            case .lessOrEqual: return .boolean(lhs <= rhs)
+            case .greater: return .boolean(lhs > rhs)
+            case .greaterOrEqual: return .boolean(lhs >= rhs)
+            default: preconditionFailure("Ordering operation invariant")
+            }
+        }
+    }
+
+    func booleanValue(_ value: Value) throws(LanguageError) -> Value {
+        switch value {
+        case .boolean: return value
+        case .number(let number): return .boolean(number != 0)
+        case .string(let string): return .boolean(!string.isEmpty)
+        case .null: return .boolean(false)
+        case .function, .error, .array, .boundary:
+            throw error("This value cannot coerce to boolean", code: .typeError)
+        }
+    }
+
+    mutating func expressionOperand(depth: Int) throws(LanguageError) -> ParsedExpression {
+        guard depth < 128 else { throw error("Expression nesting exceeds 128 levels") }
+        skipWhitespace()
+        guard position < characters.count else { throw error("Expected an expression operand") }
+        let start = position
+        if characters[position] == "[" { return try bracketedExpression(depth: depth) }
+        if characters[position] == "." { return .dot(try dotName(), start) }
+        if isIdentifierStart(characters[position]) || characters[position] == ":" {
+            var scopeDepth = 0
+            while position < characters.count, characters[position] == ":" {
+                scopeDepth += 1
+                position += 1
+            }
+            guard scopeDepth <= 2, position < characters.count,
+                  isIdentifierStart(characters[position]) else {
+                throw error("Expected an attached scoped variable name")
+            }
+            return .reference(identifier(), scopeDepth, start)
+        }
+        return .literal(try scalar(), start)
+    }
+
+    mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
+        let start = position
+        position += 1
+        let left = try expressionOperand(depth: depth + 1)
+        skipWhitespace()
+        if position < characters.count, characters[position] == "]" {
+            position += 1
+            return .boolean(left, start)
+        }
+        let operationStart = position
+        let operation = try binaryOperation()
+        let right = try expressionOperand(depth: depth + 1)
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "]" else {
+            throw error("A bracketed expression requires one binary operation or one coercion operand")
+        }
+        position += 1
+        return .binary(operation, left, right, operationStart)
+    }
+
+    mutating func evaluateExpression(_ expression: ParsedExpression) throws(LanguageError) -> Value {
+        let savedStart = instructionStart
+        defer { instructionStart = savedStart }
+        switch expression {
+        case .literal(let value, _):
+            return value
+        case .dot(let name, let start):
+            instructionStart = start
+            return try dotValue(name)
+        case .reference(let name, let depth, let start):
+            instructionStart = start
+            let scope: Int
+            switch depth {
+            case 0: scope = scopeID
+            case 2: scope = 0
+            default:
+                guard let parent = context.scopes[scopeID]?.parent else {
+                    throw error("The current scope has no parent", code: .undefinedVariable)
+                }
+                scope = parent
+            }
+            return try variable(named: name, in: scope)
+        case .binary(let operation, let left, let right, let start):
+            let lhs = try evaluateExpression(left)
+            if operation == .and || operation == .or {
+                instructionStart = start
+                guard case .boolean(let boolean) = lhs else {
+                    throw error("Logical operators require booleans; use [value] to coerce",
+                                code: .typeError)
+                }
+                if (operation == .and && !boolean) || (operation == .or && boolean) {
+                    return lhs
+                }
+            }
+            let rhs = try evaluateExpression(right)
+            instructionStart = start
+            return try evaluateOperation(operation, left: lhs, right: rhs)
+        case .boolean(let operand, let start):
+            let value = try evaluateExpression(operand)
+            instructionStart = start
+            return try booleanValue(value)
+        }
+    }
+
+    func balancedEnd(from start: Int) throws(LanguageError) -> Int {
+        let closers: [Character: Character] = ["{": "}", "[": "]", "(": ")"]
+        var pending: [Character] = []
+        var cursor = start
+        while cursor < characters.count {
+            let character = characters[cursor]
+            if character == "\"" {
+                cursor += 1
+                while cursor < characters.count, characters[cursor] != "\"" {
+                    guard !characters[cursor].isNewline else { throw error("Quoted strings must be on one line") }
+                    cursor += 1
+                }
+                guard cursor < characters.count else { throw error("Unterminated quoted string") }
+            } else if pending.last == "}", character != "{", character != "}" {
+                // Function-body instruction syntax remains lazy, as before.
+            } else if let closer = closers[character] {
+                pending.append(closer)
+            } else if character == "}" || character == "]" || character == ")" {
+                guard pending.popLast() == character else { throw error("Mismatched closing delimiter") }
+                if pending.isEmpty { return cursor }
+            }
+            cursor += 1
+        }
+        throw error("Unterminated delimited body")
+    }
+
+    var beginsFunctionBranch: Bool {
+        position < characters.count && (characters[position] == "{"
+            || (characters[position] == "!" && position + 1 < characters.count && characters[position + 1] == "{")
+            || (characters[position] == "|" && position + 2 < characters.count
+                && characters[position + 1] == "!" && characters[position + 2] == "{"))
+    }
+
+    mutating func functionBranch() throws(LanguageError) -> Range<Int> {
+        let start = position
+        if characters[position] == "|" { position += 1 }
+        if characters[position] == "!" { position += 1 }
+        // Locate and validate the definition without installing or invoking it.
+        _ = try functionDefinition()
+        return start..<position
+    }
+
+    mutating func executeBody(_ range: Range<Int>, output: inout String) throws(LanguageError) {
+        position = range.lowerBound
+        while loopTransfer == nil, let next = nextPosition, next < range.upperBound {
+            position = next
+            instructionStart = next
+            try instruction(output: &output)
+        }
+    }
+
+    mutating func loopTest() throws(LanguageError) {
+        guard !loops.isEmpty else { throw error("Loop tests require an enclosing loop") }
+        let expression = try bracketedExpression(depth: 0)
+        var target: Int?
+        if position < characters.count, characters[position] == ":" {
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach an enclosing loop label to the test")
+            }
+            let label = identifier()
+            guard let index = loops.lastIndex(where: { $0.label == label }) else {
+                throw error("Unknown enclosing loop label \(label)")
+            }
+            guard loops[index].repeating else {
+                throw error("Labeled collection-loop restarts are not supported yet")
+            }
+            target = index
+        }
+        guard case .boolean(let matches) = try evaluateExpression(expression) else {
+            throw error("Loop tests require a boolean; use [value] to coerce", code: .typeError)
+        }
+        if let target {
+            if matches { loopTransfer = .restart(target) }
+        } else if !matches {
+            loopTransfer = .stop(loops.count - 1)
+        }
+    }
+
+    mutating func loop(segmentInput: Bool, output: inout String) throws(LanguageError) {
+        guard loops.count < 32 else { throw error("Loop nesting exceeds 32 levels") }
+        guard controlDepth < 128 else { throw error("Control nesting exceeds 128 levels") }
+        let savedStart = instructionStart
+        let end = try balancedEnd(from: position)
+        position += 1
+        let repeating = position < end && characters[position] == "*"
+        if repeating { position += 1 }
+        guard !segmentInput || !repeating else {
+            throw error("Repetition loops do not select a collection source")
+        }
+        var label: String?
+        if repeating, position < end, characters[position] == ":" {
+            position += 1
+            guard position < end, isIdentifierStart(characters[position]) else {
+                throw error("Attach a loop label to the colon")
+            }
+            let name = identifier()
+            guard !loops.contains(where: { $0.label == name }) else {
+                throw error("Duplicate enclosing loop label \(name)")
+            }
+            label = name
+        }
+        let start = position
+        if let first = nextPosition, first < end, characters[first] == "?",
+           first + 1 == end || characters[first + 1].isWhitespace {
+            throw error("Attach ? to a conditional opener or loop test")
+        }
+        var separator: Int?
+        var cursor = start
+        while cursor < end {
+            switch characters[cursor] {
+            case "{", "[", "(":
+                cursor = try balancedEnd(from: cursor) + 1
+            case "\"":
+                cursor += 1
+                while cursor < end, characters[cursor] != "\"" { cursor += 1 }
+                cursor += 1
+            case ";":
+                guard separator == nil, !repeating else {
+                    throw error("Only one collection-loop initialization separator is supported")
+                }
+                separator = cursor
+                cursor += 1
+            default:
+                cursor += 1
+            }
+        }
+        position = end + 1
+        var returns: FunctionValue.FunctionOutputs = .fixed(0)
+        if position < characters.count, characters[position] == ">" {
+            position += 1
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                returns = .collection
+            } else {
+                returns = .fixed(try functionCount())
+            }
+        }
+        let finish = position
+        let source: [Value]
+        if repeating {
+            source = []
+        } else if segmentInput {
+            source = Array(stack.takeSegment(consuming: true).reversed())
+        } else {
+            guard let value = stack.popLast() else {
+                throw error("A collection loop needs one input value", code: .stackUnderflow)
+            }
+            if case .array(let elements) = value { source = elements }
+            else { source = [value] }
+        }
+        var child = Parser(
+            body: FunctionBody(characters: characters, locations: locations),
+            stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        child.controlDepth = controlDepth + 1
+        child.loops = loops + [LoopFrame(label: label, repeating: repeating)]
+        let frame = loops.count
+        let body = (separator.map { $0 + 1 } ?? start)..<end
+        defer {
+            context = child.context
+            position = finish
+            instructionStart = savedStart
+        }
+        if let separator {
+            try child.executeBody(start..<separator, output: &output)
+            guard child.loopTransfer == nil else {
+                throw error("Loop control in initialization is not supported")
+            }
+        }
+        var next = 0
+        while repeating || next < source.count {
+            if !repeating {
+                child.stack.append(source[next])
+                next += 1
+            }
+            try child.executeBody(body, output: &output)
+            if let transfer = child.loopTransfer, transfer.target != frame {
+                loopTransfer = transfer
+                return
+            }
+            try child.retainLoopValues(returns, at: savedStart)
+            if case .stop = child.loopTransfer { break }
+            child.loopTransfer = nil
+        }
+        try child.retainLoopValues(returns, at: savedStart)
+        try returnValues(child.stack, outputs: returns, segmentOutput: segmentInput)
+    }
+
+    mutating func retainLoopValues(
+        _ outputs: FunctionValue.FunctionOutputs, at start: Int
+    ) throws(LanguageError) {
+        instructionStart = start
+        if case .fixed(let count) = outputs {
+            guard stack.segmentCount >= count else {
+                throw error("Loop produced fewer than \(count) declared carried values", code: .stackUnderflow)
+            }
+            let retained = Array(stack.suffix(count))
+            stack = EvaluationStack(retained)
+        } else if stack.segmentStart != 0 {
+            throw error("Loop carry with unclosed private boundaries is not supported", code: .typeError)
+        }
+    }
+
+    mutating func conditional(output: inout String) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "(",
+              characters[position + 1] == "?" else {
+            throw error("A conditional must start with attached (?")
+        }
+        guard controlDepth < 128 else { throw error("Conditional nesting exceeds 128 levels") }
+        let end = try balancedEnd(from: position)
+        let savedStart = instructionStart
+        controlDepth += 1
+        defer {
+            controlDepth -= 1
+            instructionStart = savedStart
+            position = end + 1
+        }
+        position += 2
+        let firstCondition = try expressionOperand(depth: 0)
+        skipWhitespace()
+        guard position < end else { throw error("A conditional requires a branch") }
+        var arms: [(condition: ParsedExpression?, body: Range<Int>)] = []
+        if beginsFunctionBranch {
+            arms.append((firstCondition, try functionBranch()))
+            skipWhitespace()
+            while position < end {
+                if beginsFunctionBranch {
+                    arms.append((nil, try functionBranch()))
+                    skipWhitespace()
+                    guard position == end else { throw error("The default branch must be last") }
+                } else {
+                    let condition = try expressionOperand(depth: 0)
+                    skipWhitespace()
+                    guard position < end, beginsFunctionBranch else {
+                        throw error("Each conditional-chain condition requires a delimited branch")
+                    }
+                    arms.append((condition, try functionBranch()))
+                    skipWhitespace()
+                }
+            }
+        } else {
+            arms.append((firstCondition, position..<end))
+        }
+        for arm in arms {
+            if let condition = arm.condition {
+                guard case .boolean(let matches) = try evaluateExpression(condition) else {
+                    throw error("Conditional selection requires a boolean; use [value] to coerce",
+                                code: .typeError)
+                }
+                if !matches { continue }
+            }
+            try executeBody(arm.body, output: &output)
+            return true
+        }
+        return false
+    }
+
     mutating func functionDefinition() throws(LanguageError) -> FunctionValue {
+        let opening = position
         position += 1
         var name: String?
         if position < characters.count, characters[position] == ":" {
@@ -393,48 +925,40 @@ fileprivate struct Parser: Sendable {
                 throw error("A copied input count requires ?<count")
             }
         }
-        var inputs: Int?
+        var inputs: FunctionValue.FunctionInputs = .shared
+        var privateStack = false
         if position < characters.count, characters[position] == "<" {
             position += 1
-            inputs = try functionCount()
+            privateStack = true
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                inputs = .bounded
+            } else {
+                inputs = .fixed(try functionCount())
+            }
         }
         let bodyStart = position
-        var depth = 1
-        while position < characters.count {
-            let character = characters[position]
-            if character == "\"" {
-                position += 1
-                while position < characters.count, characters[position] != "\"" {
-                    guard !characters[position].isNewline else {
-                        throw error("Quoted strings must be on one line")
-                    }
-                    position += 1
-                }
-                guard position < characters.count else { throw error("Unterminated string in function definition") }
-            } else if character == "{" {
-                depth += 1
-            } else if character == "}" {
-                depth -= 1
-                if depth == 0 { break }
-            }
-            position += 1
-        }
-        guard depth == 0 else { throw error("Unterminated function definition") }
-        let bodyEnd = position
+        let bodyEnd = try balancedEnd(from: opening)
+        position = bodyEnd
         position += 1
-        var outputs: Int?
-        if inputs != nil {
+        var outputs: FunctionValue.FunctionOutputs = .shared
+        if privateStack {
             guard position < characters.count, characters[position] == ">" else {
-                throw error("Private functions require an attached output count: }>count")
+                throw error("Private functions require attached outputs: }>count or }>|")
             }
             position += 1
-            outputs = try functionCount()
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                outputs = .collection
+            } else {
+                outputs = .fixed(try functionCount())
+            }
         } else if position < characters.count, characters[position] == ">" {
             throw error("Shared-stack functions do not declare an output count")
         }
         return FunctionValue(
-            identity: UUID(), name: name, inputCount: inputs, copiesInputs: copiesInputs,
-            outputCount: outputs,
+            identity: UUID(), name: name, inputs: inputs, copiesInputs: copiesInputs,
+            outputs: outputs,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd])),
             captured: variables, parentScope: scopeID
@@ -452,21 +976,50 @@ fileprivate struct Parser: Sendable {
         return count
     }
 
-    mutating func invoke(_ function: FunctionValue, output: inout String) throws(LanguageError) {
+    mutating func invoke(
+        _ function: FunctionValue, segmentInput: Bool, output: inout String
+    ) throws(LanguageError) {
         guard !context.activeCalls.contains(function.identity), context.activeCalls.count < 128 else {
             throw error("Recursive calls and call depths over 128 are not supported", code: .typeError)
         }
         guard context.scopes[function.parentScope] != nil else {
             throw error("The function's defining scope is unavailable", code: .undefinedVariable)
         }
-        let childStack: [Value]
-        if let count = function.inputCount {
-            guard stack.count >= count else {
+        let childStack: EvaluationStack
+        switch function.inputs {
+        case .fixed(let count) where segmentInput:
+            guard stack.availableSegments >= count else {
+                throw error("Function needs \(count) input segments", code: .stackUnderflow)
+            }
+            var source = stack
+            var arrays: [Value] = []
+            for _ in 0..<count { arrays.append(.array(source.takeSegment(consuming: true))) }
+            childStack = EvaluationStack(Array(arrays.reversed()))
+            if !function.copiesInputs { stack = source }
+        case .fixed(let count):
+            guard stack.segmentCount >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
             }
-            childStack = Array(stack.suffix(count))
+            childStack = EvaluationStack(Array(stack.suffix(count)))
             if !function.copiesInputs { stack.removeLast(count) }
-        } else {
+        case .bounded:
+            if segmentInput {
+                childStack = EvaluationStack(stack.takeSegment(consuming: !function.copiesInputs))
+            } else {
+                guard let value = stack.last else {
+                    throw error("Function needs one input value", code: .stackUnderflow)
+                }
+                if case .array(let elements) = value {
+                    childStack = EvaluationStack(elements)
+                } else {
+                    childStack = EvaluationStack([value])
+                }
+                if !function.copiesInputs { _ = stack.popLast() }
+            }
+        case .shared:
+            guard !segmentInput else {
+                throw error("Marked calls require a private input declaration", code: .typeError)
+            }
             childStack = stack
         }
         let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
@@ -475,18 +1028,38 @@ fileprivate struct Parser: Sendable {
         defer {
             context = child.context
             context.activeCalls.removeLast()
-            if function.inputCount == nil { stack = child.stack }
+            if case .shared = function.inputs { stack = child.stack }
         }
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
             try child.instruction(output: &output)
         }
-        if let count = function.outputCount {
-            guard child.stack.count >= count else {
+        try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
+    }
+
+    mutating func returnValues(
+        _ result: EvaluationStack, outputs: FunctionValue.FunctionOutputs, segmentOutput: Bool
+    ) throws(LanguageError) {
+        switch outputs {
+        case .fixed(let count):
+            guard result.segmentCount >= count else {
                 throw error("Function produced fewer than \(count) declared outputs", code: .stackUnderflow)
             }
-            stack.append(contentsOf: child.stack.suffix(count))
+            stack.append(contentsOf: result.suffix(count))
+        case .collection:
+            guard result.segmentStart == 0 else {
+                throw error("Collection returns with unclosed private boundaries are not supported yet",
+                            code: .typeError)
+            }
+            if segmentOutput {
+                stack.append(.boundary)
+                stack.append(contentsOf: result.values)
+            } else {
+                stack.append(.array(result.values))
+            }
+        case .shared:
+            break
         }
     }
 

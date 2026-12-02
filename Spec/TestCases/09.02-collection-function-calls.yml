@@ -1,0 +1,424 @@
+# Reviewed dual-source input and collection-return behavior.
+# ! supplies one value: <| unpacks an array one level or accepts a scalar singleton.
+# |! supplies segments: <| receives one segment's elements; <N receives N arrays.
+# ?<| and ?<1 preserve their respective caller inputs while working on copies.
+# >| returns every remaining private value: ! packages an array, |! returns a segment.
+# Fixed >N always returns N values directly, regardless of the call form.
+# Segment >| results have a boundary; copied results get a separate new boundary.
+# Collect results in these cases to verify boundaries without raw-marker YAML.
+# Shared-stack |! and unclosed private markers are outside this case set.
+# No general reverse/sort operation is introduced here.
+---
+name: plain collection input unpacks an array into the private stack
+confidence: medium
+commentary: |
+  The top array supplies 2 and 3 as separate private values. + consumes both;
+  the fixed return count returns scalar 5, not an implicitly wrapped array.
+code: |
+  {:addPair<| + }>1
+  99 | 2 3 |< !addPair
+output:
+stack: [99, 5]
+---
+name: explicit segment input supplies the same private values as array input
+confidence: medium
+commentary: |
+  |! selects the segment instead of a top array. The same function body sees
+  2 and 3; the fixed return removes the input marker and appends scalar 5.
+code: |
+  {:addPair<| + }>1
+  99 | 2 3 |!addPair
+output:
+stack: [99, 5]
+---
+name: plain collection input consumes only the top scalar
+confidence: medium
+commentary: |
+  Plain ! does not gather earlier caller values. 1 becomes the only private
+  input; 99 remains outside the call.
+code: |
+  99 1 !{<| ->x x }>1
+output:
+stack: [99, 1]
+---
+name: collection return from a scalar value call produces a singleton array
+confidence: medium
+commentary: |
+  ->x x leaves scalar 1 in the private stack. Because the call uses plain !,
+  >| packages that stack into one array. The outer YAML sequence is the caller stack.
+code: |
+  1 !{<| ->x x }>|
+output:
+stack: [[1]]
+---
+name: non-array scalar inputs retain their types as singleton elements
+confidence: medium
+code: |
+  "text" !{<| }>|
+  .true !{<| }>|
+  .null !{<| }>|
+output:
+stack: [["text"], [true], [null]]
+---
+name: callable values are singleton inputs rather than implicitly invoked
+confidence: medium
+commentary: |
+  The supplied closure is an ordinary single input. The body explicitly binds
+  and invokes it; input normalization alone does not run the closure.
+code: |
+  { 7 } !{<| ->callable !callable }>1
+output:
+stack: [7]
+---
+name: collection return preserves all remaining private values in array order
+confidence: medium
+commentary: |
+  + replaces only 2 and 3 with 5. >| returns the whole remaining private stack,
+  including 1, unlike >1 which would discard it.
+code: |
+  | 1 2 3 |< !{<| + }>|
+output:
+stack: [[1, 5]]
+---
+name: array unpacking is one level deep and preserves nested arrays
+confidence: medium
+commentary: |
+  The outer array supplies 1 and [2, 3]. The inner array remains one private
+  value; it is not recursively flattened into additional inputs.
+code: |
+  | 1 | 2 3 |< |<
+  !{<| }>|
+output:
+stack: [[1, [2, 3]]]
+---
+name: plain value calls and explicit segment calls distinguish a nested array
+confidence: medium
+commentary: |
+  Plain ! unpacks inner's elements. |! instead receives a one-element segment
+  containing inner as an array value. Collecting that result retains its nesting.
+code: |
+  {:identity<| }>|
+  | 1 2 |>inner
+  inner !identity
+  | inner |!identity |<
+output:
+stack: [[1, 2], [[1, 2]]]
+---
+name: empty array input is valid and can produce an empty array result
+confidence: medium
+code: |
+  | |< !{<| }>|
+output:
+stack: [[]]
+---
+name: empty array input enters the body before a missing operand fails
+confidence: medium
+commentary: |
+  An empty array is present input with zero elements, not an absent input.
+  The body starts and prints entered; ->value then finds no private operand.
+code: |
+  | |< !{<|
+    "entered" !print
+    ->value
+  }>0
+output: "entered"
+error: stack-underflow
+stack: []
+---
+name: absent plain collection input fails before the body starts
+confidence: medium
+commentary: |
+  There is no top value to supply. Unlike the empty-array case, input selection
+  fails before entered can be printed.
+code: |
+  !{<| "entered" !print }>0
+output:
+error: stack-underflow
+stack: []
+---
+name: absent copied plain collection input also fails before the body starts
+confidence: medium
+code: |
+  !{?<| "entered" !print }>0
+output:
+error: stack-underflow
+stack: []
+---
+name: segment collection return keeps results behind a boundary
+confidence: medium
+commentary: |
+  >| returns a bounded result segment above 99. |< must collect only 1 and 2;
+  collecting 99 as well would show that the result boundary was lost.
+code: |
+  {:identity<| }>|
+  99 | 1 2 |!identity |<
+output:
+stack: [99, [1, 2]]
+---
+name: segment collection results remain safe to chain into another segment call
+confidence: medium
+commentary: |
+  These functions reverse exactly three private values using existing @ moves.
+  Returning a result boundary keeps 99 out of both calls. This is not a general
+  reverse implementation and requires no new loop or array-indexing operation.
+code: |
+  {:reverseThree<| @1 @2 }>|
+  99 | 1 2 3 |!reverseThree |!reverseThree |<
+output:
+stack: [99, [1, 2, 3]]
+---
+name: the same three-value processing body accepts array input
+confidence: medium
+code: |
+  {:reverseThree<| @1 @2 }>|
+  | 1 2 3 |>items
+  items !reverseThree
+output:
+stack: [[3, 2, 1]]
+---
+name: empty segment collection output retains an empty result boundary
+confidence: medium
+commentary: |
+  The body consumes its only input. Even with no result values, >| leaves
+  a result marker, so the final |< produces [] and does not collect 99.
+code: |
+  99 | 1 |!{<| ->discarded }>| |<
+output:
+stack: [99, []]
+---
+name: segment calls without a marker use the entire caller stack
+confidence: medium
+code: |
+  1 2 3 |!{<| }>| |<
+output:
+stack: [[1, 2, 3]]
+---
+name: segment calls on an empty caller stack accept an empty source
+confidence: medium
+commentary: |
+  |! explicitly selects a segment, so an empty whole stack is valid input.
+  The body produces 7; unlike plain ! with absent input, it is entered.
+code: |
+  |!{<| 7 }>| |<
+output:
+stack: [[7]]
+---
+name: segment collection return closes only the nearest source segment
+confidence: medium
+commentary: |
+  The inner source is returned behind its own result marker. The first |<
+  packages that result; the second collects the untouched outer segment.
+code: |
+  99 | 1 | 2 3 |!{<| }>| |< |<
+output:
+stack: [99, [1, [2, 3]]]
+---
+name: segment calls to single-input functions package one array argument
+confidence: medium
+commentary: |
+  <1 still means one private value. |! packages the selected segment into an
+  array before supplying that value; it does not transfer three separate inputs.
+code: |
+  {:acceptArray<1 ->items items }>1
+  99 | 1 2 3 |!acceptArray
+output:
+stack: [99, [1, 2, 3]]
+---
+name: plain single-input functions retain arrays as one private value
+confidence: medium
+code: |
+  {:acceptArray<1 ->items items }>1
+  99 | 1 2 3 |< !acceptArray
+output:
+stack: [99, [1, 2, 3]]
+---
+name: marked fixed-count calls collect multiple segments in original stack order
+confidence: medium
+commentary: |
+  <2 receives two array arguments. The nearest segment supplies [1, 2, 3],
+  and the remaining whole stack supplies [99]. They enter the private stack
+  in original bottom-to-top order. >| returns a bounded segment containing both.
+code: |
+  {:collectTwo<2 }>|
+  99 | 1 2 3 |!collectTwo |<
+output:
+stack: [[[99], [1, 2, 3]]]
+---
+name: fixed returns from multi-segment calls leave separate array values
+confidence: medium
+commentary: |
+  The same two arrays are supplied, but >2 returns them directly without a
+  result marker or another array wrapper.
+code: |
+  {:collectTwo<2 }>2
+  99 | 1 2 3 |!collectTwo
+output:
+stack: [[99], [1, 2, 3]]
+---
+name: multiple segment inputs stop after the declared number of segments
+confidence: medium
+commentary: |
+  Only [1, 2] and [3, 4] enter the private stack. The older segment containing
+  99 and its marker remain; fixed returns append two array values above it.
+code: |
+  777 | 99 | 1 2 | 3 4 |!{<2 }>2 |<
+output:
+stack: [777, [99, [1, 2], [3, 4]]]
+---
+name: copied multi-segment calls preserve all selected source segments
+confidence: medium
+commentary: |
+  ?<2 copies [99] and [1, 2] without removing either source. The collection
+  result gets a separate boundary and is stored before collecting the originals.
+  The original 99 remains outside the original nearest marker.
+code: |
+  99 | 1 2 |!{?<2 }>| |< ->returned
+  |>original
+  original returned
+output:
+stack: [99, [1, 2], [[99], [1, 2]]]
+---
+name: multi-segment input shortfall fails before consuming any source
+confidence: medium
+commentary: |
+  There is only one implicit whole-stack segment, not two. Input selection
+  fails before the body prints entered, and none of the caller values move.
+code: |
+  99 1 2 |!{<2 "entered" !print }>0
+output:
+error: stack-underflow
+stack: [99, 1, 2]
+---
+name: empty explicit and implicit segments are distinct array inputs
+confidence: medium
+commentary: |
+  The marker provides one empty segment; the empty stack below it provides
+  the one implicit bottom segment. <2 receives two distinct empty arrays.
+code: |
+  | |!{<2 }>2
+output:
+stack: [[], []]
+---
+name: plain single-input functions still accept scalars without wrapping
+confidence: medium
+commentary: |
+  Segment packaging belongs to |!, not to <1 itself. Existing plain <1 calls
+  remain single-value calls and can receive a scalar directly.
+code: |
+  99 5 !{<1 ->value value }>1
+output:
+stack: [99, 5]
+---
+name: empty segment packaging supplies one empty array to a single-input function
+confidence: medium
+code: |
+  99 | |!{<1 ->items items }>1
+output:
+stack: [99, []]
+---
+name: fixed returns do not implicitly wrap results from plain collection calls
+confidence: medium
+code: |
+  | 1 2 3 |< !{<| }>2
+output:
+stack: [2, 3]
+---
+name: explicit private collection forces array output from a segment call
+confidence: medium
+commentary: |
+  The body reverses three values, then |< explicitly packages the entire private
+  stack. >1 returns that one array directly, with no result segment marker.
+code: |
+  99 | 1 2 3 |!{<| @1 @2 |< }>1
+output:
+stack: [99, [3, 2, 1]]
+---
+name: collection return does not automatically unwrap an array produced by the body
+confidence: medium
+commentary: |
+  <1 receives one array and leaves it as one private value. Plain ! with >|
+  packages the private stack, producing an outer array containing that array.
+code: |
+  | 1 2 |< !{<1 }>|
+output:
+stack: [[[1, 2]]]
+---
+name: copied array input preserves its caller value and returns a separate array
+confidence: medium
+commentary: |
+  The private copies of 2 and 3 become 5. The original top array remains,
+  followed by the newly packaged result array.
+code: |
+  99 | 2 3 |< !{?<| + }>|
+output:
+stack: [99, [2, 3], [5]]
+---
+name: copied scalar collection input preserves its caller value
+confidence: medium
+code: |
+  5 !{?<| 1 + }>|
+output:
+stack: [5, [6]]
+---
+name: consuming an array stack entry does not erase its variable binding
+confidence: medium
+commentary: |
+  Reading items pushes its value. The call consumes that stack entry and works
+  privately; the stored binding still supplies the original array afterward.
+code: |
+  | 2 3 |>items
+  items !{<| + }>|
+  items
+output:
+stack: [[5], [2, 3]]
+---
+name: copied segment collection output gets a separate result boundary
+confidence: medium
+commentary: |
+  Copying preserves 2, 3 and the original marker. The returned 5 gets a new
+  marker. Collecting twice must yield originals plus a nested result array,
+  not a single flat array [2, 3, 5].
+code: |
+  99 | 2 3 |!{?<| + }>| |< |<
+output:
+stack: [99, [2, 3, [5]]]
+---
+name: copied single-input segment packaging preserves its source
+confidence: medium
+commentary: |
+  ?<1 receives one packaged array but leaves the source segment intact.
+  Fixed >1 appends that array as one value above the original marker.
+code: |
+  99 | 1 2 |!{?<1 ->items items }>1 |<
+output:
+stack: [99, [1, 2, [1, 2]]]
+---
+name: consumed plain array input is not restored after a body failure
+confidence: medium
+commentary: |
+  The array is consumed before entering the body. ->last removes private 3,
+  then + fails with only 2 available. Output survives, but the array does not.
+code: |
+  99 | 2 3 |< !{<|
+    "before" !print
+    ->last
+    +
+  }>1
+output: "before"
+error: stack-underflow
+stack: [99]
+---
+name: copied plain array input survives a body failure without a partial return
+confidence: medium
+commentary: |
+  The same private failure occurs on copies. The original array remains on
+  the caller stack; >| does not append a result array when the body fails.
+code: |
+  99 | 2 3 |< !{?<|
+    "before" !print
+    ->last
+    +
+  }>|
+output: "before"
+error: stack-underflow
+stack: [99, [2, 3]]

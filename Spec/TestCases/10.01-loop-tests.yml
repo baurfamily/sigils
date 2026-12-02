@@ -1,0 +1,243 @@
+# Designer review cases; collection and repetition loops are not implemented yet.
+# (*...) repeats without an implicit collection source or variable scope.
+# Unlabeled ?[test] continues execution when true and exits the loop when false.
+# Tests can be first, last, or mid-body and must evaluate to booleans.
+# A stopped body's current values still undergo the carry/return contract.
+# Early collection termination discards unread consumed input, without rollback.
+# Alternative closing *) syntax, explicit seeding, and a null-specific predicate
+# are not settled by these cases.
+---
+name: a first-position test gives pre-test repetition
+confidence: medium
+code: |
+  0 ->x
+  (*?[x < 3]
+    x !print
+    x 1 + ->x
+  )
+  x
+output: |
+  0
+  1
+  2
+stack: [3]
+---
+name: a false first-position test skips all remaining body instructions
+confidence: medium
+code: |
+  3 ->x
+  (*?[x < 3]
+    !missing
+  )
+  x
+output:
+stack: [3]
+---
+name: a last-position test gives post-test repetition
+confidence: medium
+code: |
+  0 ->x
+  (*
+    x !print
+    x 1 + ->x
+    ?[x < 3]
+  )
+  x
+output: |
+  0
+  1
+  2
+stack: [3]
+---
+name: post-test repetition executes once even when its test is initially false
+confidence: medium
+code: |
+  3 ->x
+  (*
+    x !print
+    ?[x < 3]
+  )
+output: "3"
+stack: []
+---
+name: a middle test preserves prefix effects and skips the body suffix
+confidence: medium
+commentary: |
+  At x=1 both messages print. At x=2 the before message and increment survive,
+  but the false test skips after. Tests do not rewind already executed code.
+code: |
+  0 ->x
+  (*
+    x 1 + ->x
+    "before" !print
+    ?[x < 2]
+    "after" !print
+  )
+  x
+output: |
+  before
+  after
+  before
+stack: [2]
+---
+name: multiple tests can stop at different points in the same body
+confidence: medium
+code: |
+  0 ->x
+  (*
+    ?[x < 10]
+    x 1 + ->x
+    ?[x < 3]
+    x !print
+  )
+  x
+output: |
+  1
+  2
+stack: [3]
+---
+name: loop tests do not push their booleans into retained working values
+confidence: medium
+commentary: |
+  The false test exits after producing 7. >1 returns that scalar; a leaked
+  test boolean would incorrectly become the selected return value.
+code: |
+  99 (* 7 ?[.false])>1
+output:
+stack: [99, 7]
+---
+name: repetition can prune and carry working state between steps
+confidence: medium
+commentary: |
+  Each step appends its count above the previous carried count. >1 retains
+  only the new count, including 3 from the step whose final test stops the loop.
+code: |
+  0 ->step
+  (*
+    step 1 + ->step
+    step
+    ?[step < 3]
+  )>1
+output:
+stack: [3]
+---
+name: a loop test must produce a boolean rather than a numeric result
+confidence: medium
+code: |
+  99 (* ?[1 + 2])
+output:
+error: type-error
+stack: [99]
+---
+name: explicit coercion can supply a boolean loop test
+confidence: medium
+code: |
+  2 ->remaining
+  (*?[remaining]
+    remaining !print
+    remaining 1 - ->remaining
+  )
+output: |
+  2
+  1
+stack: []
+---
+name: a failing test lookup is an error rather than normal loop termination
+confidence: medium
+code: |
+  99 (* "before" !print ?[missing == .true])
+output: "before"
+error: undefined-variable
+stack: [99]
+---
+name: collection exhaustion and an in-body test both limit iteration
+confidence: medium
+commentary: |
+  The source ends after 3 even though every test is true. A true test continues
+  the current body; it does not immediately restart or manufacture another input.
+code: |
+  | 1 2 3 |< (->element ?[element < 10] element !print)
+output: |
+  1
+  2
+  3
+stack: []
+---
+name: collection tests stop rather than skip failing elements
+confidence: medium
+commentary: |
+  3 is fetched and bound, then its test fails. 4 is unread and discarded with
+  the consumed source; neither 3 nor 4 is printed.
+code: |
+  99 | 1 2 3 4 |< (->element ?[element < 3] element !print)
+  element
+output: |
+  1
+  2
+stack: [99, 3]
+---
+name: explicit coercion can stop a numeric source at null
+confidence: medium
+commentary: |
+  [element] explicitly coerces these nonzero numbers to true and null to false.
+  This also stops on zero; it is not a generic null predicate and does not change
+  the existing rule that equality of mismatched scalar types is an error.
+code: |
+  99 | 1 2 .null 3 |< (
+    ->element
+    ?[element]
+    element !print
+  )
+  element
+output: |
+  1
+  2
+stack: [99, null]
+---
+name: a stopped iteration still supplies its current fixed carry result
+confidence: medium
+commentary: |
+  1 is printed and retained. The next element 2 is fetched above it; the false
+  test leaves both values in the working stack. >1 selects 2 before exiting.
+code: |
+  | 1 2 3 |< (
+    ?->element
+    ?[element < 2]
+    element !print
+  )>1
+output: "1"
+stack: [2]
+---
+name: threshold reduction retains the crossing total and discards unread array input
+confidence: medium
+commentary: |
+  Array order reaches 15 at element 5. The false test still returns that step's
+  top total, not the previous total 10. Elements 6 and 7 are not restored.
+code: |
+  0 ->total
+  99 | 1 2 3 4 5 6 7 |< (
+    ->element
+    total element + ->total
+    total
+    ?[total <= 10]
+  )>1
+  element
+output:
+stack: [99, 15, 5]
+---
+name: threshold reduction uses top-first segment order
+confidence: medium
+commentary: |
+  Segment order reaches 13 after 7 and 6. The loop retains only the current
+  total each step; the enclosing caller receives 13 and can read final element 6.
+code: |
+  0 ->total
+  99 | 1 2 3 4 5 6 7 |(
+    ->element
+    total element + ->total
+    total
+    ?[total <= 10]
+  )>1
+  element
+output:
+stack: [99, 13, 6]

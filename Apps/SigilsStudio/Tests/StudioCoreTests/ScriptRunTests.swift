@@ -29,3 +29,17 @@ import Testing
     #expect(run.stack.map(\.text) == ["<function>"])
     #expect(run.diagnostic == nil)
 }
+
+@Test func booleansHaveATypeDistinctFromStringsAndNull() {
+    let run = ScriptRun.execute(".true \".true\" .null")
+    #expect(run.stack.map(\.kind) == ["null", "string", "boolean"])
+    #expect(run.stack.map(\.text) == ["null", "\".true\"", ".true"])
+    #expect(run.diagnostic == nil)
+}
+
+@Test func arraysAndBoundariesHaveDistinctStackDisplays() {
+    let run = ScriptRun.execute("99 | | \"null\" .null .true |<")
+    #expect(run.stack.map(\.kind) == ["array", "boundary", "number"])
+    #expect(run.stack.map(\.text) == ["[\"null\", null, .true]", "|", "99"])
+    #expect(run.diagnostic == nil)
+}

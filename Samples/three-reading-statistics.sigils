@@ -1,0 +1,28 @@
+{:summarizeThree<|
+  ->third ->second ->first
+
+  first ->minimum
+  first ->maximum
+  (? [second < minimum] second ->minimum)
+  (? [third < minimum] third ->minimum)
+  (? [second > maximum] second ->maximum)
+  (? [third > maximum] third ->maximum)
+
+  first second + third + 3 /
+  maximum minimum -
+}>|
+
+{:printSummary<|
+  ->range ->mean
+  "mean" !print
+  mean !print
+  "range" !print
+  range !print
+}>0
+
+"array input" !print
+| 4 10 7 |>readings
+readings !summarizeThree !printSummary
+
+"segment input" !print
+| 2 8 5 |!summarizeThree |!printSummary

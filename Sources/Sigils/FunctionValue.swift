@@ -3,15 +3,27 @@ import Foundation
 public struct FunctionValue: Equatable, Sendable {
     internal let identity: UUID
     internal let name: String?
-    internal let inputCount: Int?
+    internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
-    internal let outputCount: Int?
+    internal let outputs: FunctionOutputs
     internal let body: FunctionBody
     internal let captured: [String: Value]
     internal let parentScope: Int
 
     public static func == (lhs: FunctionValue, rhs: FunctionValue) -> Bool {
         lhs.identity == rhs.identity
+    }
+
+    internal enum FunctionInputs: Sendable {
+        case shared
+        case fixed(Int)
+        case bounded
+    }
+
+    internal enum FunctionOutputs: Sendable {
+        case shared
+        case fixed(Int)
+        case collection
     }
 
     public var description: String {
@@ -53,11 +65,17 @@ internal struct FunctionContext: Sendable {
                 if let parent = environment.parent, reachable.insert(parent).inserted {
                     scopeQueue.append(parent)
                 }
-            } else if let value = values.popLast(), case .function(let function) = value,
-                      functions.insert(function.identity).inserted {
-                values.append(contentsOf: function.captured.values)
-                if reachable.insert(function.parentScope).inserted {
-                    scopeQueue.append(function.parentScope)
+            } else if let value = values.popLast() {
+                switch value {
+                case .array(let elements):
+                    values.append(contentsOf: elements)
+                case .function(let function) where functions.insert(function.identity).inserted:
+                    values.append(contentsOf: function.captured.values)
+                    if reachable.insert(function.parentScope).inserted {
+                        scopeQueue.append(function.parentScope)
+                    }
+                default:
+                    break
                 }
             }
         }

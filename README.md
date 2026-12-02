@@ -66,7 +66,7 @@ Neovim is not on `PATH`.
   fresh stack and variable bindings each time. The right sidebar shows stack
   values top-first, indexed from zero, in index/value/type columns. Indices are
   lighter; type labels are blue for numbers, green for strings, purple for null,
-  red for errors, and orange for functions. Output and diagnostics appear below.
+  red for errors, orange for functions, and blue for booleans. Output and diagnostics appear below.
   Script errors stop execution without adding a REPL error value.
 - Editing after Run marks the displayed results as belonging to the previous
   source. There is no automatic execution.
@@ -105,9 +105,11 @@ Output accumulates once per executed instruction, and script errors preserve the
 successful prefix without pushing a REPL error value.
 
 Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A function definition or call is one complete
-instruction: stepping a call executes its entire body, including nested calls.
-Run to Cursor cannot pause inside a called function. Function-aware Step Into/Out,
+instruction halfway through. A loop, conditional, function definition, or call is one complete
+instruction: stepping it executes its entire body, including nested calls.
+Run to Cursor cannot pause inside a loop, conditional, or called function.
+An endless repetition loop cannot currently be interrupted mid-instruction.
+Function-aware Step Into/Out,
 breakpoints, a case
 browser, and a scratch command console are **not implemented**.
 The quick terminal REPL remains unchanged; history
@@ -119,6 +121,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | --- | --- |
 | `5`, `12.2`, `-8`, `0.1` | Push a number onto the stack. |
 | `"hello, world"` | Push a single-line, double-quoted string. |
+| `.true`, `.false`, `.null` | Push a boolean or the existing null value. |
 | `1 4 +` | Push both numbers; `+` consumes them and pushes their sum. |
 | `4 1 -`, `2 3 *`, `8 2 /` | Subtract, multiply, or divide the top two stack values. |
 | `"hello" " " + "world" +` | Concatenate strings, leaving the result on the stack without printing. |
@@ -126,14 +129,19 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `5 ->x` | Consume the top value and store it in variable `x`. |
 | `5 ?->x` | Inspect the top value and store it in `x` without removing it. |
 | `x` | Push the current stored value without consuming or modifying the binding. |
+| `|` | Put a structural boundary on the stack. |
+| `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
+| `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
+| `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
-All binary operators are postfix and consume only the top two existing stack values:
+Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
 the top is the right operand, and the value below it is the left operand. Deeper
 entries are untouched. Operands can come from earlier REPL lines; an operator never
-reads ahead for a value. Fewer than two stack values is an error.
+reads ahead for a value. Fewer than two stack values is an error unless an open
+boundary supplies null for the missing operands (see below).
 
-There is no infix syntax or precedence system. `1 2 3 * +` produces `7`, while
+There is no unbracketed infix syntax or precedence system. `1 2 3 * +` produces `7`, while
 `1 2 + 3 *` and `3 2 1 + *` produce `9`. `1 + 2` fails on an empty starting stack.
 `-` directly followed by a digit starts a signed literal: `4 -1` pushes two numbers,
 whereas `4 1 -` subtracts. Type mismatches, missing operands, unsupported syntax, and
@@ -180,15 +188,65 @@ The first call prints `5`. The second leaves `99 5` on the stack.
 | Definition | Stack behavior |
 | --- | --- |
 | `{:name ...}` or `{ ... }` | Share the caller's stack. No output annotation. |
-| `{:name<N ...}>M` or `{<N ...}>M` | Consume the top N values into a private stack; return its top M values. |
-| `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the top N values into a private stack; return its top M values. |
+| `{:name<N ...}>M` or `{<N ...}>M` | Consume N inputs into a private stack; return its top M values. Plain `!` takes N values, while `|!` packages N segments as N arrays. |
+| `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the same N inputs, preserving the caller's values or segments. |
+| `{:name<| ...}>M` or `{<| ...}>M` | Receive an array's elements or a scalar singleton with `!`; receive the nearest segment's elements with `|!`. |
+| `{:name?<| ...}>M` or `{?<| ...}>M` | Copy the same collection input, preserving the caller's top value or segment. |
 
 Counts are attached nonnegative integers, not indices. Private functions require
-an attached output count; zero inputs and zero outputs are supported. Inputs and
+an attached output count or `}>|`; zero inputs and zero outputs are supported. Inputs and
 returned values keep their bottom-to-top order. Returned values append to the
 caller stack; remaining private values are discarded. For example,
 `2 3 !{?<2 + }>1` leaves `2 3 5`. `!{ ... }` directly invokes an anonymous function.
 All calls are synchronous.
+
+The call site chooses the input source. Plain `!` with `<|` consumes only the top
+value: an array is unpacked one level, while a non-array supplies one private
+value. Nested arrays remain single elements. An empty array is valid zero-element
+input; an absent top value fails before entering the body.
+
+Attached `|!` with `<|` selects values above the nearest boundary and removes that
+marker. Without a marker it selects the whole stack, which may be empty. For example:
+
+```text
+{:addPair<| + }>1
+99 | 10 20 |!addPair
+```
+
+This leaves `99 30`. Using `?<|` instead leaves `99 | 10 20 30`: the returned
+value appends above the retained marker. The same body accepts
+`| 10 20 |< !addPair`, returning scalar `30`. Bounded input does not automatically
+reduce a segment: with no marker, `99 10 20 |!addPair` returns only `30`, discarding
+the private `99`.
+
+With `<N`, marked calls collect N segments into N array arguments, preserving
+bottom-to-top order. Each live marker supplies a segment, plus one implicit bottom
+segment (which can be empty). Too few segments fail before any transfer:
+
+```text
+{:collectTwo<2 }>2
+99 | 1 2 3 |!collectTwo
+```
+
+This leaves two arrays: `[99]` and `[1, 2, 3]`. `<1` packages one segment;
+`<0` selects none. Plain `!` with `<N` still takes N ordinary values without
+packaging and cannot cross a marker.
+
+`}>M` always returns M values directly, regardless of calling form. `}>|` returns
+the entire remaining private stack: plain `!` packages one array; marked `|!`
+returns a bounded segment, including a marker for empty results. For example,
+`1 !{<| ->x x }>|` leaves one array `[1]`, while
+`99 | 1 |!{<| ->x x }>|` leaves `99 | 1`. Result boundaries make marked calls
+safe to chain without accidentally including earlier caller values.
+
+Copied marked calls with `}>|` leave the source intact and put results behind a
+separate new boundary. Fixed outputs still append directly above any retained
+source marker. Explicitly collecting the private stack with `|<` and returning
+`}>1` forces one array result even for a marked call.
+
+Shared-stack marked calls and collection returns with unclosed private boundaries
+are unsupported and report `type-error`. Fixed private output counts cannot
+return a structural marker or values below one.
 
 Variables obtain data from the **defining** scope, while stack inputs obtain data
 from the **calling** scope. A definition snapshots its defining scope's bindings.
@@ -198,6 +256,7 @@ reads and writes are local, and writes do not change later invocations' defaults
 Use `:x` / `->:x` to read/write the immediate lexical defining parent, and `::x` /
 `->::x` for the lexical root, regardless of the caller. `?->:x` and `?->::x`
 preserve the stored stack value. Scoped calls use `!:name` or `!::name`.
+Marked scoped calls use `|!:name` or `|!::name`.
 There is no implicit lookup fallback to an outer scope.
 
 ```text
@@ -237,6 +296,215 @@ Calling an absent name is `unknown-function`; calling a non-callable binding is
 Recursion is unsupported, and calls are limited to 128 active frames. Async
 execution, mutable-object copy rules, and function-aware stepping remain deferred.
 
+### Booleans and bracketed expressions
+
+`.true` and `.false` are boolean literals, displayed and printed with their dot.
+`.null` pushes the existing null value; it still displays as `null` and prints
+nothing. Bare `true`, `false`, and `null` are ordinary variable names.
+Other attached dot names, such as `.maybe`, are valid syntax but produce
+`name-lookup-error`; general enum declarations are not implemented.
+
+Postfix `<`, `<=`, `>`, `>=`, `==`, and `<>` consume two operands and push a boolean.
+Ordering requires numbers. Equality supports matching number, string, boolean,
+or null types; mismatched types and function/error comparisons are type errors.
+`<>` is inequality, the inverse of `==` for supported types; `!=` is not an alias.
+This keeps `!` exclusively for invocation.
+Failed operations preserve their operands.
+
+```text
+10 20 < ->smaller
+[10 < 20] ->alsoSmaller
+[[3 * 3] / [1 + 2]]
+```
+
+Both variables hold `.true`; the last expression pushes `3`.
+Brackets allow exactly one binary operation, with explicit nesting for compound
+expressions and no precedence rules. Operands may be literals, scoped variable
+reads, or nested expressions. Calls and `@` reads inside brackets are not supported.
+Parsed binary expressions share the postfix operation evaluator without exposing
+intermediate values on the caller stack; source text is not arbitrarily reordered.
+
+A single operand `[value]` explicitly coerces to boolean: zero, empty string,
+and null are false; other numbers and nonempty strings are true; booleans remain
+unchanged. Functions and error values cannot coerce.
+
+Logical `&&` and `||` require boolean operands, with no implicit coercion.
+Bracketed expressions short-circuit: `[.false && missing]` is `.false`, and
+`[.true || missing]` is `.true`, without looking up `missing`. A required operand
+must evaluate to a boolean; skipped operands must still have valid expression
+syntax. Continue using explicit nesting instead of precedence:
+
+```text
+[[x <> 5] && [x <> 3]]
+```
+
+Postfix `.true .false &&` combines already-evaluated values; it cannot skip
+instructions that produced them. Both operands are validated before consumption.
+User-defined infix calls and operator overloading are not implemented.
+
+### Conditional execution
+
+`(? ... )` selects the first matching branch, with an optional final default.
+Conditions require booleans; use `[value]` for explicit coercion. Later conditions
+and bodies are not evaluated after a match. No match without a default produces
+no values, not `.null`.
+
+```text
+10 ->value
+!(?
+  [value < 0] { "negative" !print }
+  [value == 10] { "ten" !print }
+  { "other" !print }
+)
+```
+
+This prints `ten`. `{ ... }` constructs a closure, and the leading `!` invokes the
+selected callable. Alternatively, invoke within the selected branch:
+
+```text
+(? [value == 10] !{ "ten" !print } !{ "other" !print })
+```
+
+Both invocation forms use normal function scope and stack rules: fresh locals,
+shared stack by default, and explicit `->:name` for parent writes. Bare closures
+can instead be selected, stored, and called later:
+
+```text
+(? .true { 7 }) ->saved
+!saved
+```
+
+An unbraced single-branch gate executes all remaining instructions through `)`
+directly in the surrounding scope, without introducing a hidden closure:
+
+```text
+0 ->x
+(? .true 1 ->x x !print)
+```
+
+This updates `x` and prints `1`. An unbraced sequence of calls is not then/else;
+use explicit `{ ... }` or `!{ ... }` boundaries for multi-branch forms.
+Parentheses do not introduce a lexical scope; invoking a closure does.
+
+`!(? ... )` requires exactly one newly produced callable on top when a branch
+matches. It never invokes an unrelated value already on the stack. No match is a
+no-op, but a selected branch producing no callable, a non-callable, or multiple
+results is a type error. A selected branch can run a factory first:
+
+```text
+!(? .true !{ { "returned function" !print } })
+```
+
+The inner call returns a closure; the outer call invokes it.
+Successful prefix output and side effects survive failures, following existing
+shared/private function rules. Conditions and definition boundaries are parsed,
+but ordinary instructions inside function bodies remain lazy until invocation;
+skipped names are not resolved. Braces and quoted strings must still be delimited.
+Expression and direct conditional nesting are limited to 128 levels.
+Debugger stepping executes each complete conditional as one instruction.
+
+### Stack boundaries and arrays
+
+`|` marks a live runtime stack boundary; it is not null data and creates no
+variable scope. `|<` collects back to the nearest marker and pushes one array.
+`|>name` collects the same segment directly into a binding, equivalent to
+`|< ->name`. Destinations must be attached and accept the existing `:name` and
+`::name` lexical prefixes.
+
+Collection preserves bottom-to-top order and consumes its marker. Without a
+marker it collects the entire stack; an empty source produces an empty array.
+Arrays are single values, can contain mixed values and closures, and retain
+value-snapshot behavior when read or rebound. An inner `|<` leaves an array
+in the outer segment, while an inner `|>name` removes it into storage:
+
+```text
+99 | 1 | 2 3 |< 4 |<
+```
+
+This leaves `99 [1, [2, 3], 4]`. Use spaces between bare markers: `| |` opens
+two boundaries, whereas `||` remains logical OR.
+
+Ordinary top reads at a boundary observe null without removing the marker or
+reaching earlier values. Both `->name` and `?->name` store that null without
+pushing a value; `!print` emits nothing. Arithmetic can produce actual null
+above the marker: `99 | 2 + |<` leaves `99 [null]`. Explicit `.null` and null
+results remain array data, not structural markers.
+
+Open boundaries persist across REPL submissions. Indexed operations touching
+or crossing a marker currently report `type-error` without changing the stack;
+marker movement is deferred, not permanently prohibited. Ordinary storage cannot
+store a marker as data.
+
+Arrays and markers have readable REPL/Studio displays, and YAML expectations
+use nested sequences (for example, `stack: [99, [1, 2]]`). Language-level array
+printing, equality, boolean coercion, and element indexing are not implemented.
+Unsupported array printing/operators report `type-error` without consuming their
+operands. Collection and bounded calls use the same runtime in the REPL,
+file/STDIN execution, YAML cases, and the step-over debugger.
+
+### Loops and carried state
+
+Ordinary `(body)` consumes one array or scalar value. Arrays iterate left-to-right;
+a scalar supplies one iteration. Marked `|(body)` consumes the nearest stack
+segment, including its boundary, or the whole stack if no boundary exists.
+Segments iterate top-to-bottom. The complete source is consumed before execution;
+unread elements are isolated from the loop's private working stack.
+
+```text
+| 1 2 3 |< (0; +)>1
+| 1 2 3 |(?->element element *)>|
+```
+
+The first example returns `6`. The second returns the bounded segment `| 9 4 1`.
+Each next element is pushed above the retained working values. After each step,
+`)>N` keeps only the top N values; `)>|` keeps everything. With no annotation
+(or `)>0`), nothing is retained. These are carried values, not separate outputs
+emitted each iteration. At completion:
+
+- `)>N` returns N ordinary values directly; insufficient values cause underflow.
+- `)>|` packages the working values as an array for ordinary loops, or a bounded
+  segment for marked loops, including when empty.
+
+A top-level `;` separates once-only initialization from the repeated body.
+Initialization runs after source selection, before the first element is supplied,
+even for empty input. Thus `| |< (0; +)>1` returns `0`; without the seed, empty
+input with `)>1` underflows. Missing ordinary input prevents initialization.
+
+Parentheses introduce **no lexical scope**: bindings and writes use the surrounding
+scope and remain visible afterward. Invoke a closure inside the body for fresh
+per-iteration locals, or wrap the entire loop in a closure for one enclosing scope.
+
+`(*body)` repeats without a collection source. Within any loop, `?[test]`
+continues when true and exits the innermost loop when false. Tests can occur at
+the start, middle, or end of the body and must produce a boolean, which is not
+pushed onto the working stack. `?[[1 + 2]]` explicitly coerces the number to true.
+
+```text
+0 ->count
+(*:again
+  count 1 + ->count
+  ?[count < 3]:again
+  ?[.false]
+)
+count
+```
+
+This leaves `3`. An attached `:label` names a repetition loop;
+`?[test]:label` restarts that enclosing loop when true and falls through when
+false. An outer restart skips the rest of intervening bodies. A normal stop
+applies the current carry contract before returning.
+
+Early stops discard unread source elements. Failures discard private working
+values and return nothing, but preserve prior output and surrounding binding
+writes. Caller values outside the selected source remain untouched.
+
+Direct loop nesting within a function is limited to 32 as a runtime stack-safety guard.
+Source-preserving loops, labeled collection restarts, initialization-time control
+transfers, repetition initialization, and multiple initialization separators are
+not supported. Unknown/duplicate active labels and cross-function jumps are
+syntax errors; labels cannot cross function calls. Collection carry cannot
+contain unclosed private boundaries. `~` defaults remain a design candidate only.
+
 ### Peeking
 
 `?` is a modifier meaning inspect without consuming, not a standalone duplication
@@ -251,9 +519,9 @@ copy original + !print
 
 This prints `10`: peeking leaves `5` available for the consuming storage. It does
 not push an extra value. The binding captures a value, not a live stack reference.
-Strings, null, and REPL error values can also be inspected this way.
+Strings, null, arrays, functions, and REPL error values can also be inspected this way.
 
-Modifiers on arithmetic or printing and conditionals are not
+Inspection modifiers on arithmetic, printing, or comparisons are not
 implemented. `_` remains an ordinary variable name, not a special stack destination.
 Use `?@0` to duplicate the top entry.
 
@@ -307,11 +575,11 @@ of infinity or an error. Other numeric overflow remains an error.
 **Provisional null behavior:** numeric arithmetic propagates null, and string
 concatenation treats it as empty text. `!print` consumes null without emitting any
 bytes, including a newline. The REPL displays null stack entries as `null`; this is
-a display label, not language keyword syntax. There is no null literal yet.
+a display label; use `.null` for an explicit null literal.
 
 Strings currently contain literal text only: escapes, interpolation, smart quotes,
 single quotes, and alternative delimiters are not implemented. Comments,
-arrays, loops, and other arithmetic operators remain
+tuples, records, and other arithmetic operators remain
 unimplemented pending confirmed cases and design decisions.
 
 ## Samples
@@ -321,6 +589,11 @@ Runnable scripts live in [Samples](Samples):
 ```sh
 swift run sigils run Samples/fibonacci.sigils
 swift run sigils run Samples/factorial.sigils
+swift run sigils run Samples/fibonacci-loop.sigils
+swift run sigils run Samples/factorial-loop.sigils
+swift run sigils run Samples/vector-dot-product.sigils
+swift run sigils run Samples/three-reading-statistics.sigils
+swift run sigils run Samples/moving-average.sigils
 # Open a sample in the editor/debugger:
 swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/fibonacci.sigils
 ```
@@ -329,17 +602,70 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   `0, 1, 1, 2, 3, 5, 8, 13, 21, 34`, one number per line.
 - [Factorial](Samples/factorial.sigils) prints 0! through 6!:
   `1, 1, 2, 6, 24, 120, 720`, one number per line.
+- [Loop Fibonacci](Samples/fibonacci-loop.sigils) and
+  [loop factorial](Samples/factorial-loop.sigils) print the same sequences using
+  reusable `!fibonacci` and `!factorial` functions, each consuming one nonnegative
+  integer and returning its result. Both computation and printing use guarded
+  repetition loops. The zero-input cases return `0` and `1` respectively,
+  without entering the computation body. Change the driver's upper bound to
+  print more terms; these examples do not validate inputs outside their domain.
+- [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
+  or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
+  compare the same vectors through both call forms; the others show squared
+  vector length and perpendicular vectors.
+- [Three-reading statistics](Samples/three-reading-statistics.sigils) computes
+  mean and range using conditional min/max updates. Array input returns an array
+  summary; segment input returns a bounded summary segment. The same printing
+  helper handles both, printing labeled mean/range pairs `7, 6` and `5, 6`.
+- [Moving average](Samples/moving-average.sigils) creates a stateful three-reading
+  window stored as an array. Each new reading drops the oldest, appends the new
+  value, and returns the updated mean. Its seed is packaged by `|!` with `<1`;
+  a stored seed array with plain `!` works too. It prints `14, 16, 18, 20`.
 
-Both factories return a stateful anonymous function. Each call returns the current
+- [Head and tail](Samples/head-and-tail.sigils) leaves `[[3], [1, 2]]` on
+  the stack, splitting the top element from a nonempty segment into two arrays.
+- [Batch ten](Samples/batch-ten.sigils) leaves
+  `[[3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2]]` on the stack. A nested
+  `<10` function collects ten values without ten temporary variables; the outer
+  function packages the remainder separately. At least ten inputs are required.
+
+These last two samples leave arrays on the stack rather than printing them,
+because array printing is not implemented. Inspect them in Studio, for example:
+
+```sh
+swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/head-and-tail.sigils
+```
+
+The original Fibonacci and factorial factories return a stateful anonymous function.
+Each call returns the current
 term and advances live bindings in its retained defining scope. The computation
 is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
-The driver calls are explicitly repeated because loops, conditionals, and
-recursion are not implemented. These are useful non-trivial closure examples,
-not yet arbitrary-input `fib(n)` or `factorial(n)` functions. Values still use
+The original driver calls remain explicitly repeated to illustrate closures;
+the separate loop examples instead compute each requested term from scratch,
+without retained state between calls. Recursion is still unsupported. Values use
 `Double`; sufficiently large terms lose integer precision or overflow.
+The collection examples intentionally use exactly three numeric elements per
+vector, reading group, or seed window; they are not general-length algorithms.
+Loops support variable-length reductions and collection processing.
 Scripts contain no comments because comment syntax is not implemented yet.
+
+### Splitting with loops
+
+[Split on five](Samples/split-on-five.sigils) splits a numeric array
+on every `5`, using a collection loop and existing closure/array
+operations. It returns one array of groups and preserves empty groups:
+
+- `[1, 2, 5, 3, 4, 5, 6]` becomes `[[1, 2], [3, 4], [6]]`.
+- `[5, 1, 5, 5, 2, 5]` becomes `[[], [1], [], [2], []]`.
+- `[]` becomes `[[]]`.
+
+The script leaves these three result arrays on the stack. It deliberately
+processes the entire source, switching groups rather than stopping at a separator.
+This is a sample policy, not a finalized built-in splitting API.
+Run it with `swift run sigils run Samples/split-on-five.sigils`, or open it in
+Studio to inspect the arrays; array printing remains unsupported.
 
 ## YAML behavior cases
 
@@ -374,6 +700,8 @@ strings; quote numeric-looking expected strings.
 
 A null entry *inside* a stack sequence is a null value: `stack: [null]` expects one
 entry, unlike `stack: []` or a null `stack` field, which expect no entries.
+Boolean expectations use YAML `true`/`false`, not `.true`/`.false`:
+`stack: [true, false, null, "true"]` distinguishes both booleans from the string.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare
@@ -397,6 +725,7 @@ An unexpected, absent, or different error fails the case. Error categories curre
 include `undefined-variable`, `missing-attached-destination`, `invalid-destination`,
 `stack-underflow`, `type-error`, `syntax-error`, `numeric-overflow`, and `unknown-function`.
 Index failures use `invalid-stack-index` or `stack-index-out-of-bounds`.
+Unknown dot values use `name-lookup-error`, distinct from malformed syntax.
 The structured error's line/column are tested in Swift; YAML location assertions
 and error values inside expected stacks are not supported yet.
 

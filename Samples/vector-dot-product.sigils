@@ -1,0 +1,20 @@
+{:dot3<2
+  ->right ->left
+
+  left !{<| }>3 ->lz ->ly ->lx
+  right !{<| }>3 ->rz ->ry ->rx
+
+  lx rx *
+  ly ry * +
+  lz rz * +
+}>1
+
+| 1 2 3 |>a
+| 4 5 6 |>b
+a b !dot3 !print
+
+| 1 2 3 | 4 5 6 |!dot3 !print
+
+a a !dot3 !print
+
+| 3 0 0 | 0 4 0 |!dot3 !print

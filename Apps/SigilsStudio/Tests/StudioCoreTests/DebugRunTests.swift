@@ -53,3 +53,24 @@ import Testing
     #expect(run.failureLocation?.column == 5)
     #expect(run.result.stack.map(\.text) == ["99"])
 }
+
+@Test func debuggingStepsOverAConditionalAndHighlightsItsSelectedBodyFailure() {
+    var run = DebugRun(source: "99\n!(? .true {\n  1 + \"bad\" +\n})\n100")
+    run.stepInstruction()
+    run.stepInstruction()
+    #expect(run.isFinished)
+    #expect(run.failureLocation?.line == 3)
+    #expect(run.failureLocation?.column == 13)
+    #expect(run.result.stack.map(\.text) == ["\"bad\"", "100"])
+}
+
+@Test func debuggingStepsOverLoopsAndHighlightsBodyFailures() {
+    var run = DebugRun(source: "| 1 2 |<\n(->element\n  element !print\n  !missing\n)\n100")
+    run.runToLine(2)
+    run.stepInstruction()
+    #expect(run.isFinished)
+    #expect(run.result.output == "1\n")
+    #expect(run.result.stack.isEmpty)
+    #expect(run.failureLocation?.line == 4)
+    #expect(run.failureLocation?.column == 3)
+}

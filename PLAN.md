@@ -26,6 +26,10 @@ specs without explicit permission, and stop feature work whenever existing cases
   scripts stop with a diagnostic and nonzero exit.
 - YAML discovery on every run; isolated cases, output/stack assertions, failure
   diagnostics, and a test-suite entry point for the current cases.
+- Collection/repetition loops with private working stacks, carried state,
+  once-only collection initialization, boolean guards, and labeled repetition
+  restarts. All 69 medium-confidence loop cases pass without expectation changes.
+  Full suite: 346 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -236,18 +240,31 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    function-aware Step Into/Out before expanding the debugger.
    `Samples/fibonacci.sigils` and `Samples/factorial.sigils` now exercise returning
    stateful closures with live lexical writes. Their drivers repeat calls explicitly;
-   arbitrary-input calculations still need agreed control-flow mechanics.
+   preserve them as closure examples. Separate `Samples/fibonacci-loop.sigils`
+   and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
+   and guarded repetition for both computation and printing, with no retained
+   state between calls.
+   Follow up explicitly on recursion: discuss direct and mutual calls, self-name
+   lookup, fresh call-frame bindings, depth limits and failure-state ownership,
+   and whether tail-call optimization belongs in the first pass. Add
+   designer-approved specs before changing the current recursion guard, then
+   add third Fibonacci/factorial samples alongside the closure and loop versions.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
    Keep these documents as proposals, not executable specifications.
-8. Add approved boolean and postfix comparison cases, then explicitly bracketed
-   binary expressions and lazy two-way conditionals. This can unlock useful
-   branching without waiting for arrays or an object system.
-9. Design bounded stack segments and array construction, then tuples and simple
-   anonymous records. Decide value ownership, element order, and failure boundaries
-   before adding stack-consuming/collection loops. Use these to replace repeated
-   driver calls in the Fibonacci/factorial samples once loop behavior is agreed.
+8. The first boolean/expression/conditional pass is implemented: all 64 new cases
+   pass without expectation changes. Exercise first-match chains, explicit
+   conditional invocation, direct gates, and short-circuit logical operators
+   before expanding infix calls. The initial collection/repetition loop pass is
+   also implemented against the 69 reviewed cases.
+9. Bounded stack segments, array construction, and bounded function inputs are
+   implemented against the 44 reviewed cases. Next settle explicit marker movement,
+   array operations, then tuples and simple anonymous records. Source selection,
+   loop carry/return contracts, guards, labeled repetition, and collection
+   initialization are implemented. Exercise variable-length algorithms before
+   extending these rules; loop-based numeric samples now complement the original
+   explicitly repeated closure drivers.
 10. Add optional named call arguments and signature/default binding rules on top of
     records. Design conditional dispatch separately after two-way branching; it
     depends on copied-stack and short-circuit/first-match decisions, not on classes.
@@ -267,6 +284,16 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Lexical and parser groundwork
 
+- Emerging language principle: parentheses group or control execution without
+  introducing a lexical scope; braces define a function/closure with its own
+  invocation scope. `{ ... }` captures a callable value without running the body;
+  `!{ ... }` invokes it with fresh locals. A direct conditional gate introduces
+  neither a scope nor a hidden closure. Stack isolation is a separate ownership
+  concern and does not itself require a new variable scope.
+  The designer confirmed that loops follow this distinction: no implicit lexical
+  scope or special loop bindings. Stack isolation remains separate from scope.
+  Loops use private working stacks without introducing lexical scope; their
+  retained results feed the next step, as described in the loop-review cases.
 - Establish explicit token/context rules for `|` versus `||`, `<`/`>` comparisons
   versus function counts and `<<`/`>>` records, `?` inspection versus `(?`
   control forms, and colon scope hints versus field labels and qualified names.
@@ -286,11 +313,17 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   bare loops need a distinguishing rule from tuples, not necessarily new delimiters.
 - `[]` was historically an empty-array literal, but brackets now delimit infix
   expressions. Decide whether empty brackets remain a collection special case or
-  whether pipe arrays supersede that proposal. Neither form is implemented.
+  whether pipe arrays supersede that proposal. Pipe collection is implemented;
+  empty brackets remain unsupported.
 - The designer decided on `.true`/`.false` boolean literals, with no general enum
-  machinery in the initial implementation. Unknown dot names should report an
-  error rather than imply undeclared enum cases. Bare `true`/`false` remain ordinary
+  machinery in the initial implementation. Unknown dot names have valid literal
+  syntax but fail name lookup; the proposed category is `name-lookup-error`,
+  distinct from malformed syntax and existing variable/function lookup errors.
+  The runtime and spec decoder now support that category.
+  Bare `true`/`false` remain ordinary
   identifiers. General enum cases and type inference remain separate future topics.
+  The designer also selected `.null` as an explicit literal for the existing null
+  value; no new absence type or `.nothing` alias is introduced.
   The current number grammar requires a leading digit, so `0.5` and `.true` can
   coexist without ambiguity; future `.5` numbers or dot member access need rules.
 - Single quotes, `#` comments, and detached `-> isTrue` appear in examples but are
@@ -303,6 +336,83 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Booleans, expressions, and two-way conditionals
 
+- First-pass case-design decisions: conditions require booleans, but single-operand
+  `[value]` explicitly coerces to boolean: zero, empty string, and null are false;
+  other numbers/nonempty strings are true; booleans are unchanged; functions and
+  error values are rejected.
+  Else is optional; false with no else does nothing. Bracket operands initially
+  allow literals, variable reads, and nested binary expressions, not calls or
+  `@` reads. Equality covers numbers, strings, booleans, and null with mismatched
+  types reporting an error; ordering is numeric only. The designer selected explicit
+  function invocation for conditional branches: `!{ ... }` invokes with fresh locals,
+  while `{ ... }` constructs and pushes a closure without running its body. Normal
+  function stack/capture rules remain unchanged; `->:x` writes the lexical parent.
+  Unbraced single-branch gates execute directly in the surrounding scope.
+- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 64
+  medium-confidence review cases split by boolean/expression and conditional behavior
+  for the first pass. All 64 cases pass with designer-approved expectations;
+  the complete suite has 193 enforced passes and 11 low-confidence passes.
+  Direct YAML boolean stack assertions are supported, with focused tooling tests.
+  Broader syntax validation of malformed skipped conditional bodies remains open.
+  Review cases now cover explicit calls, conditional closure construction/storage,
+  direct unbraced gates, ordered first-match chains, and invoking a function
+  returned by a selected factory. Most invocation examples use outer `!(? ... )`;
+  a few retain `(? ... !{ ... })` to demonstrate both equivalent invocation forms.
+  The designer selected SQL-style `<>` for inequality to keep `!` exclusively
+  for invocation. It shares equality's type rules and supports postfix/bracketed
+  use; `!=` is not an alias. Seven focused cases cover scalar results, adjacency,
+  underflow, and invalid comparisons.
+  Focused runtime tests additionally cover consumed factory inputs, no-match versus
+  empty-factory behavior, callable-result provenance, retained closures, error
+  coercion, source locations, and stepped/uninterrupted equivalence.
+  Studio displays boolean values and steps over complete conditionals; errors
+  highlight the original selected-body location.
+- Conditional entries now use whitespace, not commas:
+  `(? condition !{ then-body } !{ else-body })` invokes functions; substituting
+  bare `{ ... }` selects a closure value instead. Conditions are bounded
+  expressions/reads/literals; multi-branch entries use explicit body boundaries.
+- The current review direction extends `(?` to ordered condition/body pairs with an optional
+  final unconditional body: first match wins and later conditions/bodies are
+  skipped. An unbraced single-branch gate executes all remaining instructions
+  through `)`, so `(? condition !first !second)` runs both calls when true and
+  does not mean then/else. No implicit function wrapper or block scope is introduced.
+  This may supersede the separate exclusive-dispatch sketch, not all-match dispatch.
+- The condition-result case asserts that evaluating a condition consumes its
+  boolean for branch selection without leaking it onto the caller stack; it does
+  not consume the variable binding. `!missing` in an unselected branch tests
+  skipped lookup/execution, not skipped syntax checking: the call has valid syntax.
+  Whether malformed skipped code is diagnosed remains a separate open decision.
+- The designer supports `!(? ... )`: evaluate the conditional and invoke the
+  single callable produced by its selected branch. No matching branch produces
+  no stack values, not `.null`, and triggers no invocation. A selected branch
+  producing zero/multiple values or a non-callable must not cause an unrelated
+  existing stack value to be invoked; exact error behavior needs review cases.
+  `!(? condition { body })` can therefore match `(? condition !{ body })`.
+  A selected explicit call may be a factory: `!(? condition !{ { body } })`
+  invokes the factory first, then the returned closure. The outer `!` is one
+  additional invocation, not an override of the branch's own execution policy.
+  This is implemented first-pass behavior; parentheses
+  introduce no implicit variable scope and closure capture rules still apply.
+- Binary expressions use parsed nodes and the shared postfix operation evaluator,
+  not raw token reordering or a whole-program eager parse. A shared delimiter
+  scanner preserves lazy function-body instruction parsing. Chain condition
+  grammar and function-definition boundaries are checked when locating branches;
+  body instructions and name lookups execute only when selected/invoked.
+  Logical operators use boolean-only operands: postfix combines existing values;
+  bracketed `&&`/`||` short-circuit without evaluating or resolving skipped operands.
+  Expression syntax is still parsed on both sides. Twelve approved cases cover
+  truth tables, nested comparisons, lazy lookup, strict types, underflow, and
+  malformed expression syntax. User-defined infix calls remain deferred.
+  Expression/direct conditional nesting is capped at 128; calls retain the
+  existing recursion/depth guard. No loop, array, or boundary implementation is
+  bundled into this pass.
+- Bracket implementation proposal: parse a valid binary expression and lower its
+  operands and operation to the same execution primitives as postfix instructions,
+  using an isolated evaluation stack. Do not reorder raw text or arbitrarily accept
+  `[1 2 3]` as an executable shuffle. Such lowering could eventually support explicit
+  user-defined infix calls, but operator naming/overloading, argument/return rules,
+  and short-circuit logic require separate agreement. First-pass bracketed-call
+  restrictions remain unchanged pending that discussion.
 - Add a boolean runtime value, explicit equality/ordering rules, postfix comparisons
   (`>`, `<=`, `==`, and the rest of the agreed set), and logical operators. Decide
   mixed-type comparison, callable equality, null/error handling, and strict booleans
@@ -313,10 +423,10 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   infix arithmetic. Decide whether operands are literals/reads/nested expressions
   only, whether `@index` copies or moves there, and whether calls or side effects
   are allowed. A boundary alone does not determine operand evaluation semantics.
-- Decide short-circuit behavior for `&&`/`||`. Even without precedence, correct
-  short-circuiting requires parsing without eagerly executing the skipped operand.
+- `&&`/`||` now short-circuit in bracketed expressions, parsing without eagerly
+  executing the skipped operand; postfix forms combine already-evaluated booleans.
   `||` must remain distinguishable from an empty pipe array.
-- Treat `(? condition, then, else)` as a proposed lazy control form, not an ordinary
+- Treat `(? condition then else)` as a lazy control form, not an ordinary
   eagerly evaluated tuple. Unchosen calls/bodies must not run; choose whether the
   selected entry is invoked or returned as a value, optional-else behavior, branch
   stack sharing/outputs, condition consumption, and failure/side-effect rules.
@@ -327,29 +437,97 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Stack boundaries, arrays, tuples, and iteration
 
-- The designer's latest preferred form is `|` to start a segment and attached `|>`
-  to close and collect it, visually echoing `->`. A distinct `<|` opener is not
+- Dual-source input model (implemented against the reviewed revision):
+  the call site distinguishes sources. `|!method` selects a stack segment;
+  plain `!method` supplies a top value. For a `<|` input declaration, an array
+  supplies its elements to the private stack, while any non-array data value
+  supplies one element. Unpacking is one level only, preserving nested arrays.
+  `09.01-bounded-function-inputs.yml` now uses `|!method` for segment calls.
+  `09.02-collection-function-calls.yml` describes the revised model with
+  detailed examples, including multi-segment calls.
+  `|!` with `<N` packages N segments into N array arguments in original stack
+  order. Each marker supplies a segment plus one implicit bottom segment;
+  shortfall fails before consuming any source. `<0` selects none, and plain
+  `!` with `<N` retains fixed-value input behavior.
+  `}>|` returns all remaining private values: plain `!` packages one array,
+  while `|!` returns a bounded segment, including a marker for empty results.
+  Copied segment calls with `}>|` preserve the source and append results behind
+  a separate new boundary; fixed output counts still append directly.
+  Plain `<|` calls without a top value fail before entering the body, whereas
+  an empty array or an explicitly selected empty segment is valid input.
+  Copied inputs preserve the original top value or selected segment.
+  Shared-stack `|!` calls and collection returns with unclosed private markers
+  remain unsupported and explicitly report `type-error`.
+  Existing fixed output counts remain explicit; the example
+  `1 !{<| ->x x }>1` would return one scalar 1, not a nested array value.
+- `Samples/vector-dot-product.sigils` demonstrates two array arguments versus
+  two segment inputs; `Samples/three-reading-statistics.sigils` uses the same
+  processing/printing functions with array and segment collection returns.
+  `Samples/moving-average.sigils` retains a three-reading array window in a
+  stateful closure. These fixed-size examples work without loops; variable-length
+  reductions, sorting, reversing, and stream drivers remain next design topics.
+- `Samples/head-and-tail.sigils` and `Samples/batch-ten.sigils` demonstrate
+  splitting a consumed segment into arrays using existing private-function
+  inputs and collection returns. Fixed batching needs no array-editing feature;
+  runtime-selected sizes and partial batches still need design.
+- `Samples/split-on-five.sigils` is a runnable loop sample.
+  It accumulates an array of groups using existing append-by-unpacking operations,
+  preserving consecutive/edge empty groups and producing `[[]]` for empty input.
+  Its exact three result arrays are covered by a runtime test. This illustrates
+  a sample policy, not a committed general splitting API.
+- Ordinary boundary and collection behavior: reads observe null at a boundary
+  without removing it or crossing into earlier values, including storage and
+  arithmetic. Collection and marked bounded-input calls without a boundary use the
+  entire stack instead of reporting a missing-boundary error. Empty stacks are
+  valid sources: collection produces an empty array, and bounded calls receive
+  an empty private stack (normal body/return underflow rules still apply).
+  Marked calls use `<|` to consume
+  the nearest segment and marker, and `?<|` to preserve both while copying values;
+  existing fixed output counts and append-order rules apply.
+  Collection syntax is now decided: `|>name` collects directly into storage,
+  analogous to `->name`; `|<` collects into one array left on the stack.
+  `| 1 2 3 |>items` and `| 1 2 3 |< ->items` are equivalent.
+  Bare `|>` is missing a storage destination, not an array push.
+- `Spec/TestCases/09.00-boundaries-and-arrays.yml` and
+  `09.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
+  Collection runtime and nested-array YAML decoding are implemented.
+  Segment-call cases now use the authorized `|!` form and pass with the revised
+  runtime. The dual-source file adds scalar/array inputs, input packaging,
+  fixed/collection returns, copying, and multi-segment expectations.
+  Array values use nested YAML sequences. Focused interpreter tests
+  cover cross-submission open boundaries, copied-input state after failure,
+  scoped collection storage, and closure retention through nested arrays.
+  Array printing/equality/coercion/indexing remain separate; unsupported scalar
+  operations on arrays report `type-error`. Loops now consume arrays or segments.
+- Implementation-phase decisions: collection destinations accept existing
+  lexical parent/root prefixes. Indexed operations touching or crossing markers
+  temporarily report `type-error`; fixed-count calls with insufficient values
+  above a marker report `stack-underflow` before transfer. Private return counts
+  cannot transfer structural markers. Explicit marker movement is deferred,
+  not permanently forbidden; markers are not storable language data.
+  REPL/Studio displays show markers as `|` and arrays as single readable values.
+- The designer's latest preferred form is `|` to start a segment, attached `|>name`
+  to collect into storage, and `|<` to collect onto the stack. A distinct `<|` opener is not
   required: lookahead can distinguish a new bare boundary from the compound closer.
   Bare boundaries can still support consumers such as the hypothetical average.
   Reconcile earlier `|...| ->name` and inline bare-pipe examples with this direction;
-  they do not establish an additional agreed closing form. Decide whether `|>`
-  pushes a collected array for ordinary `->name` storage or also supports a direct
-  destination, and whether it closes the nearest live runtime boundary or a lexical
-  opener. Nested unclosed boundaries are the important semantic question, not
-  whether the opener needs a second symbol.
-- The designer leans toward a closer collecting back to the nearest open boundary,
-  and toward ordinary operations encountering a boundary coercing it to the
-  existing null value rather than failing (`| !print` would emit nothing).
-  These boundary semantics remain under discussion: decide whether the operation
-  consumes the marker or merely observes null while preserving it, whether deeper
-  values remain inaccessible, and how an eventual closer behaves after consumption.
+  they do not establish an additional closing form. Closers consume the nearest
+  live boundary and its segment, not a statically paired lexical opener. Nested
+  unclosed boundaries are the semantic concern, not a special opening symbol.
+- The designer selected closers that collect back to the nearest open boundary,
+  and ordinary operations that observe the existing null value at a boundary
+  rather than removing it or crossing into earlier values (`| !print` emits nothing).
+  Explicit closers and consuming bounded inputs remove their boundary; ordinary
+  reads leave it available for later collection.
   Keep the marker distinguishable internally from an actual null array element.
   A retained boundary must not make exhaustion-based loops repeat forever by
   returning null indefinitely; termination needs an explicit boundary-aware rule.
-- Boundaries should be distinguished from null data. Decide whether markers are
-  visible/indexable/movable values or protected stack metadata, whether `@index`
-  and private/shared function inputs can cross them, whether a consumer removes
-  the boundary, and what empty segments, underflow, nesting, and partial failure do.
+- Boundaries are distinguished from null data and are visible in stack displays.
+  Explicit marker movement remains a future syntax discussion; current indexed
+  operations cannot move, duplicate, or replace them. Shared functions operate
+  on the caller's live stack, while bounded inputs isolate their source segment.
+  Consumers, empty segments, nesting, and partial failure follow the reviewed
+  cases; extending marker manipulation needs its own approved cases.
   Specify loop termination explicitly rather than swallowing arbitrary body errors.
 - Keep arrays as single values when collected; nested arrays are not automatically
   implied by a nested boundary stored in a separate variable. The example using
@@ -370,60 +548,147 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   array loops, accumulator returns, predicates, stop markers, and collection returns.
   Distinguish tuples from loops explicitly. Recursion remains a separate decision;
   branching by itself does not remove the runtime's recursion guard.
+- Implemented loop specifications (committed as `6974ead`):
+  `10.00-collection-loops.yml` covers sources, traversal, scope, private working
+  values, and carry/return contracts; `10.01-loop-tests.yml` covers pre-, post-,
+  and mid-body tests plus exhaustion and early termination.
+  `10.02-loop-labels.yml` records approved labeled jumps as medium-confidence
+  examples. `10.03-loop-initial-state.yml` adds once-only initialization with
+  `;`, including empty-input defaults and multiple carried values.
+  Do not implement further features while enforced loop cases fail.
+- Designer loop-order direction: arrays iterate left-to-right, while
+  stack segments iterate top-to-bottom. Source selection follows the function
+  call distinction: ordinary loops select a value/array, and a pipe-prefixed
+  form selects a segment. `(->element ... )` versus `|(->element ... )` is
+  implemented syntax. Converting a segment into an array
+  preserves its stored order but intentionally changes its default traversal.
+  Function input/return ordering remains unchanged.
+- Loop binding/scope direction: parentheses execute in the surrounding lexical
+  scope, with no implicit per-loop or per-iteration scope. `->element` is ordinary
+  storage, not a special loop-variable declaration; rebindings and other writes
+  remain visible afterward. An empty loop executes no repeated-body instructions;
+  an explicit initializer still runs and can create bindings.
+  Braces explicitly create closures, and their
+  invocation supplies fresh locals when desired. Existing snapshot capture and
+  live lexical parent/root rules apply without loop-specific capture tricks.
+  Isolating unread input from results does not introduce a lexical scope.
+- Loop working-stack and return direction: keep unread input separate. Push each
+  next element above retained working values, execute the body, then `)>N` retains
+  only the top N values and discards the rest. `)>|` retains everything. These are
+  carried inputs to the next step, not a separately emitted result history.
+  No annotation or `)>0` retains nothing. At completion, fixed counts return
+  those values directly; collection returns package an array for ordinary loops
+  or a bounded result segment for marked loops, including empty result markers.
+  An enclosing closure can select a different final return count.
+  Missing fixed carry values are `stack-underflow`, including empty unseeded input.
+  The first-element-initialized reduction remains valid; explicit initial state
+  has implemented cases using a once-only prefix before `;`.
+  Source-preserving loop spelling remains open.
+- Loop initial state: a top-level `;` separates once-only initialization
+  from the repeated body. Select/consume the source first, then execute the
+  initializer on the private working stack before supplying any element.
+  Initialization runs even for empty input; the final return contract then
+  selects or packages that initial state. Missing ordinary source input prevents
+  initialization, and initializer errors preserve earlier effects but return no
+  partial working values. Multiple initial values need no tuple wrapper.
+  No separator preserves unseeded behavior, including empty fixed-return shortfall.
+  Repetition-loop initialization, labeled restarts, and multiple separators
+  remain outside this first initialization case set.
+- `~` is a strong candidate for defaulting, with exact semantics deferred.
+  Discuss empty-stack versus null replacement, whether `name~default` can handle
+  undefined names without first raising a lookup error, and how defaults apply
+  to future struct construction. No `~` syntax or expectations are established.
+- Implemented loop tests and medium-confidence repetition labels:
+  `?[test]:label` jumps to the labeled loop to run again when true; when false,
+  it does nothing and execution continues with the next instruction.
+  Unlabeled `?[test]` continues execution when true and exits the current loop
+  when false. Tests may appear within a body, allowing pre-, post-, or mid-body
+  checks. `(*:label ... )` names a repetition loop.
+  `(* ... )` repeats with no implicit collection
+  source. Tests must yield booleans and leave no condition value on the working
+  stack. A false unlabeled test applies the carry contract to the current stopped
+  step before returning; it does not roll back prior writes or output.
+  Collection input is consumed up front; early termination discards unread
+  elements rather than restoring them. Body errors return no partial working values.
+  The designer reaffirmed this ownership policy after considering incremental
+  segment consumption: short-circuit predicates should not unexpectedly leave
+  unread caller input behind. Keep current expectations unchanged.
+  A future explicit batch operation could instead take the top N values and
+  leave the remainder for later processing, including nested loops. Its syntax,
+  order, shortfall behavior, and interaction with isolated loop sources remain
+  undecided; it is not an implicit change to ordinary loop ownership.
+  Closing `*)` syntax, label lookup/duplicates, collection advancement on labeled
+  jumps, and function-crossing targets are outside this first case set.
+- Runtime safety and remaining loop limits: unknown/duplicate active labels,
+  cross-function targets, marked repetition, repetition initialization, multiple
+  initialization separators, and initialization-time transfers report syntax
+  errors rather than guessing new semantics. Unclosed private boundaries cannot
+  be returned as collection carry. Direct loop nesting is limited to 32 within
+  a function; the earlier 128-level control limit overflowed native test-thread
+  stacks before reaching its language error. Boundary tests exercise accepted
+  depth and overflow rejection. Debugger execution steps over a whole loop;
+  mid-loop stepping and interrupting endless repetition remain future work.
 - The designer wants bounded consumers such as `| 10 20 30 !average` to consume
   their boundary, while ordinary operations may observe null without removing it.
-  Explore an explicit loop input declaration `(<| ... )`, analogous to function
+  An earlier proposal explored an explicit loop input declaration `(<| ... )`, analogous to function
   input annotations, rather than deriving termination from a body's failed read.
-  This is a proposal, not decided syntax; its relationship to the agreed `(?`
-  flow-control introducer and ordinary tuples still needs resolution.
+  The review cases instead use explicit `|(` source selection, following `|!`
+  calls. Parentheses with `*` select condition-driven repetition.
 - The designer corrected the squaring example: `| 1 2 3` should produce `9 4 1`,
   consuming inputs top-first in ordinary stack order. The earlier `1 4 9` was a
   typo, not a request for bottom-to-top traversal.
   Separate unread input from iteration outputs so a produced square cannot become
-  the next iteration's input. Decide per-iteration stack/return rules,
-  empty/missing-boundary behavior, and ownership/state after a body error.
+  the next iteration's source input. Retained results are intentionally fed back
+  as working values, distinct from unread source elements. The review cases
+  specify empty sources, whole-stack segment fallback, and consumed failure state.
   Examples with `-> x` remain illustrative; confirmed storage is attached `->x`.
   An eventual array `!reverse` operation is a future idea, not approved behavior.
 - A possible shared model, not an implementation decision, is to let boundary
-  segments and array values supply the same ordered iteration interface. The
+  segments and array values supply the same iteration interface with source-specific
+  traversal order. The
   consumer explicitly owns/removes a segment boundary; ordinary scalar operations
   do not. This permits convenience without requiring arrays and live stack
   segments to have identical representation, aliasing, or mutation semantics.
-- Latest discussion proposes reusing private-function stack behavior for bounded
-  inputs: `{:name<| ...}` obtains all values back to the nearest boundary, while
-  `(<| ... )` iterates an isolated source. The designer decided that loop `<|`
-  consumes the segment into isolation, reserving `?<|` for preserving the source.
-  This follows the existing `<N` consuming / `?<N` copying distinction; the
-  corresponding bounded function-input extension remains proposed.
+- The initial loop input proposal used consuming `<|` versus preserving `?<|`.
+  Source selection has since moved to `|(` versus ordinary `(`, following
+  marked/value function calls. Source-preserving loop spelling needs a separate
+  decision; it is not implicitly established by the old annotation proposal.
 - Distinguish the invocation's private input stack from each iteration's working
   stack and accumulated outputs. Copying an entire segment once does not itself
   prevent the loop from reading its own results if the body pushes onto that copy.
-  Explore top-first, one-item private invocations per iteration, with outputs
-  appended separately; multi-item iteration and accumulators remain open.
+  Each iteration receives its current element above the retained values from the
+  preceding step. Carry counts prune working state; collection carry can retain
+  mapped results. Multi-item iteration remains open; explicit initial state
+  is described by the `;` review cases.
 - Variable-length input does not imply variable-length output: existing `}>1`
   can still return one computed result from a bounded-input function. Returning
   the entire remaining private stack as separate caller entries versus packaging
-  it as one array needs explicit, distinct return policies; no spelling is chosen.
+  it as one array now uses function `}>|` with call-site-selected packaging.
+  Loop `)>|` follows source-selected final packaging, while also retaining the
+  entire working stack between iterations. Fixed `)>N` prunes each step's state.
   Consuming loop ownership preserves the earlier destructive squaring example
   and boundary-consuming intent. For source-preserving iteration, still decide
   result placement relative to the retained boundary.
-- The designer proposes equivalent iteration for `myArray (->element ... )`,
+- An earlier proposal used equivalent iteration for `myArray (->element ... )`,
   `| 10 20 30 (<| ->element ... )`, and
   `| 10 20 30 |> (->element ... )`, with identical element order and body behavior.
-  Recommended source distinction: ordinary `(->element ... )` consumes the array
-  value on top; explicit `(<| ... )` consumes the segment to a boundary. No
+  The latest direction supersedes identical ordering: arrays run left-to-right,
+  segments top-to-bottom; the same body can still process either source.
+  Current source distinction: ordinary `(->element ... )` consumes the array
+  value on top (or a scalar singleton); explicit `|( ... )` consumes the segment
+  to a boundary. No
   automatic scalar-to-boundary fallback is needed. Reading `myArray` first pushes
   a value, so consuming it does not erase the variable's stored array.
-- Next discussion is loop returns: distinguish selecting each iteration's outputs
-  from packaging the accumulated results as separate stack entries or one array.
-  Candidate `)>N` could select the top N outputs per iteration, analogous to
-  private function returns, but must not silently mean accumulator carry or total
-  loop output count. Reconcile with historical accumulator proposals before approval.
+- Loop return discussion settled on carried state, rather than per-iteration
+  emissions: `)>N` retains the top N values for the next step and `)>|` retains
+  everything. Final packaging depends on fixed versus collection return and the
+  loop source form; an enclosing function controls its own separate return contract.
   The designer selected no returned values by default; loop results require an
   explicit return annotation. Earlier unannotated squaring examples therefore
-  need an annotation when converted to approved cases. Per-iteration versus
-  aggregate annotation semantics, array-return spelling, empty-loop behavior,
-  and reducers remain undecided.
+  need an annotation when converted to approved cases. Draft cases now cover
+  square mapping, a first-element reduction, empty collection returns, and fixed
+  return shortfalls. Once-only initial state is covered separately in 10.03;
+  preserving sources remains deferred.
 - Consider a future explicit operation that pushes to the parent stack from
   inside a private loop or function, independently of declared returns. The
   designer raised this for later discussion, not as a decision or implementation

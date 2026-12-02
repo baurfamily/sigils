@@ -37,6 +37,15 @@ public struct ScriptRun: Sendable {
             case .function:
                 kind = "function"
                 text = value.description
+            case .boolean:
+                kind = "boolean"
+                text = value.description
+            case .array:
+                kind = "array"
+                text = value.description
+            case .boundary:
+                kind = "boundary"
+                text = value.description
             }
             return StackEntry(index: index, kind: kind, text: text)
         }

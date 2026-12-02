@@ -1,0 +1,22 @@
+{:fibonacci<1
+  ->remaining
+  0 ->previous
+  1 ->current
+
+  (*
+    ?[remaining > 0]
+    previous current + ->next
+    current ->previous
+    next ->current
+    remaining 1 - ->remaining
+  )
+
+  previous
+}>1
+
+0 ->index
+(*
+  ?[index < 10]
+  index !fibonacci !print
+  index 1 + ->index
+)

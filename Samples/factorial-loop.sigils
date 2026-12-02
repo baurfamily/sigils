@@ -1,0 +1,20 @@
+{:factorial<1
+  ->n
+  1 ->product
+  1 ->factor
+
+  (*
+    ?[factor <= n]
+    product factor * ->product
+    factor 1 + ->factor
+  )
+
+  product
+}>1
+
+0 ->index
+(*
+  ?[index < 7]
+  index !factorial !print
+  index 1 + ->index
+)

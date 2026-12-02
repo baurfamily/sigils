@@ -245,9 +245,11 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    pass without expectation changes. Exercise first-match chains, explicit
    conditional invocation, direct gates, and short-circuit logical operators
    before expanding infix calls. Loops are the next language-design focus.
-9. Design bounded stack segments and array construction, then tuples and simple
-   anonymous records. Decide value ownership, element order, and failure boundaries
-   before adding stack-consuming/collection loops. Use these to replace repeated
+9. Bounded stack segments, array construction, and bounded function inputs are
+   implemented against the 44 reviewed cases. Next settle explicit marker movement,
+   array operations, then tuples and simple anonymous records. Decide loop input,
+   output, and accumulator rules before adding stack-consuming/collection loops.
+   Use these to replace repeated
    driver calls in the Fibonacci/factorial samples once loop behavior is agreed.
 10. Add optional named call arguments and signature/default binding rules on top of
     records. Design conditional dispatch separately after two-way branching; it
@@ -295,7 +297,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   bare loops need a distinguishing rule from tuples, not necessarily new delimiters.
 - `[]` was historically an empty-array literal, but brackets now delimit infix
   expressions. Decide whether empty brackets remain a collection special case or
-  whether pipe arrays supersede that proposal. Neither form is implemented.
+  whether pipe arrays supersede that proposal. Pipe collection is implemented;
+  empty brackets remain unsupported.
 - The designer decided on `.true`/`.false` boolean literals, with no general enum
   machinery in the initial implementation. Unknown dot names have valid literal
   syntax but fail name lookup; the proposed category is `name-lookup-error`,
@@ -434,12 +437,19 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Bare `|>` is missing a storage destination, not an array push.
 - `Spec/TestCases/09.00-boundaries-and-arrays.yml` and
   `09.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
-  Runtime and nested-array YAML decoding are not implemented yet; do not change
-  expectations to accommodate missing support. Preserve the existing case baseline.
-  Array values use nested YAML sequences; raw marker assertions, cross-submission
-  open boundaries, and copied-input state after failure need focused interpreter
-  tests when implementing. Array printing/equality/indexing, fixed-count input
-  interactions with boundaries, loops, and arbitrary returns remain separate.
+  Runtime and nested-array YAML decoding are implemented without changing these
+  expectations. Array values use nested YAML sequences. Focused interpreter tests
+  cover cross-submission open boundaries, copied-input state after failure,
+  scoped collection storage, and closure retention through nested arrays.
+  Array printing/equality/coercion/indexing, loops, and arbitrary returns remain
+  separate; unsupported scalar operations on arrays report `type-error`.
+- Implementation-phase decisions: collection destinations accept existing
+  lexical parent/root prefixes. Indexed operations touching or crossing markers
+  temporarily report `type-error`; fixed-count calls with insufficient values
+  above a marker report `stack-underflow` before transfer. Private return counts
+  cannot transfer structural markers. Explicit marker movement is deferred,
+  not permanently forbidden; markers are not storable language data.
+  REPL/Studio displays show markers as `|` and arrays as single readable values.
 - The designer's latest preferred form is `|` to start a segment, attached `|>name`
   to collect into storage, and `|<` to collect onto the stack. A distinct `<|` opener is not
   required: lookahead can distinguish a new bare boundary from the compound closer.
@@ -456,10 +466,12 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Keep the marker distinguishable internally from an actual null array element.
   A retained boundary must not make exhaustion-based loops repeat forever by
   returning null indefinitely; termination needs an explicit boundary-aware rule.
-- Boundaries should be distinguished from null data. Decide whether markers are
-  visible/indexable/movable values or protected stack metadata, whether `@index`
-  and private/shared function inputs can cross them, whether a consumer removes
-  the boundary, and what empty segments, underflow, nesting, and partial failure do.
+- Boundaries are distinguished from null data and are visible in stack displays.
+  Explicit marker movement remains a future syntax discussion; current indexed
+  operations cannot move, duplicate, or replace them. Shared functions operate
+  on the caller's live stack, while bounded inputs isolate their source segment.
+  Consumers, empty segments, nesting, and partial failure follow the reviewed
+  cases; extending marker manipulation needs its own approved cases.
   Specify loop termination explicitly rather than swallowing arbitrary body errors.
 - Keep arrays as single values when collected; nested arrays are not automatically
   implied by a nested boundary stored in a separate variable. The example using

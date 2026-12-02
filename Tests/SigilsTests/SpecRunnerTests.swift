@@ -58,7 +58,7 @@ import SigilsSpecRunner
     #expect(report.failed == 0)
 }
 
-@Test(arguments: ["stack: [[1]]", "stack: []\nfuture: ignored"])
+@Test(arguments: ["stack: [{invalid: 1}]", "stack: []\nfuture: ignored"])
 func invalidSchemaFails(fields: String) throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: invalid schema
@@ -87,6 +87,23 @@ func invalidSchemaFails(fields: String) throws {
     stack: ["true"]
     """)
     #expect(report.passed == 2)
+    #expect(report.failed == 1)
+    #expect(report.results.last?.contains("stack expected") == true)
+}
+
+@Test func nestedArrayExpectationsPreserveShapeAndScalarTypes() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: nested heterogeneous arrays
+    code: '| 1 | "two" .null .true |< |<'
+    output:
+    stack: [[1, ["two", null, true]]]
+    ---
+    name: array is not a scalar
+    code: '| 1 |<'
+    output:
+    stack: [1]
+    """)
+    #expect(report.passed == 1)
     #expect(report.failed == 1)
     #expect(report.results.last?.contains("stack expected") == true)
 }

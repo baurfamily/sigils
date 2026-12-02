@@ -10,7 +10,9 @@ internal struct EvaluationStack: Sendable {
     }
 
     var count: Int { values.count }
-    var last: Value? { values.last }
+    var segmentStart: Int { values.lastIndex(of: .boundary).map { $0 + 1 } ?? 0 }
+    var segmentCount: Int { count - segmentStart }
+    var last: Value? { values.last == .boundary ? .null : values.last }
 
     subscript(index: Int) -> Value {
         get { values[index] }
@@ -42,7 +44,15 @@ internal struct EvaluationStack: Sendable {
 
     mutating func popLast() -> Value? {
         guard !values.isEmpty else { return nil }
+        if values.last == .boundary { return .null }
         return removeLast()
+    }
+
+    mutating func takeSegment(consuming: Bool) -> [Value] {
+        let start = segmentStart
+        let segment = Array(values[start...])
+        if consuming { removeLast(count - start + (start > 0 ? 1 : 0)) }
+        return segment
     }
 
     @discardableResult

@@ -127,12 +127,16 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `5 ->x` | Consume the top value and store it in variable `x`. |
 | `5 ?->x` | Inspect the top value and store it in `x` without removing it. |
 | `x` | Push the current stored value without consuming or modifying the binding. |
+| `|` | Put a structural boundary on the stack. |
+| `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
+| `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
 Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
 the top is the right operand, and the value below it is the left operand. Deeper
 entries are untouched. Operands can come from earlier REPL lines; an operator never
-reads ahead for a value. Fewer than two stack values is an error.
+reads ahead for a value. Fewer than two stack values is an error unless an open
+boundary supplies null for the missing operands (see below).
 
 There is no unbracketed infix syntax or precedence system. `1 2 3 * +` produces `7`, while
 `1 2 + 3 *` and `3 2 1 + *` produce `9`. `1 + 2` fails on an empty starting stack.
@@ -183,6 +187,8 @@ The first call prints `5`. The second leaves `99 5` on the stack.
 | `{:name ...}` or `{ ... }` | Share the caller's stack. No output annotation. |
 | `{:name<N ...}>M` or `{<N ...}>M` | Consume the top N values into a private stack; return its top M values. |
 | `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the top N values into a private stack; return its top M values. |
+| `{:name<| ...}>M` or `{<| ...}>M` | Consume all values above the nearest boundary, removing that boundary; return the top M private values. |
+| `{:name?<| ...}>M` or `{?<| ...}>M` | Copy all values above the nearest boundary, preserving the source and boundary; return the top M private values. |
 
 Counts are attached nonnegative integers, not indices. Private functions require
 an attached output count; zero inputs and zero outputs are supported. Inputs and
@@ -190,6 +196,22 @@ returned values keep their bottom-to-top order. Returned values append to the
 caller stack; remaining private values are discarded. For example,
 `2 3 !{?<2 + }>1` leaves `2 3 5`. `!{ ... }` directly invokes an anonymous function.
 All calls are synchronous.
+
+Bounded inputs use the entire caller stack when no boundary exists; an empty
+source is allowed. The body still follows ordinary operand and return-count rules.
+For example:
+
+```text
+{:addPair<| + }>1
+99 | 10 20 !addPair
+```
+
+This leaves `99 30`. Using `?<|` instead leaves `99 | 10 20 30`: the returned
+value appends above the retained marker. Bounded input does not automatically
+reduce a segment: with no marker, `99 10 20 !addPair` returns only `30`, discarding
+the private `99`. Fixed-count inputs currently cannot cross a boundary; too few
+values above it cause `stack-underflow` before transfer. Private output counts
+cannot return a structural marker or values below one.
 
 Variables obtain data from the **defining** scope, while stack inputs obtain data
 from the **calling** scope. A definition snapshots its defining scope's bindings.
@@ -345,6 +367,45 @@ skipped names are not resolved. Braces and quoted strings must still be delimite
 Expression and direct conditional nesting are limited to 128 levels.
 Debugger stepping executes each complete conditional as one instruction.
 
+### Stack boundaries and arrays
+
+`|` marks a live runtime stack boundary; it is not null data and creates no
+variable scope. `|<` collects back to the nearest marker and pushes one array.
+`|>name` collects the same segment directly into a binding, equivalent to
+`|< ->name`. Destinations must be attached and accept the existing `:name` and
+`::name` lexical prefixes.
+
+Collection preserves bottom-to-top order and consumes its marker. Without a
+marker it collects the entire stack; an empty source produces an empty array.
+Arrays are single values, can contain mixed values and closures, and retain
+value-snapshot behavior when read or rebound. An inner `|<` leaves an array
+in the outer segment, while an inner `|>name` removes it into storage:
+
+```text
+99 | 1 | 2 3 |< 4 |<
+```
+
+This leaves `99 [1, [2, 3], 4]`. Use spaces between bare markers: `| |` opens
+two boundaries, whereas `||` remains logical OR.
+
+Ordinary top reads at a boundary observe null without removing the marker or
+reaching earlier values. Both `->name` and `?->name` store that null without
+pushing a value; `!print` emits nothing. Arithmetic can produce actual null
+above the marker: `99 | 2 + |<` leaves `99 [null]`. Explicit `.null` and null
+results remain array data, not structural markers.
+
+Open boundaries persist across REPL submissions. Indexed operations touching
+or crossing a marker currently report `type-error` without changing the stack;
+marker movement is deferred, not permanently prohibited. Ordinary storage cannot
+store a marker as data.
+
+Arrays and markers have readable REPL/Studio displays, and YAML expectations
+use nested sequences (for example, `stack: [99, [1, 2]]`). Language-level array
+printing, equality, boolean coercion, and element indexing are not implemented.
+Unsupported array printing/operators report `type-error` without consuming their
+operands. Collection and bounded calls use the same runtime in the REPL,
+file/STDIN execution, YAML cases, and the step-over debugger.
+
 ### Peeking
 
 `?` is a modifier meaning inspect without consuming, not a standalone duplication
@@ -359,7 +420,7 @@ copy original + !print
 
 This prints `10`: peeking leaves `5` available for the consuming storage. It does
 not push an extra value. The binding captures a value, not a live stack reference.
-Strings, null, and REPL error values can also be inspected this way.
+Strings, null, arrays, functions, and REPL error values can also be inspected this way.
 
 Inspection modifiers on arithmetic, printing, or comparisons are not
 implemented. `_` remains an ordinary variable name, not a special stack destination.
@@ -419,7 +480,7 @@ a display label; use `.null` for an explicit null literal.
 
 Strings currently contain literal text only: escapes, interpolation, smart quotes,
 single quotes, and alternative delimiters are not implemented. Comments,
-arrays, loops, and other arithmetic operators remain
+loops, tuples, records, and other arithmetic operators remain
 unimplemented pending confirmed cases and design decisions.
 
 ## Samples

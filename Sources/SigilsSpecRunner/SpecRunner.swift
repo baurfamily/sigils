@@ -164,6 +164,9 @@ public enum SpecRunner {
     }
 
     private static func value(_ node: Node) throws -> Value {
+        if node.tag == Tag(.seq), let sequence = node.sequence {
+            return .array(try sequence.map(value))
+        }
         if node.tag == Tag(.null) { return .null }
         if node.tag == Tag(.str), let text = node.string { return .string(text) }
         if node.tag == Tag(.bool), let boolean = node.bool { return .boolean(boolean) }
@@ -171,7 +174,7 @@ public enum SpecRunner {
            let number = node.float, number.isFinite {
             return .number(number)
         }
-        throw invalid("Expected stack values must be finite numbers, strings, booleans, or null")
+        throw invalid("Expected stack values must be finite numbers, strings, booleans, null, or arrays")
     }
 
     private static func invalid(_ message: String) -> SpecError {

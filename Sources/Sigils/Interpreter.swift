@@ -7,6 +7,9 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case error(LanguageError)
     case function(FunctionValue)
     case boolean(Bool)
+    case array([Value])
+    // Structural stack entry; ordinary reads observe null, never this marker.
+    case boundary
 
     public var description: String {
         switch self {
@@ -23,6 +26,13 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
             return function.description
         case .boolean(let boolean):
             return boolean ? ".true" : ".false"
+        case .array(let elements):
+            return "[" + elements.map { element in
+                if case .string(let text) = element { return String(reflecting: text) }
+                return element.description
+            }.joined(separator: ", ") + "]"
+        case .boundary:
+            return "|"
         }
     }
 }
@@ -228,7 +238,11 @@ fileprivate struct Parser: Sendable {
             stack.append(try scalar())
         case "+", "-", "*", "/":
             try applyPostfixOperation()
-        case "<", ">", "=", "&", "|":
+        case "|" where position + 1 < characters.count && characters[position + 1] == "|":
+            try applyPostfixOperation()
+        case "|":
+            try collectSegment()
+        case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
             position += 1
@@ -258,9 +272,13 @@ fileprivate struct Parser: Sendable {
                 reference = (identifier(), scopeID)
             }
             if reference.name == "print", reference.scope == scopeID {
-                guard let value = stack.popLast() else {
+                guard let value = stack.last else {
                     throw error("!print needs a value on the stack", code: .stackUnderflow)
                 }
+                if case .array = value {
+                    throw error("Array printing is not supported yet", code: .typeError)
+                }
+                _ = stack.popLast()
                 if value != .null { output += value.description + "\n" }
             } else {
                 guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
@@ -281,6 +299,32 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func collectSegment() throws(LanguageError) {
+        position += 1
+        guard position < characters.count, characters[position] == "<" || characters[position] == ">" else {
+            stack.append(.boundary)
+            return
+        }
+        let storing = characters[position] == ">"
+        position += 1
+        if storing {
+            let reference = try storageDestination()
+            try bind(.array(stack.takeSegment(consuming: true)), named: reference.name, in: reference.scope)
+        } else {
+            stack.append(.array(stack.takeSegment(consuming: true)))
+        }
+    }
+
+    mutating func storageDestination() throws(LanguageError) -> (name: String, scope: Int) {
+        guard position < characters.count,
+              isIdentifierStart(characters[position]) || characters[position] == ":" else {
+            let code: ErrorCode = position == characters.count || characters[position].isWhitespace
+                ? .missingAttachedDestination : .invalidDestination
+            throw error("Attach a destination name to storage", code: code)
+        }
+        return try scopedName()
+    }
+
     mutating func store(consuming: Bool) throws(LanguageError) {
         position += 2
         let inserting = position < characters.count && characters[position] == "?"
@@ -292,6 +336,9 @@ fileprivate struct Parser: Sendable {
         }
         if position < characters.count, characters[position] == "@" {
             let index = try stackIndex()
+            guard stack.segmentCount > 0 || stack.segmentStart == 0 else {
+                throw error("Indexed storage at a boundary is not supported yet", code: .typeError)
+            }
             guard let source = stack.last else {
                 throw error("Storage needs a value on the stack", code: .stackUnderflow)
             }
@@ -306,18 +353,12 @@ fileprivate struct Parser: Sendable {
             }
             return
         }
-        guard position < characters.count,
-              isIdentifierStart(characters[position]) || characters[position] == ":" else {
-            let code: ErrorCode = position == characters.count || characters[position].isWhitespace
-                ? .missingAttachedDestination : .invalidDestination
-            throw error("Attach a destination name to the arrow: ->x", code: code)
-        }
-        let reference = try scopedName()
+        let reference = try storageDestination()
         guard let value = stack.last else {
             throw error("Storage needs a value on the stack", code: .stackUnderflow)
         }
         try bind(value, named: reference.name, in: reference.scope)
-        if consuming { stack.removeLast() }
+        if consuming { _ = stack.popLast() }
     }
 
     mutating func accessStack(consuming: Bool) throws(LanguageError) {
@@ -351,7 +392,11 @@ fileprivate struct Parser: Sendable {
         guard let index = Int(exactly: index), index >= -count, index < count else {
             throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
         }
-        return index >= 0 ? count - 1 - index : -index - 1
+        let destination = index >= 0 ? count - 1 - index : -index - 1
+        guard destination >= stack.segmentStart else {
+            throw error("Indexed access to or across a boundary is not supported yet", code: .typeError)
+        }
+        return destination
     }
 
     func variable(named name: String) throws(LanguageError) -> Value {
@@ -425,11 +470,14 @@ fileprivate struct Parser: Sendable {
 
     mutating func applyPostfixOperation() throws(LanguageError) {
         let operation = try binaryOperation()
-        guard stack.count >= 2 else {
+        let available = stack.segmentCount
+        guard available >= 2 || stack.segmentStart > 0 else {
             throw error("Operator \(operation.rawValue) needs two values on the stack", code: .stackUnderflow)
         }
-        let result = try evaluateOperation(operation, left: stack[stack.count - 2], right: stack[stack.count - 1])
-        stack.removeLast(2)
+        let left: Value = available >= 2 ? stack[stack.count - 2] : .null
+        let right: Value = available >= 1 ? stack[stack.count - 1] : .null
+        let result = try evaluateOperation(operation, left: left, right: right)
+        stack.removeLast(min(2, available))
         stack.append(result)
     }
 
@@ -472,7 +520,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error:
+        case .function, .error, .array, .boundary:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -684,17 +732,24 @@ fileprivate struct Parser: Sendable {
                 throw error("A copied input count requires ?<count")
             }
         }
-        var inputs: Int?
+        var inputs: FunctionValue.FunctionInputs = .shared
+        var privateStack = false
         if position < characters.count, characters[position] == "<" {
             position += 1
-            inputs = try functionCount()
+            privateStack = true
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                inputs = .bounded
+            } else {
+                inputs = .fixed(try functionCount())
+            }
         }
         let bodyStart = position
         let bodyEnd = try balancedEnd(from: opening)
         position = bodyEnd
         position += 1
         var outputs: Int?
-        if inputs != nil {
+        if privateStack {
             guard position < characters.count, characters[position] == ">" else {
                 throw error("Private functions require an attached output count: }>count")
             }
@@ -704,7 +759,7 @@ fileprivate struct Parser: Sendable {
             throw error("Shared-stack functions do not declare an output count")
         }
         return FunctionValue(
-            identity: UUID(), name: name, inputCount: inputs, copiesInputs: copiesInputs,
+            identity: UUID(), name: name, inputs: inputs, copiesInputs: copiesInputs,
             outputCount: outputs,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd])),
@@ -731,13 +786,16 @@ fileprivate struct Parser: Sendable {
             throw error("The function's defining scope is unavailable", code: .undefinedVariable)
         }
         let childStack: EvaluationStack
-        if let count = function.inputCount {
-            guard stack.count >= count else {
+        switch function.inputs {
+        case .fixed(let count):
+            guard stack.segmentCount >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
             }
             childStack = EvaluationStack(Array(stack.suffix(count)))
             if !function.copiesInputs { stack.removeLast(count) }
-        } else {
+        case .bounded:
+            childStack = EvaluationStack(stack.takeSegment(consuming: !function.copiesInputs))
+        case .shared:
             childStack = stack
         }
         let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
@@ -746,7 +804,7 @@ fileprivate struct Parser: Sendable {
         defer {
             context = child.context
             context.activeCalls.removeLast()
-            if function.inputCount == nil { stack = child.stack }
+            if case .shared = function.inputs { stack = child.stack }
         }
         while let next = child.nextPosition {
             child.position = next
@@ -754,7 +812,7 @@ fileprivate struct Parser: Sendable {
             try child.instruction(output: &output)
         }
         if let count = function.outputCount {
-            guard child.stack.count >= count else {
+            guard child.stack.segmentCount >= count else {
                 throw error("Function produced fewer than \(count) declared outputs", code: .stackUnderflow)
             }
             stack.append(contentsOf: child.stack.suffix(count))

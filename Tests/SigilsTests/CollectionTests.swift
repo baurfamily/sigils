@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+@testable import Sigils
+
+@Test func openBoundariesPersistAcrossSubmissionsWithoutBecomingNullData() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 |")
+    #expect(interpreter.stack == [.number(99), .boundary])
+    #expect(try interpreter.execute("?->peeked ->consumed !print") == "")
+    #expect(interpreter.variables["peeked"] == .null)
+    #expect(interpreter.variables["consumed"] == .null)
+    #expect(interpreter.stack == [.number(99), .boundary])
+    _ = try interpreter.execute("peeked 1 |<")
+    #expect(interpreter.stack == [.number(99), .array([.null, .number(1)])])
+}
+
+@Test func copiedBoundedFailurePreservesInputsMarkerOutputAndOuterWrites() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    0 ->changed
+    {:fail?<|
+      1 ->:changed
+      "before" !print
+      ->last
+      +
+    }>1
+    99 | 10 20
+    """)
+    let result = interpreter.evaluate("!fail")
+    #expect(result.error?.code == .stackUnderflow)
+    #expect(result.output == "before\n")
+    #expect(interpreter.variables["changed"] == .number(1))
+    #expect(interpreter.stack == [.number(99), .boundary, .number(10), .number(20)])
+    _ = try interpreter.execute("|<")
+    #expect(interpreter.stack == [.number(99), .array([.number(10), .number(20)])])
+}
+
+@Test func collectionDestinationsUseExistingLexicalStorageRules() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:collect<0
+      | 1 2 |>:parentItems
+      | 3 4 |>::rootItems
+    }>0
+    !collect parentItems rootItems
+    """)
+    #expect(interpreter.stack == [
+        .array([.number(1), .number(2)]), .array([.number(3), .number(4)])
+    ])
+}
+
+@Test(arguments: ["|>", "|> items", "|>1"])
+func invalidCollectionDestinationsPreserveTheEntireSegment(code: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 2")
+    let before = interpreter.stack
+    #expect(interpreter.evaluate(code).error != nil)
+    #expect(interpreter.stack == before)
+}
+
+@Test(arguments: ["@1", "?@1", "->@1", "->?@2", "@-1"])
+func indexedMarkerManipulationIsExplicitlyUnsupported(code: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1")
+    let before = interpreter.stack
+    #expect(interpreter.evaluate(code).error?.code == .typeError)
+    #expect(interpreter.stack == before)
+}
+
+@Test func indexedOperationsWithinASegmentKeepExistingStackIndices() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 2 @1 |<")
+    #expect(interpreter.stack == [.number(99), .array([.number(2), .number(1)])])
+}
+
+@Test(arguments: ["{:take<2 }>2 !take", "{:take?<2 }>2 !take"])
+func fixedInputCountsCannotTransferMarkers(code: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1")
+    let before = interpreter.stack
+    #expect(interpreter.evaluate(code).error?.code == .stackUnderflow)
+    #expect(interpreter.stack == before)
+}
+
+@Test func privateReturnCountsCannotReturnStructuralMarkers() {
+    var interpreter = Interpreter()
+    #expect(interpreter.evaluate("!{<0 | }>1").error?.code == .stackUnderflow)
+    #expect(interpreter.stack.isEmpty)
+}
+
+@Test(arguments: ["!print", "items ==", "items <>", "[items]", "1 +"])
+func unsupportedArrayOperationsDoNotConsumeValues(code: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("| 1 |>items items")
+    let result = interpreter.evaluate(code)
+    #expect(result.error?.code == .typeError)
+    let expected: [Value] = code == "items ==" || code == "items <>"
+        ? [.array([.number(1)]), .array([.number(1)])]
+        : code == "1 +" ? [.array([.number(1)]), .number(1)] : [.array([.number(1)])]
+    #expect(interpreter.stack == expected)
+}
+
+@Test func boundedFactoriesPreserveConditionalCallableProvenance() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99 | 10
+    !(? .true !{<|
+      ->captured
+      { captured }
+    }>1)
+    """)
+    #expect(interpreter.stack == [.number(99), .number(10)])
+}
+
+@Test(arguments: [false, true])
+func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
+    var context = FunctionContext()
+    let parent = context.makeScope(bindings: ["x": .number(10)], parent: 0)
+    let unused = context.makeScope(bindings: [:], parent: 0)
+    let function = FunctionValue(
+        identity: UUID(), name: nil, inputs: .fixed(0), copiesInputs: false,
+        outputCount: 1, body: FunctionBody(characters: [], locations: []),
+        captured: [:], parentScope: parent
+    )
+    let nested: Value = .array([.array([.function(function)])])
+    if inRootBinding { context.scopes[0]?.bindings["items"] = nested }
+    context.collect(stack: inRootBinding ? [] : [nested])
+    #expect(context.scopes[parent]?.bindings["x"] == .number(10))
+    #expect(context.scopes[unused] == nil)
+    context.scopes[0]?.bindings.removeValue(forKey: "items")
+    context.collect(stack: [])
+    #expect(context.scopes[parent] == nil)
+}
+
+@Test func collectionAndBoundedCallSteppingMatchesOrdinaryExecution() throws {
+    let source = """
+    {:sum?<| + }>1
+    99 | 10 20 !sum |< ->items
+    items
+    """
+    var interpreter = Interpreter()
+    let output = try interpreter.execute(source)
+    var session = ExecutionSession(source: source)
+    while !session.isFinished { _ = session.step() }
+    #expect(session.error == nil)
+    #expect(session.stack == interpreter.stack)
+    #expect(session.variables["items"] == interpreter.variables["items"])
+    #expect(session.output == output)
+}

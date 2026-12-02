@@ -1,0 +1,20 @@
+internal enum BinaryOperation: String, Sendable {
+    case add = "+"
+    case subtract = "-"
+    case multiply = "*"
+    case divide = "/"
+    case less = "<"
+    case lessOrEqual = "<="
+    case greater = ">"
+    case greaterOrEqual = ">="
+    case equal = "=="
+    case notEqual = "<>"
+}
+
+internal indirect enum ParsedExpression: Sendable {
+    case literal(Value, Int)
+    case dot(String, Int)
+    case reference(String, Int, Int)
+    case binary(BinaryOperation, ParsedExpression, ParsedExpression, Int)
+    case boolean(ParsedExpression, Int)
+}

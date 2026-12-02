@@ -66,7 +66,7 @@ Neovim is not on `PATH`.
   fresh stack and variable bindings each time. The right sidebar shows stack
   values top-first, indexed from zero, in index/value/type columns. Indices are
   lighter; type labels are blue for numbers, green for strings, purple for null,
-  red for errors, and orange for functions. Output and diagnostics appear below.
+  red for errors, orange for functions, and blue for booleans. Output and diagnostics appear below.
   Script errors stop execution without adding a REPL error value.
 - Editing after Run marks the displayed results as belonging to the previous
   source. There is no automatic execution.
@@ -105,9 +105,9 @@ Output accumulates once per executed instruction, and script errors preserve the
 successful prefix without pushing a REPL error value.
 
 Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A function definition or call is one complete
+instruction halfway through. A conditional, function definition, or call is one complete
 instruction: stepping a call executes its entire body, including nested calls.
-Run to Cursor cannot pause inside a called function. Function-aware Step Into/Out,
+Run to Cursor cannot pause inside a conditional or called function. Function-aware Step Into/Out,
 breakpoints, a case
 browser, and a scratch command console are **not implemented**.
 The quick terminal REPL remains unchanged; history
@@ -119,6 +119,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | --- | --- |
 | `5`, `12.2`, `-8`, `0.1` | Push a number onto the stack. |
 | `"hello, world"` | Push a single-line, double-quoted string. |
+| `.true`, `.false`, `.null` | Push a boolean or the existing null value. |
 | `1 4 +` | Push both numbers; `+` consumes them and pushes their sum. |
 | `4 1 -`, `2 3 *`, `8 2 /` | Subtract, multiply, or divide the top two stack values. |
 | `"hello" " " + "world" +` | Concatenate strings, leaving the result on the stack without printing. |
@@ -128,12 +129,12 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `x` | Push the current stored value without consuming or modifying the binding. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
-All binary operators are postfix and consume only the top two existing stack values:
+Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
 the top is the right operand, and the value below it is the left operand. Deeper
 entries are untouched. Operands can come from earlier REPL lines; an operator never
 reads ahead for a value. Fewer than two stack values is an error.
 
-There is no infix syntax or precedence system. `1 2 3 * +` produces `7`, while
+There is no unbracketed infix syntax or precedence system. `1 2 3 * +` produces `7`, while
 `1 2 + 3 *` and `3 2 1 + *` produce `9`. `1 + 2` fails on an empty starting stack.
 `-` directly followed by a digit starts a signed literal: `4 -1` pushes two numbers,
 whereas `4 1 -` subtracts. Type mismatches, missing operands, unsupported syntax, and
@@ -237,6 +238,100 @@ Calling an absent name is `unknown-function`; calling a non-callable binding is
 Recursion is unsupported, and calls are limited to 128 active frames. Async
 execution, mutable-object copy rules, and function-aware stepping remain deferred.
 
+### Booleans and bracketed expressions
+
+`.true` and `.false` are boolean literals, displayed and printed with their dot.
+`.null` pushes the existing null value; it still displays as `null` and prints
+nothing. Bare `true`, `false`, and `null` are ordinary variable names.
+Other attached dot names, such as `.maybe`, are valid syntax but produce
+`name-lookup-error`; general enum declarations are not implemented.
+
+Postfix `<`, `<=`, `>`, `>=`, `==`, and `<>` consume two operands and push a boolean.
+Ordering requires numbers. Equality supports matching number, string, boolean,
+or null types; mismatched types and function/error comparisons are type errors.
+`<>` is inequality, the inverse of `==` for supported types; `!=` is not an alias.
+This keeps `!` exclusively for invocation.
+Failed operations preserve their operands.
+
+```text
+10 20 < ->smaller
+[10 < 20] ->alsoSmaller
+[[3 * 3] / [1 + 2]]
+```
+
+Both variables hold `.true`; the last expression pushes `3`.
+Brackets allow exactly one binary operation, with explicit nesting for compound
+expressions and no precedence rules. Operands may be literals, scoped variable
+reads, or nested expressions. Calls and `@` reads inside brackets are not supported.
+Parsed binary expressions share the postfix operation evaluator without exposing
+intermediate values on the caller stack; source text is not arbitrarily reordered.
+
+A single operand `[value]` explicitly coerces to boolean: zero, empty string,
+and null are false; other numbers and nonempty strings are true; booleans remain
+unchanged. Functions and error values cannot coerce. Logical `&&`/`||`,
+user-defined infix calls, and operator overloading are not implemented.
+
+### Conditional execution
+
+`(? ... )` selects the first matching branch, with an optional final default.
+Conditions require booleans; use `[value]` for explicit coercion. Later conditions
+and bodies are not evaluated after a match. No match without a default produces
+no values, not `.null`.
+
+```text
+10 ->value
+!(?
+  [value < 0] { "negative" !print }
+  [value == 10] { "ten" !print }
+  { "other" !print }
+)
+```
+
+This prints `ten`. `{ ... }` constructs a closure, and the leading `!` invokes the
+selected callable. Alternatively, invoke within the selected branch:
+
+```text
+(? [value == 10] !{ "ten" !print } !{ "other" !print })
+```
+
+Both invocation forms use normal function scope and stack rules: fresh locals,
+shared stack by default, and explicit `->:name` for parent writes. Bare closures
+can instead be selected, stored, and called later:
+
+```text
+(? .true { 7 }) ->saved
+!saved
+```
+
+An unbraced single-branch gate executes all remaining instructions through `)`
+directly in the surrounding scope, without introducing a hidden closure:
+
+```text
+0 ->x
+(? .true 1 ->x x !print)
+```
+
+This updates `x` and prints `1`. An unbraced sequence of calls is not then/else;
+use explicit `{ ... }` or `!{ ... }` boundaries for multi-branch forms.
+Parentheses do not introduce a lexical scope; invoking a closure does.
+
+`!(? ... )` requires exactly one newly produced callable on top when a branch
+matches. It never invokes an unrelated value already on the stack. No match is a
+no-op, but a selected branch producing no callable, a non-callable, or multiple
+results is a type error. A selected branch can run a factory first:
+
+```text
+!(? .true !{ { "returned function" !print } })
+```
+
+The inner call returns a closure; the outer call invokes it.
+Successful prefix output and side effects survive failures, following existing
+shared/private function rules. Conditions and definition boundaries are parsed,
+but ordinary instructions inside function bodies remain lazy until invocation;
+skipped names are not resolved. Braces and quoted strings must still be delimited.
+Expression and direct conditional nesting are limited to 128 levels.
+Debugger stepping executes each complete conditional as one instruction.
+
 ### Peeking
 
 `?` is a modifier meaning inspect without consuming, not a standalone duplication
@@ -253,7 +348,7 @@ This prints `10`: peeking leaves `5` available for the consuming storage. It doe
 not push an extra value. The binding captures a value, not a live stack reference.
 Strings, null, and REPL error values can also be inspected this way.
 
-Modifiers on arithmetic or printing and conditionals are not
+Inspection modifiers on arithmetic, printing, or comparisons are not
 implemented. `_` remains an ordinary variable name, not a special stack destination.
 Use `?@0` to duplicate the top entry.
 
@@ -307,7 +402,7 @@ of infinity or an error. Other numeric overflow remains an error.
 **Provisional null behavior:** numeric arithmetic propagates null, and string
 concatenation treats it as empty text. `!print` consumes null without emitting any
 bytes, including a newline. The REPL displays null stack entries as `null`; this is
-a display label, not language keyword syntax. There is no null literal yet.
+a display label; use `.null` for an explicit null literal.
 
 Strings currently contain literal text only: escapes, interpolation, smart quotes,
 single quotes, and alternative delimiters are not implemented. Comments,
@@ -335,7 +430,7 @@ term and advances live bindings in its retained defining scope. The computation
 is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
-The driver calls are explicitly repeated because loops, conditionals, and
+The driver calls are explicitly repeated because loops and
 recursion are not implemented. These are useful non-trivial closure examples,
 not yet arbitrary-input `fib(n)` or `factorial(n)` functions. Values still use
 `Double`; sufficiently large terms lose integer precision or overflow.
@@ -374,6 +469,8 @@ strings; quote numeric-looking expected strings.
 
 A null entry *inside* a stack sequence is a null value: `stack: [null]` expects one
 entry, unlike `stack: []` or a null `stack` field, which expect no entries.
+Boolean expectations use YAML `true`/`false`, not `.true`/`.false`:
+`stack: [true, false, null, "true"]` distinguishes both booleans from the string.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare
@@ -397,6 +494,7 @@ An unexpected, absent, or different error fails the case. Error categories curre
 include `undefined-variable`, `missing-attached-destination`, `invalid-destination`,
 `stack-underflow`, `type-error`, `syntax-error`, `numeric-overflow`, and `unknown-function`.
 Index failures use `invalid-stack-index` or `stack-index-out-of-bounds`.
+Unknown dot values use `name-lookup-error`, distinct from malformed syntax.
 The structured error's line/column are tested in Swift; YAML location assertions
 and error values inside expected stacks are not supported yet.
 

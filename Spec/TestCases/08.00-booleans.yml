@@ -109,6 +109,67 @@ code: |
 error: type-error
 stack: [99, 1, "1"]
 ---
+name: postfix inequality is the inverse of equality for matching scalar types
+confidence: medium
+code: |
+  99
+  1 1 <>
+  1 2 <>
+  "a" "a" <>
+  "a" "b" <>
+  .true .true <>
+  .true .false <>
+  .null .null <>
+output:
+stack: [99, false, true, false, true, false, true, false]
+---
+name: bracketed inequality supports matching scalar types
+confidence: medium
+code: |
+  99
+  [1 <> 2]
+  ["a" <> "b"]
+  [.true <> .false]
+  [.null <> .null]
+output:
+stack: [99, true, true, true, false]
+---
+name: inequality remains distinct from adjacent print invocation
+confidence: medium
+code: |
+  1 2<>!print
+output: ".true"
+stack: []
+---
+name: mismatched inequality types report a type error
+confidence: medium
+code: |
+  99 1 "1" <>
+error: type-error
+stack: [99, 1, "1"]
+---
+name: bracketed inequality does not treat mismatched null as unequal
+confidence: medium
+code: |
+  99 [.null <> 0]
+error: type-error
+stack: [99]
+---
+name: inequality underflow preserves its available operand
+confidence: medium
+code: |
+  10 <>
+error: stack-underflow
+stack: [10]
+---
+name: function inequality is not implicitly enabled
+confidence: medium
+code: |
+  { } ->callable
+  99 [callable <> callable]
+error: type-error
+stack: [99]
+---
 name: string ordering is not implicitly enabled
 confidence: medium
 code: |

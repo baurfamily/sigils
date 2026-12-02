@@ -6,6 +6,7 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case null
     case error(LanguageError)
     case function(FunctionValue)
+    case boolean(Bool)
 
     public var description: String {
         switch self {
@@ -20,6 +21,8 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
             return "err:<\(error.code.rawValue), \(error.line)>"
         case .function(let function):
             return function.description
+        case .boolean(let boolean):
+            return boolean ? ".true" : ".false"
         }
     }
 }
@@ -35,6 +38,7 @@ public enum ErrorCode: String, Sendable {
     case invalidDestination = "invalid-destination"
     case invalidStackIndex = "invalid-stack-index"
     case stackIndexOutOfBounds = "stack-index-out-of-bounds"
+    case nameLookupError = "name-lookup-error"
 }
 
 public struct LanguageError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -101,7 +105,7 @@ public struct ExecutionSession: Sendable {
     public private(set) var error: LanguageError?
     public private(set) var lastInstruction: SourceSpan?
 
-    public var stack: [Value] { parser.stack }
+    public var stack: [Value] { parser.stack.values }
     public var variables: [String: Value] { parser.variables }
     public var failureLocation: SourceLocation? {
         error.map { SourceLocation(line: $0.line, column: $0.column) }
@@ -143,7 +147,7 @@ fileprivate struct Parser: Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
     var position = 0
-    var stack: [Value]
+    var stack: EvaluationStack
     var context: FunctionContext
     let scopeID: Int
     var variables: [String: Value] {
@@ -151,6 +155,7 @@ fileprivate struct Parser: Sendable {
         context.scopes[scopeID]!.bindings
     }
     var instructionStart = 0
+    var controlDepth = 0
 
     init(source: String, stack: [Value], context: FunctionContext) {
         characters = Array(source)
@@ -164,12 +169,12 @@ fileprivate struct Parser: Sendable {
         }
         locations.append(SourceLocation(line: line, column: column))
         self.locations = locations
-        self.stack = stack
+        self.stack = EvaluationStack(stack)
         self.context = context
         scopeID = 0
     }
 
-    init(body: FunctionBody, stack: [Value], context: FunctionContext, scopeID: Int) {
+    init(body: FunctionBody, stack: EvaluationStack, context: FunctionContext, scopeID: Int) {
         characters = body.characters
         locations = body.locations
         self.stack = stack
@@ -187,6 +192,14 @@ fileprivate struct Parser: Sendable {
 
     mutating func instruction(output: inout String) throws(LanguageError) {
         switch characters[position] {
+        case ".":
+            let name = try dotName()
+            stack.append(try dotValue(name))
+        case "[":
+            let expression = try bracketedExpression(depth: 0)
+            stack.append(try evaluateExpression(expression))
+        case "(":
+            _ = try conditional(output: &output)
         case "{":
             let function = try functionDefinition()
             if let name = function.name {
@@ -214,18 +227,22 @@ fileprivate struct Parser: Sendable {
         case "-" where position + 1 < characters.count && isDigit(characters[position + 1]):
             stack.append(try scalar())
         case "+", "-", "*", "/":
-            let operation = characters[position]
-            guard stack.count >= 2 else {
-                throw error("Operator \(operation) needs two values on the stack", code: .stackUnderflow)
-            }
-            let left = stack[stack.count - 2]
-            let right = stack[stack.count - 1]
-            let result = try evaluate(operation, left: left, right: right)
-            stack.removeLast(2)
-            stack.append(result)
-            position += 1
+            try applyPostfixOperation()
+        case "<", ">", "=":
+            try applyPostfixOperation()
         case "!":
             position += 1
+            if position < characters.count, characters[position] == "(" {
+                let origin = stack.nextOrigin
+                guard try conditional(output: &output) else { return }
+                guard let function = stack.producedCallable(since: origin) else {
+                    throw error("Conditional invocation requires exactly one new callable on top",
+                                code: .typeError)
+                }
+                stack.removeLast()
+                try invoke(function, output: &output)
+                return
+            }
             if position < characters.count, characters[position] == "{" {
                 let function = try functionDefinition()
                 guard function.name == nil else {
@@ -375,7 +392,265 @@ fileprivate struct Parser: Sendable {
         return (identifier(), scope)
     }
 
+    mutating func dotName() throws(LanguageError) -> String {
+        position += 1
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a value name to the dot")
+        }
+        return identifier()
+    }
+
+    func dotValue(_ name: String) throws(LanguageError) -> Value {
+        switch name {
+        case "true": return .boolean(true)
+        case "false": return .boolean(false)
+        case "null": return .null
+        default: throw error("Unknown value .\(name)", code: .nameLookupError)
+        }
+    }
+
+    mutating func binaryOperation() throws(LanguageError) -> BinaryOperation {
+        if position + 1 < characters.count,
+           let operation = BinaryOperation(rawValue: String(characters[position...position + 1])) {
+            position += 2
+            return operation
+        }
+        if position < characters.count,
+           let operation = BinaryOperation(rawValue: String(characters[position])) {
+            position += 1
+            return operation
+        }
+        throw error("Expected a binary operation")
+    }
+
+    mutating func applyPostfixOperation() throws(LanguageError) {
+        let operation = try binaryOperation()
+        guard stack.count >= 2 else {
+            throw error("Operator \(operation.rawValue) needs two values on the stack", code: .stackUnderflow)
+        }
+        let result = try evaluateOperation(operation, left: stack[stack.count - 2], right: stack[stack.count - 1])
+        stack.removeLast(2)
+        stack.append(result)
+    }
+
+    func evaluateOperation(_ operation: BinaryOperation, left: Value, right: Value) throws(LanguageError) -> Value {
+        switch operation {
+        case .add: return try evaluate("+", left: left, right: right)
+        case .subtract: return try evaluate("-", left: left, right: right)
+        case .multiply: return try evaluate("*", left: left, right: right)
+        case .divide: return try evaluate("/", left: left, right: right)
+        case .equal, .notEqual:
+            switch (left, right) {
+            case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null):
+                return .boolean(operation == .equal ? left == right : left != right)
+            default:
+                throw error("Equality requires matching scalar types", code: .typeError)
+            }
+        case .less, .lessOrEqual, .greater, .greaterOrEqual:
+            guard case .number(let lhs) = left, case .number(let rhs) = right else {
+                throw error("Ordering requires two numbers", code: .typeError)
+            }
+            switch operation {
+            case .less: return .boolean(lhs < rhs)
+            case .lessOrEqual: return .boolean(lhs <= rhs)
+            case .greater: return .boolean(lhs > rhs)
+            case .greaterOrEqual: return .boolean(lhs >= rhs)
+            default: preconditionFailure("Ordering operation invariant")
+            }
+        }
+    }
+
+    func booleanValue(_ value: Value) throws(LanguageError) -> Value {
+        switch value {
+        case .boolean: return value
+        case .number(let number): return .boolean(number != 0)
+        case .string(let string): return .boolean(!string.isEmpty)
+        case .null: return .boolean(false)
+        case .function, .error:
+            throw error("This value cannot coerce to boolean", code: .typeError)
+        }
+    }
+
+    mutating func expressionOperand(depth: Int) throws(LanguageError) -> ParsedExpression {
+        guard depth < 128 else { throw error("Expression nesting exceeds 128 levels") }
+        skipWhitespace()
+        guard position < characters.count else { throw error("Expected an expression operand") }
+        let start = position
+        if characters[position] == "[" { return try bracketedExpression(depth: depth) }
+        if characters[position] == "." { return .dot(try dotName(), start) }
+        if isIdentifierStart(characters[position]) || characters[position] == ":" {
+            var scopeDepth = 0
+            while position < characters.count, characters[position] == ":" {
+                scopeDepth += 1
+                position += 1
+            }
+            guard scopeDepth <= 2, position < characters.count,
+                  isIdentifierStart(characters[position]) else {
+                throw error("Expected an attached scoped variable name")
+            }
+            return .reference(identifier(), scopeDepth, start)
+        }
+        return .literal(try scalar(), start)
+    }
+
+    mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
+        let start = position
+        position += 1
+        let left = try expressionOperand(depth: depth + 1)
+        skipWhitespace()
+        if position < characters.count, characters[position] == "]" {
+            position += 1
+            return .boolean(left, start)
+        }
+        let operationStart = position
+        let operation = try binaryOperation()
+        let right = try expressionOperand(depth: depth + 1)
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "]" else {
+            throw error("A bracketed expression requires one binary operation or one coercion operand")
+        }
+        position += 1
+        return .binary(operation, left, right, operationStart)
+    }
+
+    mutating func evaluateExpression(_ expression: ParsedExpression) throws(LanguageError) -> Value {
+        let savedStart = instructionStart
+        defer { instructionStart = savedStart }
+        switch expression {
+        case .literal(let value, _):
+            return value
+        case .dot(let name, let start):
+            instructionStart = start
+            return try dotValue(name)
+        case .reference(let name, let depth, let start):
+            instructionStart = start
+            let scope: Int
+            switch depth {
+            case 0: scope = scopeID
+            case 2: scope = 0
+            default:
+                guard let parent = context.scopes[scopeID]?.parent else {
+                    throw error("The current scope has no parent", code: .undefinedVariable)
+                }
+                scope = parent
+            }
+            return try variable(named: name, in: scope)
+        case .binary(let operation, let left, let right, let start):
+            let lhs = try evaluateExpression(left)
+            let rhs = try evaluateExpression(right)
+            instructionStart = start
+            return try evaluateOperation(operation, left: lhs, right: rhs)
+        case .boolean(let operand, let start):
+            let value = try evaluateExpression(operand)
+            instructionStart = start
+            return try booleanValue(value)
+        }
+    }
+
+    func balancedEnd(from start: Int) throws(LanguageError) -> Int {
+        let closers: [Character: Character] = ["{": "}", "[": "]", "(": ")"]
+        var pending: [Character] = []
+        var cursor = start
+        while cursor < characters.count {
+            let character = characters[cursor]
+            if character == "\"" {
+                cursor += 1
+                while cursor < characters.count, characters[cursor] != "\"" {
+                    guard !characters[cursor].isNewline else { throw error("Quoted strings must be on one line") }
+                    cursor += 1
+                }
+                guard cursor < characters.count else { throw error("Unterminated quoted string") }
+            } else if pending.last == "}", character != "{", character != "}" {
+                // Function-body instruction syntax remains lazy, as before.
+            } else if let closer = closers[character] {
+                pending.append(closer)
+            } else if character == "}" || character == "]" || character == ")" {
+                guard pending.popLast() == character else { throw error("Mismatched closing delimiter") }
+                if pending.isEmpty { return cursor }
+            }
+            cursor += 1
+        }
+        throw error("Unterminated delimited body")
+    }
+
+    var beginsFunctionBranch: Bool {
+        position < characters.count && (characters[position] == "{"
+            || (characters[position] == "!" && position + 1 < characters.count && characters[position + 1] == "{"))
+    }
+
+    mutating func functionBranch() throws(LanguageError) -> Range<Int> {
+        let start = position
+        if characters[position] == "!" { position += 1 }
+        // Locate and validate the definition without installing or invoking it.
+        _ = try functionDefinition()
+        return start..<position
+    }
+
+    mutating func executeBody(_ range: Range<Int>, output: inout String) throws(LanguageError) {
+        position = range.lowerBound
+        while let next = nextPosition, next < range.upperBound {
+            position = next
+            instructionStart = next
+            try instruction(output: &output)
+        }
+    }
+
+    mutating func conditional(output: inout String) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "(",
+              characters[position + 1] == "?" else {
+            throw error("A conditional must start with attached (?")
+        }
+        guard controlDepth < 128 else { throw error("Conditional nesting exceeds 128 levels") }
+        let end = try balancedEnd(from: position)
+        let savedStart = instructionStart
+        controlDepth += 1
+        defer {
+            controlDepth -= 1
+            instructionStart = savedStart
+            position = end + 1
+        }
+        position += 2
+        let firstCondition = try expressionOperand(depth: 0)
+        skipWhitespace()
+        guard position < end else { throw error("A conditional requires a branch") }
+        var arms: [(condition: ParsedExpression?, body: Range<Int>)] = []
+        if beginsFunctionBranch {
+            arms.append((firstCondition, try functionBranch()))
+            skipWhitespace()
+            while position < end {
+                if beginsFunctionBranch {
+                    arms.append((nil, try functionBranch()))
+                    skipWhitespace()
+                    guard position == end else { throw error("The default branch must be last") }
+                } else {
+                    let condition = try expressionOperand(depth: 0)
+                    skipWhitespace()
+                    guard position < end, beginsFunctionBranch else {
+                        throw error("Each conditional-chain condition requires a delimited branch")
+                    }
+                    arms.append((condition, try functionBranch()))
+                    skipWhitespace()
+                }
+            }
+        } else {
+            arms.append((firstCondition, position..<end))
+        }
+        for arm in arms {
+            if let condition = arm.condition {
+                guard case .boolean(let matches) = try evaluateExpression(condition) else {
+                    throw error("Conditional selection requires a boolean; use [value] to coerce",
+                                code: .typeError)
+                }
+                if !matches { continue }
+            }
+            try executeBody(arm.body, output: &output)
+            return true
+        }
+        return false
+    }
+
     mutating func functionDefinition() throws(LanguageError) -> FunctionValue {
+        let opening = position
         position += 1
         var name: String?
         if position < characters.count, characters[position] == ":" {
@@ -399,28 +674,8 @@ fileprivate struct Parser: Sendable {
             inputs = try functionCount()
         }
         let bodyStart = position
-        var depth = 1
-        while position < characters.count {
-            let character = characters[position]
-            if character == "\"" {
-                position += 1
-                while position < characters.count, characters[position] != "\"" {
-                    guard !characters[position].isNewline else {
-                        throw error("Quoted strings must be on one line")
-                    }
-                    position += 1
-                }
-                guard position < characters.count else { throw error("Unterminated string in function definition") }
-            } else if character == "{" {
-                depth += 1
-            } else if character == "}" {
-                depth -= 1
-                if depth == 0 { break }
-            }
-            position += 1
-        }
-        guard depth == 0 else { throw error("Unterminated function definition") }
-        let bodyEnd = position
+        let bodyEnd = try balancedEnd(from: opening)
+        position = bodyEnd
         position += 1
         var outputs: Int?
         if inputs != nil {
@@ -459,12 +714,12 @@ fileprivate struct Parser: Sendable {
         guard context.scopes[function.parentScope] != nil else {
             throw error("The function's defining scope is unavailable", code: .undefinedVariable)
         }
-        let childStack: [Value]
+        let childStack: EvaluationStack
         if let count = function.inputCount {
             guard stack.count >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
             }
-            childStack = Array(stack.suffix(count))
+            childStack = EvaluationStack(Array(stack.suffix(count)))
             if !function.copiesInputs { stack.removeLast(count) }
         } else {
             childStack = stack

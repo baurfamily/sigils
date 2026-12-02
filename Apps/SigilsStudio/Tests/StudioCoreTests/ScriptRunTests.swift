@@ -29,3 +29,10 @@ import Testing
     #expect(run.stack.map(\.text) == ["<function>"])
     #expect(run.diagnostic == nil)
 }
+
+@Test func booleansHaveATypeDistinctFromStringsAndNull() {
+    let run = ScriptRun.execute(".true \".true\" .null")
+    #expect(run.stack.map(\.kind) == ["null", "string", "boolean"])
+    #expect(run.stack.map(\.text) == ["null", "\".true\"", ".true"])
+    #expect(run.diagnostic == nil)
+}

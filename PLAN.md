@@ -241,9 +241,10 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
    Keep these documents as proposals, not executable specifications.
-8. Add approved boolean and postfix comparison cases, then explicitly bracketed
-   binary expressions and lazy two-way conditionals. This can unlock useful
-   branching without waiting for arrays or an object system.
+8. The first boolean/expression/conditional pass is implemented: all 52 new cases
+   pass without expectation changes. Exercise first-match chains, explicit
+   conditional invocation, and direct gates before expanding logical operators
+   or infix calls. Loops are the next language-design focus.
 9. Design bounded stack segments and array construction, then tuples and simple
    anonymous records. Decide value ownership, element order, and failure boundaries
    before adding stack-consuming/collection loops. Use these to replace repeated
@@ -299,7 +300,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   machinery in the initial implementation. Unknown dot names have valid literal
   syntax but fail name lookup; the proposed category is `name-lookup-error`,
   distinct from malformed syntax and existing variable/function lookup errors.
-  The runtime/spec decoder needs that category before its review case can run.
+  The runtime and spec decoder now support that category.
   Bare `true`/`false` remain ordinary
   identifiers. General enum cases and type inference remain separate future topics.
   The designer also selected `.null` as an explicit literal for the existing null
@@ -328,17 +329,25 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   while `{ ... }` constructs and pushes a closure without running its body. Normal
   function stack/capture rules remain unchanged; `->:x` writes the lexical parent.
   Unbraced single-branch gates execute directly in the surrounding scope.
-- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 45
+- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 52
   medium-confidence review cases split by boolean/expression and conditional behavior
-  for the first pass. Runtime support is not implemented; new failures are expected
-  until the designer reviews the cases and authorizes implementation. Existing
-  cases must continue passing. Boolean outcomes are observed through branches,
-  leaving direct YAML boolean stack assertions for the tooling implementation.
+  for the first pass. All 52 cases pass with designer-approved expectations;
+  the complete suite has 181 enforced passes and 11 low-confidence passes.
+  Direct YAML boolean stack assertions are supported, with focused tooling tests.
   Logical short-circuit rules and malformed skipped branches still need decisions.
   Review cases now cover explicit calls, conditional closure construction/storage,
   direct unbraced gates, ordered first-match chains, and invoking a function
   returned by a selected factory. Most invocation examples use outer `!(? ... )`;
   a few retain `(? ... !{ ... })` to demonstrate both equivalent invocation forms.
+  The designer selected SQL-style `<>` for inequality to keep `!` exclusively
+  for invocation. It shares equality's type rules and supports postfix/bracketed
+  use; `!=` is not an alias. Seven focused cases cover scalar results, adjacency,
+  underflow, and invalid comparisons.
+  Focused runtime tests additionally cover consumed factory inputs, no-match versus
+  empty-factory behavior, callable-result provenance, retained closures, error
+  coercion, source locations, and stepped/uninterrupted equivalence.
+  Studio displays boolean values and steps over complete conditionals; errors
+  highlight the original selected-body location.
 - Conditional entries now use whitespace, not commas:
   `(? condition !{ then-body } !{ else-body })` invokes functions; substituting
   bare `{ ... }` selects a closure value instead. Conditions are bounded
@@ -363,8 +372,17 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   A selected explicit call may be a factory: `!(? condition !{ { body } })`
   invokes the factory first, then the returned closure. The outer `!` is one
   additional invocation, not an override of the branch's own execution policy.
-  This is agreed design direction, not implemented runtime support; parentheses
+  This is implemented first-pass behavior; parentheses
   introduce no implicit variable scope and closure capture rules still apply.
+- Binary expressions use parsed nodes and the shared postfix operation evaluator,
+  not raw token reordering or a whole-program eager parse. A shared delimiter
+  scanner preserves lazy function-body instruction parsing. Chain condition
+  grammar and function-definition boundaries are checked when locating branches;
+  body instructions and name lookups execute only when selected/invoked.
+  Logical short-circuit operators and user-defined infix calls remain deferred.
+  Expression/direct conditional nesting is capped at 128; calls retain the
+  existing recursion/depth guard. No loop, array, or boundary implementation is
+  bundled into this pass.
 - Bracket implementation proposal: parse a valid binary expression and lower its
   operands and operation to the same execution primitives as postfix instructions,
   using an isolated evaluation stack. Do not reorder raw text or arbitrarily accept

@@ -102,6 +102,7 @@ struct WorkspaceView: View {
         case "null": .purple
         case "error": .red
         case "function": .orange
+        case "boolean": .blue
         default: .gray
         }
     }

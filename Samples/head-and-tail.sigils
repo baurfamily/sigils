@@ -1,0 +1,8 @@
+{:headAndTail<|
+  ->head
+  |< ->tail
+  | head |<
+  tail
+}>2
+
+1 2 3 |!headAndTail

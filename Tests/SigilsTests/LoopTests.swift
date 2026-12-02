@@ -1,0 +1,210 @@
+import Foundation
+import Testing
+@testable import Sigils
+
+@Test func loopFailuresPreserveBindingsAndConsumeTheWholeSelectedSource() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 2")
+    let result = interpreter.evaluate("|(->element element !print !missing)>|")
+    #expect(result.error?.code == .unknownFunction)
+    #expect(result.output == "2\n")
+    #expect(interpreter.variables["element"] == .number(2))
+    #expect(interpreter.stack == [.number(99)])
+    _ = try interpreter.execute("element 1 +")
+    #expect(interpreter.stack == [.number(99), .number(3)])
+}
+
+@Test func initializationEffectsSurviveFailureButPrivateWorkingValuesDoNot() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    99 | |< (
+      7 ->initialized
+      "before" !print
+      123
+      !missing;
+      !missingBody
+    )>1
+    """)
+    #expect(result.error?.code == .unknownFunction)
+    #expect(result.output == "before\n")
+    #expect(interpreter.variables["initialized"] == .number(7))
+    #expect(interpreter.stack == [.number(99)])
+}
+
+@Test func nestedLoopsHaveIndependentWorkingStacksAndInitializerSeparators() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    | | 1 2 |< | 3 4 |< |< (
+      ->row
+      row (0; +)>1
+    )>|
+    """)
+    #expect(interpreter.stack == [.array([.number(3), .number(7)])])
+}
+
+@Test func delimitersInStringsAndClosuresDoNotSplitLoopInitialization() throws {
+    var interpreter = Interpreter()
+    let output = try interpreter.execute("""
+    | |< (
+      { "; () []" !print } ->emit
+      !emit
+      7;
+      !missing
+    )>1
+    """)
+    #expect(output == "; () []\n")
+    #expect(interpreter.stack == [.number(7)])
+}
+
+@Test func loopClosuresRetainSharedLexicalParentsAcrossSubmissions() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:makeCounters<1
+      0 ->count
+      (->element {<0 :count 1 + ->:count :count }>1)>|
+    }>1
+    | 1 2 |< !makeCounters ->counters
+    """)
+    _ = try interpreter.execute("""
+    counters !{<| ->second ->first !first !second }>2
+    """)
+    #expect(interpreter.stack == [.number(1), .number(2)])
+}
+
+@Test func loopInterpreterCopiesKeepCapturedStateIndependent() throws {
+    var original = Interpreter()
+    _ = try original.execute("""
+    {:make<0
+      0 ->count
+      | 1 |< (->element {<0 :count 1 + ->:count :count }>1)>|
+    }>1
+    !make ->counters
+    """)
+    var copy = original
+    let call = "counters !{<| ->counter !counter }>1"
+    _ = try original.execute(call + " " + call)
+    _ = try copy.execute(call)
+    #expect(original.stack == [.number(1), .number(2)])
+    #expect(copy.stack == [.number(1)])
+}
+
+@Test func loopFactoriesPreserveConditionalCallableProvenance() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99
+    !(? .true !{<0
+      | 7 |< (->element { element })>1
+    }>1)
+    """)
+    #expect(interpreter.stack == [.number(99), .number(7)])
+}
+
+@Test func labeledRestartThroughAConditionalSkipsTheRestOfBothBodies() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    0 ->n
+    (*:again
+      n 1 + ->n
+      (? [n < 3] ?[.true]:again !missing)
+      ?[.false]
+    )
+    n
+    """)
+    #expect(interpreter.stack == [.number(3)])
+}
+
+@Test func outerRestartDiscardsInnerWorkingValuesButRetainsOuterCarry() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    0 ->n
+    (*:outer
+      n 1 + ->n
+      n
+      (*:inner
+        999
+        ?[n < 3]:outer
+        ?[.false]
+      )
+      ?[.false]
+    )>1
+    """)
+    #expect(interpreter.stack == [.number(3)])
+}
+
+@Test(arguments: [
+    "?[.false]",
+    "(* ?[.true]:missing)",
+    "(*:same (*:same ?[.false]))",
+    "(*:outer !{ ?[.true]:outer })",
+    "| |< (0; 1; 2)>1",
+])
+func unsupportedLoopControlReportsExplicitSyntaxErrors(source: String) {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate(source)
+    #expect(result.error?.code == .syntaxError)
+}
+
+@Test func loopFailuresKeepOriginalSourceLocationsAcrossSubmissions() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:fail<1
+      (->element
+        element !print
+        !missing
+      )
+    }>0
+    """)
+    let result = interpreter.evaluate("99 | 1 2 |< !fail")
+    #expect(result.error?.line == 4)
+    #expect(result.error?.column == 5)
+    #expect(result.output == "1\n")
+    #expect(interpreter.stack == [.number(99)])
+}
+
+@Test func loopSteppingRunsTheWholeLoopOnceAndPreservesTheFollowingLocation() throws {
+    let source = """
+    | 1 2 3 |<
+    (0;
+      ?->element
+      element !print
+      +
+    )>1
+    10 +
+    """
+    var interpreter = Interpreter()
+    let output = try interpreter.execute(source)
+    var session = ExecutionSession(source: source)
+    while session.nextLocation?.line == 1 { _ = session.step() }
+    let step = session.step()
+    #expect(step.output == "1\n2\n3\n")
+    #expect(session.stack == [.number(6)])
+    #expect(session.nextLocation?.line == 7)
+    while !session.isFinished { _ = session.step() }
+    #expect(session.output == output)
+    #expect(session.stack == interpreter.stack)
+}
+
+@Test(arguments: [32, 140])
+func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int) {
+    var interpreter = Interpreter()
+    let source = String(repeating: "(*", count: depth)
+        + "?[.false]" + String(repeating: "?[.false])", count: depth)
+    let result = interpreter.evaluate(source)
+    if depth == 32 { #expect(result.error == nil) }
+    else { #expect(result.error?.code == .syntaxError) }
+}
+
+@Test func splitOnFiveSampleProducesTheDocumentedGroups() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/split-on-five.sigils"), encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute(source).isEmpty)
+    #expect(interpreter.stack == [
+        .array([.array([.number(1), .number(2)]), .array([.number(3), .number(4)]), .array([.number(6)])]),
+        .array([.array([]), .array([.number(1)]), .array([]), .array([.number(2)]), .array([])]),
+        .array([.array([])]),
+    ])
+}

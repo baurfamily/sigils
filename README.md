@@ -105,9 +105,11 @@ Output accumulates once per executed instruction, and script errors preserve the
 successful prefix without pushing a REPL error value.
 
 Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A conditional, function definition, or call is one complete
-instruction: stepping a call executes its entire body, including nested calls.
-Run to Cursor cannot pause inside a conditional or called function. Function-aware Step Into/Out,
+instruction halfway through. A loop, conditional, function definition, or call is one complete
+instruction: stepping it executes its entire body, including nested calls.
+Run to Cursor cannot pause inside a loop, conditional, or called function.
+An endless repetition loop cannot currently be interrupted mid-instruction.
+Function-aware Step Into/Out,
 breakpoints, a case
 browser, and a scratch command console are **not implemented**.
 The quick terminal REPL remains unchanged; history
@@ -440,6 +442,69 @@ Unsupported array printing/operators report `type-error` without consuming their
 operands. Collection and bounded calls use the same runtime in the REPL,
 file/STDIN execution, YAML cases, and the step-over debugger.
 
+### Loops and carried state
+
+Ordinary `(body)` consumes one array or scalar value. Arrays iterate left-to-right;
+a scalar supplies one iteration. Marked `|(body)` consumes the nearest stack
+segment, including its boundary, or the whole stack if no boundary exists.
+Segments iterate top-to-bottom. The complete source is consumed before execution;
+unread elements are isolated from the loop's private working stack.
+
+```text
+| 1 2 3 |< (0; +)>1
+| 1 2 3 |(?->element element *)>|
+```
+
+The first example returns `6`. The second returns the bounded segment `| 9 4 1`.
+Each next element is pushed above the retained working values. After each step,
+`)>N` keeps only the top N values; `)>|` keeps everything. With no annotation
+(or `)>0`), nothing is retained. These are carried values, not separate outputs
+emitted each iteration. At completion:
+
+- `)>N` returns N ordinary values directly; insufficient values cause underflow.
+- `)>|` packages the working values as an array for ordinary loops, or a bounded
+  segment for marked loops, including when empty.
+
+A top-level `;` separates once-only initialization from the repeated body.
+Initialization runs after source selection, before the first element is supplied,
+even for empty input. Thus `| |< (0; +)>1` returns `0`; without the seed, empty
+input with `)>1` underflows. Missing ordinary input prevents initialization.
+
+Parentheses introduce **no lexical scope**: bindings and writes use the surrounding
+scope and remain visible afterward. Invoke a closure inside the body for fresh
+per-iteration locals, or wrap the entire loop in a closure for one enclosing scope.
+
+`(*body)` repeats without a collection source. Within any loop, `?[test]`
+continues when true and exits the innermost loop when false. Tests can occur at
+the start, middle, or end of the body and must produce a boolean, which is not
+pushed onto the working stack. `?[[1 + 2]]` explicitly coerces the number to true.
+
+```text
+0 ->count
+(*:again
+  count 1 + ->count
+  ?[count < 3]:again
+  ?[.false]
+)
+count
+```
+
+This leaves `3`. An attached `:label` names a repetition loop;
+`?[test]:label` restarts that enclosing loop when true and falls through when
+false. An outer restart skips the rest of intervening bodies. A normal stop
+applies the current carry contract before returning.
+
+Early stops discard unread source elements. Failures discard private working
+values and return nothing, but preserve prior output and surrounding binding
+writes. Caller values outside the selected source remain untouched.
+
+Direct loop nesting within a function is limited to 32 as a runtime stack-safety guard.
+Source-preserving loops, labeled collection restarts, initialization-time control
+transfers, repetition initialization, and multiple initialization separators are
+not supported. Unknown/duplicate active labels and cross-function jumps are
+syntax errors; labels cannot cross function calls. Collection carry cannot
+contain unclosed private boundaries. `~` defaults remain a design candidate only.
+
 ### Peeking
 
 `?` is a modifier meaning inspect without consuming, not a standalone duplication
@@ -514,7 +579,7 @@ a display label; use `.null` for an explicit null literal.
 
 Strings currently contain literal text only: escapes, interpolation, smart quotes,
 single quotes, and alternative delimiters are not implemented. Comments,
-loops, tuples, records, and other arithmetic operators remain
+tuples, records, and other arithmetic operators remain
 unimplemented pending confirmed cases and design decisions.
 
 ## Samples
@@ -548,20 +613,50 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   value, and returns the updated mean. Its seed is packaged by `|!` with `<1`;
   a stored seed array with plain `!` works too. It prints `14, 16, 18, 20`.
 
+- [Head and tail](Samples/head-and-tail.sigils) leaves `[[3], [1, 2]]` on
+  the stack, splitting the top element from a nonempty segment into two arrays.
+- [Batch ten](Samples/batch-ten.sigils) leaves
+  `[[3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2]]` on the stack. A nested
+  `<10` function collects ten values without ten temporary variables; the outer
+  function packages the remainder separately. At least ten inputs are required.
+
+These last two samples leave arrays on the stack rather than printing them,
+because array printing is not implemented. Inspect them in Studio, for example:
+
+```sh
+swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/head-and-tail.sigils
+```
+
 The Fibonacci and factorial factories return a stateful anonymous function.
 Each call returns the current
 term and advances live bindings in its retained defining scope. The computation
 is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
-The driver calls are explicitly repeated because loops and
-recursion are not implemented. These are useful non-trivial closure examples,
+The original driver calls remain explicitly repeated to illustrate closures;
+loops are now available, but recursion is still unsupported. These are useful non-trivial closure examples,
 not yet arbitrary-input `fib(n)` or `factorial(n)` functions. Values still use
 `Double`; sufficiently large terms lose integer precision or overflow.
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.
-Loops will enable variable-length reductions and collection processing.
+Loops support variable-length reductions and collection processing.
 Scripts contain no comments because comment syntax is not implemented yet.
+
+### Splitting with loops
+
+[Split on five](Samples/split-on-five.sigils) splits a numeric array
+on every `5`, using a collection loop and existing closure/array
+operations. It returns one array of groups and preserves empty groups:
+
+- `[1, 2, 5, 3, 4, 5, 6]` becomes `[[1, 2], [3, 4], [6]]`.
+- `[5, 1, 5, 5, 2, 5]` becomes `[[], [1], [], [2], []]`.
+- `[]` becomes `[[]]`.
+
+The script leaves these three result arrays on the stack. It deliberately
+processes the entire source, switching groups rather than stopping at a separator.
+This is a sample policy, not a finalized built-in splitting API.
+Run it with `swift run sigils run Samples/split-on-five.sigils`, or open it in
+Studio to inspect the arrays; array printing remains unsupported.
 
 ## YAML behavior cases
 

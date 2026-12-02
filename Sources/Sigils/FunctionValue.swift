@@ -5,7 +5,7 @@ public struct FunctionValue: Equatable, Sendable {
     internal let name: String?
     internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
-    internal let outputCount: Int?
+    internal let outputs: FunctionOutputs
     internal let body: FunctionBody
     internal let captured: [String: Value]
     internal let parentScope: Int
@@ -18,6 +18,12 @@ public struct FunctionValue: Equatable, Sendable {
         case shared
         case fixed(Int)
         case bounded
+    }
+
+    internal enum FunctionOutputs: Sendable {
+        case shared
+        case fixed(Int)
+        case collection
     }
 
     public var description: String {

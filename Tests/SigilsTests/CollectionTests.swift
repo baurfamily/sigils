@@ -26,7 +26,7 @@ import Testing
     }>1
     99 | 10 20
     """)
-    let result = interpreter.evaluate("!fail")
+    let result = interpreter.evaluate("|!fail")
     #expect(result.error?.code == .stackUnderflow)
     #expect(result.output == "before\n")
     #expect(interpreter.variables["changed"] == .number(1))
@@ -104,7 +104,7 @@ func unsupportedArrayOperationsDoNotConsumeValues(code: String) throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("""
     99 | 10
-    !(? .true !{<|
+    !(? .true |!{<|
       ->captured
       { captured }
     }>1)
@@ -119,7 +119,7 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
     let unused = context.makeScope(bindings: [:], parent: 0)
     let function = FunctionValue(
         identity: UUID(), name: nil, inputs: .fixed(0), copiesInputs: false,
-        outputCount: 1, body: FunctionBody(characters: [], locations: []),
+        outputs: .fixed(1), body: FunctionBody(characters: [], locations: []),
         captured: [:], parentScope: parent
     )
     let nested: Value = .array([.array([.function(function)])])
@@ -135,7 +135,7 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
 @Test func collectionAndBoundedCallSteppingMatchesOrdinaryExecution() throws {
     let source = """
     {:sum?<| + }>1
-    99 | 10 20 !sum |< ->items
+    99 | 10 20 |!sum |< ->items
     items
     """
     var interpreter = Interpreter()
@@ -146,4 +146,83 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
     #expect(session.stack == interpreter.stack)
     #expect(session.variables["items"] == interpreter.variables["items"])
     #expect(session.output == output)
+}
+
+@Test(arguments: ["<3", "?<3", "<\(Int.max)"])
+func multiSegmentInputShortfallPreservesEverySourceBeforeEnteringTheBody(inputs: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 2")
+    let before = interpreter.stack
+    let result = interpreter.evaluate("|!{\(inputs) \"entered\" !print }>0")
+    #expect(result.error?.code == .stackUnderflow)
+    #expect(result.output.isEmpty)
+    #expect(interpreter.stack == before)
+}
+
+@Test(arguments: [false, true])
+func multiSegmentBodyFailureRespectsInputOwnership(copied: Bool) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("777 | 99 | 1 2")
+    let before = interpreter.stack
+    let inputs = copied ? "?<2" : "<2"
+    let result = interpreter.evaluate("|!{\(inputs) \"before\" !print ->last ->first !missing }>2")
+    #expect(result.error?.code == .unknownFunction)
+    #expect(result.output == "before\n")
+    #expect(interpreter.stack == (copied ? before : [.number(777)]))
+}
+
+@Test func copiedMultiSegmentCollectionReturnsSeparateTheirResultBoundary() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 2 |!{?<2 }>|")
+    #expect(interpreter.stack == [
+        .number(99), .boundary, .number(1), .number(2), .boundary,
+        .array([.number(99)]), .array([.number(1), .number(2)])
+    ])
+}
+
+@Test func zeroCountMarkedCallsDoNotConsumeOrPackageASegment() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 | 1 |!{<0 7 }>1")
+    #expect(interpreter.stack == [.number(99), .boundary, .number(1), .number(7)])
+}
+
+@Test func multiSegmentFactoriesPreserveConditionalInvocationProvenance() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99 | 1 2
+    !(? .true |!{<2
+      ->top ->bottom
+      { bottom top }
+    }>1)
+    """)
+    #expect(interpreter.stack == [.array([.number(99)]), .array([.number(1), .number(2)])])
+}
+
+@Test func unpackedNestedArrayClosuresRetainStateAcrossSubmissionsAndInterpreterCopies() throws {
+    var original = Interpreter()
+    _ = try original.execute("""
+    {:factory<0
+      10 ->count
+      | {<0 :count 1 + ->:count :count }>1 |<
+    }>|
+    !factory ->stored
+    """)
+    let tick = "stored !{<| ->inner inner !{<| ->next !next }>1 }>1"
+    var copy = original
+    _ = try original.execute(tick + " " + tick)
+    _ = try copy.execute(tick)
+    #expect(original.stack == [.number(11), .number(12)])
+    #expect(copy.stack == [.number(11)])
+}
+
+@Test func markedScopedCallsUseTheSameCollectionInputAndReturnRules() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:identity<| }>|
+    {:driver<0
+      99 | 1 2 |!:identity |<
+    }>2
+    !driver
+    """)
+    #expect(interpreter.stack == [.number(99), .array([.number(1), .number(2)])])
 }

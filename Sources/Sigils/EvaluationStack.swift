@@ -12,6 +12,7 @@ internal struct EvaluationStack: Sendable {
     var count: Int { values.count }
     var segmentStart: Int { values.lastIndex(of: .boundary).map { $0 + 1 } ?? 0 }
     var segmentCount: Int { count - segmentStart }
+    var availableSegments: Int { values.reduce(1) { $0 + ($1 == .boundary ? 1 : 0) } }
     var last: Value? { values.last == .boundary ? .null : values.last }
 
     subscript(index: Int) -> Value {

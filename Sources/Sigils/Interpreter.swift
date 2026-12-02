@@ -240,55 +240,15 @@ fileprivate struct Parser: Sendable {
             try applyPostfixOperation()
         case "|" where position + 1 < characters.count && characters[position + 1] == "|":
             try applyPostfixOperation()
+        case "|" where position + 1 < characters.count && characters[position + 1] == "!":
+            position += 1
+            try call(segmentInput: true, output: &output)
         case "|":
             try collectSegment()
         case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
-            position += 1
-            if position < characters.count, characters[position] == "(" {
-                let origin = stack.nextOrigin
-                guard try conditional(output: &output) else { return }
-                guard let function = stack.producedCallable(since: origin) else {
-                    throw error("Conditional invocation requires exactly one new callable on top",
-                                code: .typeError)
-                }
-                stack.removeLast()
-                try invoke(function, output: &output)
-                return
-            }
-            if position < characters.count, characters[position] == "{" {
-                let function = try functionDefinition()
-                guard function.name == nil else {
-                    throw error("An immediate call requires an anonymous function")
-                }
-                try invoke(function, output: &output)
-                return
-            }
-            let reference: (name: String, scope: Int)
-            if position < characters.count, characters[position] == ":" {
-                reference = try scopedName()
-            } else {
-                reference = (identifier(), scopeID)
-            }
-            if reference.name == "print", reference.scope == scopeID {
-                guard let value = stack.last else {
-                    throw error("!print needs a value on the stack", code: .stackUnderflow)
-                }
-                if case .array = value {
-                    throw error("Array printing is not supported yet", code: .typeError)
-                }
-                _ = stack.popLast()
-                if value != .null { output += value.description + "\n" }
-            } else {
-                guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
-                    throw error("Unknown function !\(reference.name)", code: .unknownFunction)
-                }
-                guard case .function(let function) = value else {
-                    throw error("!\(reference.name) requires a function value", code: .typeError)
-                }
-                try invoke(function, output: &output)
-            }
+            try call(segmentInput: false, output: &output)
         default:
             if isIdentifierStart(characters[position]) {
                 let name = identifier()
@@ -296,6 +256,56 @@ fileprivate struct Parser: Sendable {
             } else {
                 stack.append(try scalar())
             }
+        }
+    }
+
+    mutating func call(segmentInput: Bool, output: inout String) throws(LanguageError) {
+        position += 1
+        if position < characters.count, characters[position] == "(" {
+            let origin = stack.nextOrigin
+            guard try conditional(output: &output) else { return }
+            guard let function = stack.producedCallable(since: origin) else {
+                throw error("Conditional invocation requires exactly one new callable on top",
+                            code: .typeError)
+            }
+            stack.removeLast()
+            try invoke(function, segmentInput: segmentInput, output: &output)
+            return
+        }
+        if position < characters.count, characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("An immediate call requires an anonymous function")
+            }
+            try invoke(function, segmentInput: segmentInput, output: &output)
+            return
+        }
+        let reference: (name: String, scope: Int)
+        if position < characters.count, characters[position] == ":" {
+            reference = try scopedName()
+        } else {
+            reference = (identifier(), scopeID)
+        }
+        if reference.name == "print", reference.scope == scopeID {
+            guard !segmentInput else {
+                throw error("|!print does not declare private inputs", code: .typeError)
+            }
+            guard let value = stack.last else {
+                throw error("!print needs a value on the stack", code: .stackUnderflow)
+            }
+            if case .array = value {
+                throw error("Array printing is not supported yet", code: .typeError)
+            }
+            _ = stack.popLast()
+            if value != .null { output += value.description + "\n" }
+        } else {
+            guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
+                throw error("Unknown function !\(reference.name)", code: .unknownFunction)
+            }
+            guard case .function(let function) = value else {
+                throw error("!\(reference.name) requires a function value", code: .typeError)
+            }
+            try invoke(function, segmentInput: segmentInput, output: &output)
         }
     }
 
@@ -639,11 +649,14 @@ fileprivate struct Parser: Sendable {
 
     var beginsFunctionBranch: Bool {
         position < characters.count && (characters[position] == "{"
-            || (characters[position] == "!" && position + 1 < characters.count && characters[position + 1] == "{"))
+            || (characters[position] == "!" && position + 1 < characters.count && characters[position + 1] == "{")
+            || (characters[position] == "|" && position + 2 < characters.count
+                && characters[position + 1] == "!" && characters[position + 2] == "{"))
     }
 
     mutating func functionBranch() throws(LanguageError) -> Range<Int> {
         let start = position
+        if characters[position] == "|" { position += 1 }
         if characters[position] == "!" { position += 1 }
         // Locate and validate the definition without installing or invoking it.
         _ = try functionDefinition()
@@ -748,19 +761,24 @@ fileprivate struct Parser: Sendable {
         let bodyEnd = try balancedEnd(from: opening)
         position = bodyEnd
         position += 1
-        var outputs: Int?
+        var outputs: FunctionValue.FunctionOutputs = .shared
         if privateStack {
             guard position < characters.count, characters[position] == ">" else {
-                throw error("Private functions require an attached output count: }>count")
+                throw error("Private functions require attached outputs: }>count or }>|")
             }
             position += 1
-            outputs = try functionCount()
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                outputs = .collection
+            } else {
+                outputs = .fixed(try functionCount())
+            }
         } else if position < characters.count, characters[position] == ">" {
             throw error("Shared-stack functions do not declare an output count")
         }
         return FunctionValue(
             identity: UUID(), name: name, inputs: inputs, copiesInputs: copiesInputs,
-            outputCount: outputs,
+            outputs: outputs,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd])),
             captured: variables, parentScope: scopeID
@@ -778,7 +796,9 @@ fileprivate struct Parser: Sendable {
         return count
     }
 
-    mutating func invoke(_ function: FunctionValue, output: inout String) throws(LanguageError) {
+    mutating func invoke(
+        _ function: FunctionValue, segmentInput: Bool, output: inout String
+    ) throws(LanguageError) {
         guard !context.activeCalls.contains(function.identity), context.activeCalls.count < 128 else {
             throw error("Recursive calls and call depths over 128 are not supported", code: .typeError)
         }
@@ -787,6 +807,15 @@ fileprivate struct Parser: Sendable {
         }
         let childStack: EvaluationStack
         switch function.inputs {
+        case .fixed(let count) where segmentInput:
+            guard stack.availableSegments >= count else {
+                throw error("Function needs \(count) input segments", code: .stackUnderflow)
+            }
+            var source = stack
+            var arrays: [Value] = []
+            for _ in 0..<count { arrays.append(.array(source.takeSegment(consuming: true))) }
+            childStack = EvaluationStack(Array(arrays.reversed()))
+            if !function.copiesInputs { stack = source }
         case .fixed(let count):
             guard stack.segmentCount >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
@@ -794,8 +823,23 @@ fileprivate struct Parser: Sendable {
             childStack = EvaluationStack(Array(stack.suffix(count)))
             if !function.copiesInputs { stack.removeLast(count) }
         case .bounded:
-            childStack = EvaluationStack(stack.takeSegment(consuming: !function.copiesInputs))
+            if segmentInput {
+                childStack = EvaluationStack(stack.takeSegment(consuming: !function.copiesInputs))
+            } else {
+                guard let value = stack.last else {
+                    throw error("Function needs one input value", code: .stackUnderflow)
+                }
+                if case .array(let elements) = value {
+                    childStack = EvaluationStack(elements)
+                } else {
+                    childStack = EvaluationStack([value])
+                }
+                if !function.copiesInputs { _ = stack.popLast() }
+            }
         case .shared:
+            guard !segmentInput else {
+                throw error("Marked calls require a private input declaration", code: .typeError)
+            }
             childStack = stack
         }
         let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
@@ -811,11 +855,25 @@ fileprivate struct Parser: Sendable {
             child.instructionStart = next
             try child.instruction(output: &output)
         }
-        if let count = function.outputCount {
+        switch function.outputs {
+        case .fixed(let count):
             guard child.stack.segmentCount >= count else {
                 throw error("Function produced fewer than \(count) declared outputs", code: .stackUnderflow)
             }
             stack.append(contentsOf: child.stack.suffix(count))
+        case .collection:
+            guard child.stack.segmentStart == 0 else {
+                throw error("Collection returns with unclosed private boundaries are not supported yet",
+                            code: .typeError)
+            }
+            if segmentInput {
+                stack.append(.boundary)
+                stack.append(contentsOf: child.stack.values)
+            } else {
+                stack.append(.array(child.stack.values))
+            }
+        case .shared:
+            break
         }
     }
 

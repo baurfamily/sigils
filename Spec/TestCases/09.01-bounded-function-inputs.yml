@@ -1,15 +1,14 @@
-# Designer review cases; bounded function inputs are not implemented yet.
-# <| consumes values back to the nearest boundary and removes that marker.
-# ?<| copies those values while preserving the original segment and marker.
-# Without a boundary, either form uses the entire stack, which may be empty.
+# Reviewed segment-input calls using |!.
+# |! explicitly selects the nearest segment, or the whole stack without a marker.
+# <| transfers its values into a private stack; ?<| copies and preserves the source.
 # Inputs retain bottom-to-top order; fixed >N returns append normally.
-# Array expectations use nested YAML sequences, requiring spec-runner support.
+# Array expectations use nested YAML sequences. See 09.02 for value-input calls.
 ---
 name: bounded consuming function transfers its entire input segment
 confidence: medium
 code: |
   {:sum<| + }>1
-  99 | 10 20 !sum
+  99 | 10 20 |!sum
 output:
 stack: [99, 30]
 ---
@@ -17,7 +16,7 @@ name: bounded inputs preserve ordinary left and right operand order
 confidence: medium
 code: |
   {:difference<| - }>1
-  99 | 10 3 !difference
+  99 | 10 3 |!difference
 output:
 stack: [99, 7]
 ---
@@ -28,7 +27,7 @@ commentary: |
   but }>1 returns only 3; 1 and 2 are discarded, not restored to the caller.
 code: |
   {:top<| }>1
-  99 | 1 2 3 !top
+  99 | 1 2 3 |!top
 output:
 stack: [99, 3]
 ---
@@ -36,7 +35,7 @@ name: consuming an empty bounded segment provides an empty private stack
 confidence: medium
 code: |
   {:produce<| 7 }>1
-  99 | !produce
+  99 | |!produce
 output:
 stack: [99, 7]
 ---
@@ -44,7 +43,7 @@ name: zero returns discard all consumed bounded input values
 confidence: medium
 code: |
   {:discard<| }>0
-  99 | 1 2 3 !discard
+  99 | 1 2 3 |!discard
 output:
 stack: [99]
 ---
@@ -55,7 +54,7 @@ commentary: |
   the original segment's retained marker, so collection includes all three.
 code: |
   {:sum?<| + }>1
-  99 | 10 20 !sum
+  99 | 10 20 |!sum
   |>items
   items
 output:
@@ -65,7 +64,7 @@ name: copying an empty segment preserves its marker for collection
 confidence: medium
 code: |
   {:produce?<| 7 }>1
-  99 | !produce
+  99 | |!produce
   |>items
   items
 output:
@@ -77,7 +76,7 @@ code: |
   {:inspect?<|
     "inspect" !print
   }>0
-  99 | 10 20 !inspect
+  99 | 10 20 |!inspect
   |>items
   items
 output: "inspect"
@@ -87,7 +86,7 @@ name: bounded consumption stops at the nearest marker and preserves the outer se
 confidence: medium
 code: |
   {:sum<| + }>1
-  99 | 1 | 10 20 !sum
+  99 | 1 | 10 20 |!sum
   |<
 output:
 stack: [99, [1, 30]]
@@ -99,7 +98,7 @@ commentary: |
   30 above 99; }>1 returns 30 and discards 99. <| does not imply a reduction.
 code: |
   {:sum<| + }>1
-  99 10 20 !sum
+  99 10 20 |!sum
 output:
 stack: [30]
 ---
@@ -110,7 +109,7 @@ commentary: |
   and discards the private 99. All three original caller values remain.
 code: |
   {:sum?<| + }>1
-  99 10 20 !sum
+  99 10 20 |!sum
 output:
 stack: [99, 10, 20, 30]
 ---
@@ -124,7 +123,7 @@ code: |
     "entered" !print
     ->value
   }>0
-  !inspect
+  |!inspect
 output: "entered"
 error: stack-underflow
 stack: []
@@ -139,7 +138,7 @@ code: |
     "entered" !print
     ->value
   }>0
-  !inspect
+  |!inspect
 output: "entered"
 error: stack-underflow
 stack: []
@@ -156,7 +155,7 @@ code: |
     ->last
     +
   }>1
-  99 | 10 20 !fail
+  99 | 10 20 |!fail
 error: stack-underflow
 output: "before"
 stack: [99]
@@ -170,7 +169,7 @@ commentary: |
   The consumed inputs are not restored; only the caller's earlier 99 remains.
 code: |
   {:few<| ->a ->b }>1
-  99 | 10 20 !few
+  99 | 10 20 |!few
 error: stack-underflow
 stack: [99]
 ---
@@ -187,7 +186,7 @@ code: |
     ->last
     +
   }>1
-  99 | 10 20 !fail
+  99 | 10 20 |!fail
 error: stack-underflow
 output: "before"
 ---
@@ -199,7 +198,7 @@ commentary: |
   the original three values and the two returned copies.
 code: |
   {:pair?<| }>2
-  99 | 10 20 30 !pair
+  99 | 10 20 30 |!pair
   |>items
   items
 output:
@@ -209,6 +208,6 @@ name: consuming bounded return selection preserves existing output order
 confidence: medium
 code: |
   {:pair<| }>2
-  99 | 10 20 30 !pair
+  99 | 10 20 30 |!pair
 output:
 stack: [99, 20, 30]

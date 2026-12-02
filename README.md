@@ -130,6 +130,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `|` | Put a structural boundary on the stack. |
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
+| `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
 Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
@@ -185,33 +186,65 @@ The first call prints `5`. The second leaves `99 5` on the stack.
 | Definition | Stack behavior |
 | --- | --- |
 | `{:name ...}` or `{ ... }` | Share the caller's stack. No output annotation. |
-| `{:name<N ...}>M` or `{<N ...}>M` | Consume the top N values into a private stack; return its top M values. |
-| `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the top N values into a private stack; return its top M values. |
-| `{:name<| ...}>M` or `{<| ...}>M` | Consume all values above the nearest boundary, removing that boundary; return the top M private values. |
-| `{:name?<| ...}>M` or `{?<| ...}>M` | Copy all values above the nearest boundary, preserving the source and boundary; return the top M private values. |
+| `{:name<N ...}>M` or `{<N ...}>M` | Consume N inputs into a private stack; return its top M values. Plain `!` takes N values, while `|!` packages N segments as N arrays. |
+| `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the same N inputs, preserving the caller's values or segments. |
+| `{:name<| ...}>M` or `{<| ...}>M` | Receive an array's elements or a scalar singleton with `!`; receive the nearest segment's elements with `|!`. |
+| `{:name?<| ...}>M` or `{?<| ...}>M` | Copy the same collection input, preserving the caller's top value or segment. |
 
 Counts are attached nonnegative integers, not indices. Private functions require
-an attached output count; zero inputs and zero outputs are supported. Inputs and
+an attached output count or `}>|`; zero inputs and zero outputs are supported. Inputs and
 returned values keep their bottom-to-top order. Returned values append to the
 caller stack; remaining private values are discarded. For example,
 `2 3 !{?<2 + }>1` leaves `2 3 5`. `!{ ... }` directly invokes an anonymous function.
 All calls are synchronous.
 
-Bounded inputs use the entire caller stack when no boundary exists; an empty
-source is allowed. The body still follows ordinary operand and return-count rules.
-For example:
+The call site chooses the input source. Plain `!` with `<|` consumes only the top
+value: an array is unpacked one level, while a non-array supplies one private
+value. Nested arrays remain single elements. An empty array is valid zero-element
+input; an absent top value fails before entering the body.
+
+Attached `|!` with `<|` selects values above the nearest boundary and removes that
+marker. Without a marker it selects the whole stack, which may be empty. For example:
 
 ```text
 {:addPair<| + }>1
-99 | 10 20 !addPair
+99 | 10 20 |!addPair
 ```
 
 This leaves `99 30`. Using `?<|` instead leaves `99 | 10 20 30`: the returned
-value appends above the retained marker. Bounded input does not automatically
-reduce a segment: with no marker, `99 10 20 !addPair` returns only `30`, discarding
-the private `99`. Fixed-count inputs currently cannot cross a boundary; too few
-values above it cause `stack-underflow` before transfer. Private output counts
-cannot return a structural marker or values below one.
+value appends above the retained marker. The same body accepts
+`| 10 20 |< !addPair`, returning scalar `30`. Bounded input does not automatically
+reduce a segment: with no marker, `99 10 20 |!addPair` returns only `30`, discarding
+the private `99`.
+
+With `<N`, marked calls collect N segments into N array arguments, preserving
+bottom-to-top order. Each live marker supplies a segment, plus one implicit bottom
+segment (which can be empty). Too few segments fail before any transfer:
+
+```text
+{:collectTwo<2 }>2
+99 | 1 2 3 |!collectTwo
+```
+
+This leaves two arrays: `[99]` and `[1, 2, 3]`. `<1` packages one segment;
+`<0` selects none. Plain `!` with `<N` still takes N ordinary values without
+packaging and cannot cross a marker.
+
+`}>M` always returns M values directly, regardless of calling form. `}>|` returns
+the entire remaining private stack: plain `!` packages one array; marked `|!`
+returns a bounded segment, including a marker for empty results. For example,
+`1 !{<| ->x x }>|` leaves one array `[1]`, while
+`99 | 1 |!{<| ->x x }>|` leaves `99 | 1`. Result boundaries make marked calls
+safe to chain without accidentally including earlier caller values.
+
+Copied marked calls with `}>|` leave the source intact and put results behind a
+separate new boundary. Fixed outputs still append directly above any retained
+source marker. Explicitly collecting the private stack with `|<` and returning
+`}>1` forces one array result even for a marked call.
+
+Shared-stack marked calls and collection returns with unclosed private boundaries
+are unsupported and report `type-error`. Fixed private output counts cannot
+return a structural marker or values below one.
 
 Variables obtain data from the **defining** scope, while stack inputs obtain data
 from the **calling** scope. A definition snapshots its defining scope's bindings.
@@ -221,6 +254,7 @@ reads and writes are local, and writes do not change later invocations' defaults
 Use `:x` / `->:x` to read/write the immediate lexical defining parent, and `::x` /
 `->::x` for the lexical root, regardless of the caller. `?->:x` and `?->::x`
 preserve the stored stack value. Scoped calls use `!:name` or `!::name`.
+Marked scoped calls use `|!:name` or `|!::name`.
 There is no implicit lookup fallback to an outer scope.
 
 ```text
@@ -490,6 +524,9 @@ Runnable scripts live in [Samples](Samples):
 ```sh
 swift run sigils run Samples/fibonacci.sigils
 swift run sigils run Samples/factorial.sigils
+swift run sigils run Samples/vector-dot-product.sigils
+swift run sigils run Samples/three-reading-statistics.sigils
+swift run sigils run Samples/moving-average.sigils
 # Open a sample in the editor/debugger:
 swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/fibonacci.sigils
 ```
@@ -498,8 +535,21 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   `0, 1, 1, 2, 3, 5, 8, 13, 21, 34`, one number per line.
 - [Factorial](Samples/factorial.sigils) prints 0! through 6!:
   `1, 1, 2, 6, 24, 120, 720`, one number per line.
+- [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
+  or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
+  compare the same vectors through both call forms; the others show squared
+  vector length and perpendicular vectors.
+- [Three-reading statistics](Samples/three-reading-statistics.sigils) computes
+  mean and range using conditional min/max updates. Array input returns an array
+  summary; segment input returns a bounded summary segment. The same printing
+  helper handles both, printing labeled mean/range pairs `7, 6` and `5, 6`.
+- [Moving average](Samples/moving-average.sigils) creates a stateful three-reading
+  window stored as an array. Each new reading drops the oldest, appends the new
+  value, and returns the updated mean. Its seed is packaged by `|!` with `<1`;
+  a stored seed array with plain `!` works too. It prints `14, 16, 18, 20`.
 
-Both factories return a stateful anonymous function. Each call returns the current
+The Fibonacci and factorial factories return a stateful anonymous function.
+Each call returns the current
 term and advances live bindings in its retained defining scope. The computation
 is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
@@ -508,6 +558,9 @@ The driver calls are explicitly repeated because loops and
 recursion are not implemented. These are useful non-trivial closure examples,
 not yet arbitrary-input `fib(n)` or `factorial(n)` functions. Values still use
 `Double`; sufficiently large terms lose integer precision or overflow.
+The collection examples intentionally use exactly three numeric elements per
+vector, reading group, or seed window; they are not general-length algorithms.
+Loops will enable variable-length reductions and collection processing.
 Scripts contain no comments because comment syntax is not implemented yet.
 
 ## YAML behavior cases

@@ -1,8 +1,8 @@
-# Designer review cases; boundary/array runtime support is not implemented yet.
+# Reviewed boundary and array collection behavior.
 # |>name collects and stores; |< collects and pushes one array.
 # Both consume the nearest boundary, preserving values' bottom-to-top order.
 # Without a boundary, they collect the entire stack, including an empty stack.
-# Nested YAML sequences denote array values; the spec runner needs support for them.
+# Nested YAML sequences denote array values.
 # Bare markers are structural, not actual null values. Ordinary reads see null
 # without removing a marker or reaching earlier values.
 ---

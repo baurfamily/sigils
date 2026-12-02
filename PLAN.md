@@ -421,27 +421,58 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Stack boundaries, arrays, tuples, and iteration
 
-- Boundary-case drafting decisions: ordinary reads observe null at a boundary
+- Dual-source input model (implemented against the reviewed revision):
+  the call site distinguishes sources. `|!method` selects a stack segment;
+  plain `!method` supplies a top value. For a `<|` input declaration, an array
+  supplies its elements to the private stack, while any non-array data value
+  supplies one element. Unpacking is one level only, preserving nested arrays.
+  `09.01-bounded-function-inputs.yml` now uses `|!method` for segment calls.
+  `09.02-collection-function-calls.yml` describes the revised model with
+  detailed examples, including multi-segment calls.
+  `|!` with `<N` packages N segments into N array arguments in original stack
+  order. Each marker supplies a segment plus one implicit bottom segment;
+  shortfall fails before consuming any source. `<0` selects none, and plain
+  `!` with `<N` retains fixed-value input behavior.
+  `}>|` returns all remaining private values: plain `!` packages one array,
+  while `|!` returns a bounded segment, including a marker for empty results.
+  Copied segment calls with `}>|` preserve the source and append results behind
+  a separate new boundary; fixed output counts still append directly.
+  Plain `<|` calls without a top value fail before entering the body, whereas
+  an empty array or an explicitly selected empty segment is valid input.
+  Copied inputs preserve the original top value or selected segment.
+  Shared-stack `|!` calls and collection returns with unclosed private markers
+  remain unsupported and explicitly report `type-error`.
+  Existing fixed output counts remain explicit; the example
+  `1 !{<| ->x x }>1` would return one scalar 1, not a nested array value.
+- `Samples/vector-dot-product.sigils` demonstrates two array arguments versus
+  two segment inputs; `Samples/three-reading-statistics.sigils` uses the same
+  processing/printing functions with array and segment collection returns.
+  `Samples/moving-average.sigils` retains a three-reading array window in a
+  stateful closure. These fixed-size examples work without loops; variable-length
+  reductions, sorting, reversing, and stream drivers remain next design topics.
+- Ordinary boundary and collection behavior: reads observe null at a boundary
   without removing it or crossing into earlier values, including storage and
-  arithmetic. Collection and bounded-input calls without a boundary use the
+  arithmetic. Collection and marked bounded-input calls without a boundary use the
   entire stack instead of reporting a missing-boundary error. Empty stacks are
   valid sources: collection produces an empty array, and bounded calls receive
   an empty private stack (normal body/return underflow rules still apply).
-  Bounded functions use `<|` to consume
+  Marked calls use `<|` to consume
   the nearest segment and marker, and `?<|` to preserve both while copying values;
-  existing fixed output counts and append-order rules apply. Indexed access and
-  fixed-count inputs at boundaries remain outside this first case set.
+  existing fixed output counts and append-order rules apply.
   Collection syntax is now decided: `|>name` collects directly into storage,
   analogous to `->name`; `|<` collects into one array left on the stack.
   `| 1 2 3 |>items` and `| 1 2 3 |< ->items` are equivalent.
   Bare `|>` is missing a storage destination, not an array push.
 - `Spec/TestCases/09.00-boundaries-and-arrays.yml` and
   `09.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
-  Runtime and nested-array YAML decoding are implemented without changing these
-  expectations. Array values use nested YAML sequences. Focused interpreter tests
+  Collection runtime and nested-array YAML decoding are implemented.
+  Segment-call cases now use the authorized `|!` form and pass with the revised
+  runtime. The dual-source file adds scalar/array inputs, input packaging,
+  fixed/collection returns, copying, and multi-segment expectations.
+  Array values use nested YAML sequences. Focused interpreter tests
   cover cross-submission open boundaries, copied-input state after failure,
   scoped collection storage, and closure retention through nested arrays.
-  Array printing/equality/coercion/indexing, loops, and arbitrary returns remain
+  Array printing/equality/coercion/indexing and loops remain
   separate; unsupported scalar operations on arrays report `type-error`.
 - Implementation-phase decisions: collection destinations accept existing
   lexical parent/root prefixes. Indexed operations touching or crossing markers
@@ -525,7 +556,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Variable-length input does not imply variable-length output: existing `}>1`
   can still return one computed result from a bounded-input function. Returning
   the entire remaining private stack as separate caller entries versus packaging
-  it as one array needs explicit, distinct return policies; no spelling is chosen.
+  it as one array now uses function `}>|` with call-site-selected packaging.
+  Loop return policies are still undecided and must not inherit this implicitly.
   Consuming loop ownership preserves the earlier destructive squaring example
   and boundary-consuming intent. For source-preserving iteration, still decide
   result placement relative to the retained boundary.

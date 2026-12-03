@@ -252,6 +252,29 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
   can be designed in a separate PR. Prefer library implementations where
   practical, identifying any necessary core primitives during that work.
 
+### Performance and execution follow-up
+
+- Keep recursive Fibonacci as a straightforward teaching example, despite its
+  exponential repeated work. The existing loop version is the efficient,
+  linear-time alternative with constant function-call depth; preserve both.
+- Defer further native-frame micro-optimization. Input-selection and dispatch
+  temporary lifetimes have already been reduced; profile release builds before
+  more tuning. Raising a depth constant alone is not a reliable improvement.
+  Recursive re-entry currently has a tested budget of 16 active function frames,
+  including helpers. The general 128-frame guard is a ceiling, not a proven-safe
+  practical depth for every program or platform.
+- When substantially deeper recursion is needed, move execution to explicit,
+  heap-backed interpreter frames in a separate PR. This need not wait for the
+  entire language to be defined: existing specs should protect scope, stack
+  ownership, failure effects, and source-location behavior during the change.
+  Revisit this architecture before promising hundreds or thousands of calls.
+- Defer tail-call optimization until depth accounting and debugger behavior are
+  agreed. It would help suitable tail-recursive algorithms, but not the current
+  Fibonacci example, whose recursive results still need to be added.
+
+Finish this branch with the current bounded implementation, then pursue imports
+and libraries before expanding collection/string ergonomics.
+
 ### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.

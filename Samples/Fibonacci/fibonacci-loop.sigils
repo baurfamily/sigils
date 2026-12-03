@@ -3,6 +3,7 @@
   0 ->previous
   1 ->current
 
+  // Advance the pair once per remaining term.
   (*
     ?[remaining > 0]
     previous current + ->next
@@ -14,6 +15,7 @@
   previous
 }>1
 
+// This stateless version starts fresh for every printed index.
 0 ->index
 (*
   ?[index < 10]

@@ -1,3 +1,4 @@
+// The exported area function is available as shapes:circle:area.
 {:area<1
   ->radius
   radius radius * 3.14159265 *

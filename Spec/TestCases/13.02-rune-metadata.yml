@@ -1,0 +1,82 @@
+# Rune YAML frontmatter is available only at the top of a .rune file. It is
+# ignored during execution and read by `sigils runes` for discovery.
+---
+name: rune frontmatter is ignored during import
+confidence: medium
+code: |
+  &mathy
+  5 !mathy:double
+output:
+stack: [10]
+files:
+  mathy.rune: |
+    ---
+    author: Example Author
+    description: Doubles a number
+    usage:
+      - "5 !mathy:double"
+    ---
+    {:double<1 2 * }>1
+---
+name: rune frontmatter accepts a single usage string
+confidence: medium
+code: |
+  &mathy
+  6 !mathy:double
+output:
+stack: [12]
+files:
+  mathy.rune: |
+    ---
+    usage: "6 !mathy:double"
+    ---
+    {:double<1 2 * }>1
+---
+name: line and block comments are ignored inside runes
+confidence: medium
+code: |
+  &mathy
+  4 !mathy:double
+output:
+stack: [8]
+files:
+  mathy.rune: |
+    // A private helper follows.
+    {twice<1 2 * }>1
+    {:double<1 !twice /* the private helper is lexically visible */ }>1
+---
+name: malformed rune metadata is a syntax error
+confidence: medium
+code: |
+  &mathy
+error: syntax-error
+stack:
+files:
+  mathy.rune: |
+    ---
+    author: [not, a, string]
+    ---
+    {:double<1 2 * }>1
+---
+name: frontmatter markers below the first line are executable and fail
+confidence: medium
+code: |
+  &mathy
+error: stack-underflow
+stack:
+files:
+  mathy.rune: |
+    // A frontmatter marker must be first.
+    ---
+    description: Too late
+    ---
+    {:double<1 2 * }>1
+---
+name: leading whitespace disqualifies frontmatter
+confidence: medium
+code: |
+  &mathy
+error: stack-underflow
+stack:
+files:
+  mathy.rune: " ---\ndescription: Indented, so not frontmatter\n---\n{:double<1 2 * }>1\n"

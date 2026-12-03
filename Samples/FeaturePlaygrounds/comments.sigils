@@ -1,0 +1,14 @@
+// Comments are trivia from the lexical pass onward.
+3 4 + // 7 is left on the stack
+
+/*
+Block comments can span lines, and delimiter-shaped text inside them is
+ignored completely: } ] ) { [ (
+*/
+{square<1
+  ->value
+  value value * // function calls still follow ordinary postfix rules
+}>1
+
+!square !print
+"https://example.test/*path*/" !print

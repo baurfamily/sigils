@@ -21,9 +21,19 @@ func writeOutput(_ message: String) {
     FileHandle.standardOutput.write(Data(message.utf8))
 }
 
-func runSource(_ source: String, importRoot: URL? = nil) throws {
+func runSource(
+    _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+) throws {
+    if allowsFrontmatter {
+        do {
+            _ = try RuneCatalog.metadata(in: source)
+        } catch let metadataError as RuneMetadataError {
+            throw CLIError(description: metadataError.description)
+        }
+    }
     var interpreter = Interpreter()
     interpreter.importRoot = importRoot
+    interpreter.allowsFrontmatter = allowsFrontmatter
     let result = interpreter.evaluate(source)
     if !result.diagnostics.isEmpty {
         FileHandle.standardError.write(Data(result.diagnostics.utf8))
@@ -81,6 +91,7 @@ Usage:
   sigils <file>                 Execute a UTF-8 file
   sigils -                     Execute STDIN
   sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
+  sigils runes [paths ...]      List runes below the current directory and Grimoire
   sigils --help
 
 Without arguments, start a REPL on a terminal, otherwise execute STDIN.
@@ -108,6 +119,8 @@ func main() throws -> Bool {
         writeOutput("\(report.passed) passed, \(report.failed) failed; "
                     + "low confidence: \(report.lowPassed) passed, \(report.lowFailed) failed (non-blocking)\n")
         return report.failed == 0
+    case "runes":
+        try listRunes(extraPaths: Array(arguments.dropFirst()))
     case "run":
         guard arguments.count == 2 else { throw CLIError(description: usage) }
         try runFile(arguments[1])
@@ -118,13 +131,51 @@ func main() throws -> Bool {
     return true
 }
 
+func listRunes(extraPaths: [String]) throws {
+    let manager = FileManager.default
+    let cwd = URL(fileURLWithPath: manager.currentDirectoryPath, isDirectory: true)
+    var roots = [cwd]
+    if let environment = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
+        roots.append(URL(fileURLWithPath: environment))
+    }
+    roots.append(cwd.appendingPathComponent("Grimoire", isDirectory: true))
+    roots += extraPaths.map { URL(fileURLWithPath: $0) }
+    let runes = try RuneCatalog.discover(at: roots)
+    guard !runes.isEmpty else {
+        writeOutput("No runes found.\n")
+        return
+    }
+    for rune in runes {
+        let displayPath: String
+        if rune.url.path.hasPrefix(cwd.path + "/") {
+            displayPath = String(rune.url.path.dropFirst(cwd.path.count + 1))
+        } else {
+            displayPath = rune.url.path
+        }
+        writeOutput(displayPath + "\n")
+        if let author = rune.metadata.author {
+            writeOutput("  author: \(author)\n")
+        }
+        if let description = rune.metadata.description {
+            writeOutput("  description: \(description)\n")
+        }
+        for usage in rune.metadata.usage {
+            writeOutput("  usage: \(usage)\n")
+        }
+        if !rune.hasFrontmatter {
+            writeOutput("  (no metadata)\n")
+        }
+    }
+}
+
 func runFile(_ path: String) throws {
     if path == "-" { try runSource(readStandardInput()) }
     else {
         let file = URL(fileURLWithPath: path)
         try runSource(
             String(contentsOf: file, encoding: .utf8),
-            importRoot: file.deletingLastPathComponent()
+            importRoot: file.deletingLastPathComponent(),
+            allowsFrontmatter: file.pathExtension.lowercased() == "rune"
         )
     }
 }

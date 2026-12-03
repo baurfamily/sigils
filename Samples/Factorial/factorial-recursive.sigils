@@ -1,9 +1,12 @@
 {factorial<1
   ->n
+  // Separate gates choose the base and recursive cases.
   (? [n <= 1] 1)
+  // !! invokes this exact function again.
   (? [n > 1] n n 1 - !! *)
 }>1
 
+// Drive the recursive function from a guarded repetition loop.
 0 ->index
 (*
   ?[index < 7]

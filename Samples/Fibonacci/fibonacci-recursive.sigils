@@ -1,6 +1,8 @@
 {fibonacci<1
   ->n
+  // The first two terms are the base case.
   (? [n <= 1] n)
+  // Both recursive calls use this function's identity via !!.
   (? [n > 1]
     n 1 - !!
     n 2 - !!
@@ -8,6 +10,7 @@
   )
 }>1
 
+// Drive the classic (and intentionally exponential) implementation.
 0 ->index
 (*
   ?[index < 10]

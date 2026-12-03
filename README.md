@@ -15,6 +15,7 @@ swift run sigils run program.sigils
 printf '"hello" !print\n' | swift run sigils run -
 printf '1 4 + !print\n' | swift run sigils
 swift run sigils spec
+swift run sigils runes
 swift test
 ```
 
@@ -26,6 +27,11 @@ The REPL retains its stack and variable bindings between lines and displays the
 stack bottom-to-top after each line. EOF (usually Ctrl-D on Unix) exits. Files and
 STDIN start with an empty stack and bindings and emit only explicitly printed output.
 Errors go to STDERR; noninteractive execution stops and exits unsuccessfully.
+
+`sigils runes [paths ...]` discovers `.rune` files below the current
+directory, the local `Grimoire/`, and any `SIGILS_GRIMOIRE` path. Supplied
+paths add more roots. It prints file paths plus optional YAML-frontmatter
+metadata without executing any library.
 
 Each submission stops at its first error. Successful instructions before it retain
 their state and output; failed primitive instructions leave their operands and
@@ -870,7 +876,9 @@ scratch, without retained state between calls. Values use
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.
 Loops support variable-length reductions and collection processing.
-Scripts contain no comments because comment syntax is not implemented yet.
+Scripts support `//` line comments and `/* ... */` block comments. Markers
+inside quoted strings remain literal; [the comments
+playground](Samples/FeaturePlaygrounds/comments.sigils) shows both forms.
 
 ### Splitting with loops
 

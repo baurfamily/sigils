@@ -1,13 +1,16 @@
 {append<2
+  // Append one item to an array by invoking inside its private segment.
   ->item
   !{<| item }>|
 }>1
 
 {splitOn5<1
+  // Keep completed groups separately from the group being built.
   | |< ->groups
   | |< ->current
 
   (->element
+    // A separator closes the current group without adding itself.
     !(?
       [element == 5] {
         groups current !append ->:groups
@@ -19,6 +22,7 @@
     )
   )
 
+  // Include the final group, including when the input was empty.
   groups current !append
 }>1
 

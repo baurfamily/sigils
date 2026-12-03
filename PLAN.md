@@ -356,8 +356,10 @@ the rules below, and the implementation passes all 22 cases in
 3. Revisit numeric semantics: binary floating point versus decimal/arbitrary-precision
    numbers, overflow, numeric syntax, and formatting. True division using `Double`
    is currently confirmed, but not exact decimal or large-integer arithmetic.
-4. Add designer-approved cases for strings and lexical rules: escapes, quote pairs,
-   interpolation, symbols, comments, and invalid input. Implement only those rules.
+4. Add designer-approved cases for remaining strings and lexical rules: escapes,
+   quote pairs, interpolation, symbols, and invalid input. `//` and `/* ... */`
+   comments are implemented; run the shared lexical trivia pass through these
+   future literal additions as they arrive.
 5. Discuss random stack access and possible inspection modifiers separately from
    functions. Move/copy and replacement cases in `06.00-stack-reading.yml` and
    `06.01-stack-replacement.yml` now pass. Try the low-confidence insertion syntax
@@ -458,10 +460,11 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Single quotes, `#` comments, and detached `-> isTrue` appear in examples but are
   not supported. Detached storage contradicts confirmed attached-destination
   behavior; record these as illustrative inconsistencies, not parser changes.
-- Add shared delimiter/string/comment handling before expanding literal syntax:
-  the function-body scanner currently balances braces and skips only double-quoted
-  strings. New quoting/comments must not make it mistake text braces for code.
-  Preserve original locations, lazy branch execution, and successful-prefix errors.
+- Shared delimiter/string/comment preprocessing now removes `//` and balanced
+  `/* ... */` comments to spaces while preserving newlines and source locations,
+  so text braces in comments never enter the function-body scanner. Continue to
+  preserve original locations, lazy branch execution, and successful-prefix errors
+  as literal syntax expands.
 
 ### Booleans, expressions, and two-way conditionals
 

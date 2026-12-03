@@ -1,7 +1,15 @@
+---
+author: Sigils Samples
+description: Greets one name while demonstrating a private helper.
+usage: '"world" !greeting:greet'
+---
+
+// Bare names are private to this rune.
 {exclaim<1
   "!" +
 }>1
 
+// The colon marks greet as exported through the module table.
 {:greet<1
   ->name
   "Hello, " name + !exclaim

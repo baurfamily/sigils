@@ -1,8 +1,10 @@
 {makeFibonacci<0
+  // These live bindings are retained by the returned closure.
   0 ->previous
   1 ->current
 
   {<0
+    // : reads and ->: writes the factory's live state.
     :previous
     :previous :current + ->next
     :current ->:previous
@@ -10,6 +12,7 @@
   }>1
 }>1
 
+// Store one closure, then advance it one term at a time.
 !makeFibonacci ->nextFibonacci
 
 !nextFibonacci !print

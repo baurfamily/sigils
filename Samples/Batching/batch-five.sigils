@@ -1,19 +1,24 @@
 {appendBatch
+  // The batch accumulator lives below the current stack segment.
   @-1 ->batches
   |< ->batch
+  // Package batch inside the accumulated array.
   batches !{<| batch }>|
 }
 
+// Array input, forward batches of at most five.
 | 1 2 3 4 5 6 7 |< (<5
   | |<;
   !appendBatch
 )>1
 
+// Segment input uses the same batch width.
 | 1 2 3 4 5 6 7 |(<5
   | |<;
   !appendBatch
 )>1
 
+// A negative width traverses from the end.
 | 1 2 3 4 5 6 7 |< (<-5
   | |<;
   !appendBatch
@@ -24,6 +29,7 @@
   !appendBatch
 )>1
 
+// Collection return also works for an empty input.
 | |< (<5
   | |<;
   !appendBatch

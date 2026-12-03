@@ -1,18 +1,22 @@
 {makeMovingAverage3<1
   ->window
 
+  // Return a closure over the current three-reading window.
   {<1
     ->next
 
+    // Update the captured window by keeping the latest two values.
     :window !{<|
       ->latest ->middle ->oldest
       middle latest next
     }>3 |< ->:window
 
+    // Calculate from the refreshed window.
     :window !{<| + + 3 / }>1
   }>1
 }>1
 
+// Store the returned moving-average closure.
 | 10 12 14 |!makeMovingAverage3 ->average
 
 16 !average !print

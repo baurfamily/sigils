@@ -1,6 +1,8 @@
 {summarizeThree<|
+  // Array or segment input unpacks into the private stack.
   ->third ->second ->first
 
+  // Start from the first reading, then compare the other two.
   first ->minimum
   first ->maximum
   (? [second < minimum] second ->minimum)
@@ -8,11 +10,13 @@
   (? [second > maximum] second ->maximum)
   (? [third > maximum] third ->maximum)
 
+  // Collection return packages mean and range as an array.
   first second + third + 3 /
   maximum minimum -
 }>|
 
 {printSummary<|
+  // Unpack the summary from top to bottom.
   ->range ->mean
   "mean" !print
   mean !print
@@ -20,9 +24,11 @@
   range !print
 }>0
 
+// The same function accepts a stored array.
 "array input" !print
 | 4 10 7 |>readings
 readings !summarizeThree !printSummary
 
+// Or an explicit stack segment, without collection storage.
 "segment input" !print
 | 2 8 5 |!summarizeThree |!printSummary

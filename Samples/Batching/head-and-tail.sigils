@@ -1,6 +1,8 @@
 {headAndTail<|
+  // Storage order reads the segment's top value as the head.
   ->head
   |< ->tail
+  // Return separate head and tail arrays.
   | head |<
   tail
 }>2

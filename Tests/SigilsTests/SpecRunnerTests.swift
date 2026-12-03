@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Sigils
 import SigilsSpecRunner
 
 @Test func independentDocumentsAndEmptyTrailingDocument() throws {
@@ -351,4 +352,86 @@ func fixturePathsMustBeRelativeAndContained(entry: String) throws {
     """)
     #expect(report.failed == 1)
     #expect(report.results[0].contains("files entries must be source text"))
+}
+
+@Test func runeMetadataAcceptsStringAndArrayUsage() throws {
+    let (single, hasSingle) = try RuneCatalog.metadata(in: """
+    ---
+    author: Example
+    description: A sample rune
+    usage: "10 !sample:value"
+    ---
+    {:value<1 }>1
+    """)
+    #expect(hasSingle)
+    #expect(single == RuneMetadata(
+        author: "Example",
+        description: "A sample rune",
+        usage: ["10 !sample:value"]
+    ))
+
+    let (many, hasMany) = try RuneCatalog.metadata(in: """
+    \u{FEFF}---
+    usage:
+      - "1 !sample:value"
+      - "2 !sample:value"
+    ---
+    """)
+    #expect(hasMany)
+    #expect(many.usage == ["1 !sample:value", "2 !sample:value"])
+}
+
+@Test func commentsPreserveSourceLocations() throws {
+    var interpreter = Interpreter()
+    let first = interpreter.evaluate("""
+    1 // one line
+    /* another
+       line */
+    missing
+    """)
+    #expect(first.error?.code == .undefinedVariable)
+    #expect(first.error?.line == 4)
+    #expect(first.error?.column == 1)
+}
+
+@Test func BOMFrontmatterRunsLikeACommentedRuneHeader() throws {
+    var interpreter = Interpreter()
+    interpreter.allowsFrontmatter = true
+    let execution = interpreter.evaluate("""
+    \u{FEFF}---
+    description: BOM example
+    ---
+    3 4 +
+    """)
+    #expect(execution.error == nil)
+    #expect(interpreter.stack == [.number(7)])
+}
+
+@Test func runeCatalogDiscoversNestedRunesWithoutExecutingThem() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-catalog-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(
+        at: root.appendingPathComponent("nested"), withIntermediateDirectories: true
+    )
+    try """
+    ---
+    description: Nested sample
+    ---
+    "would be output" !print
+    """.write(
+        to: root.appendingPathComponent("nested/sample.rune"),
+        atomically: true, encoding: .utf8
+    )
+    try "not metadata\n{:value 1 }>1".write(
+        to: root.appendingPathComponent("plain.rune"),
+        atomically: true, encoding: .utf8
+    )
+
+    let discovered = try RuneCatalog.discover(at: [root])
+    #expect(Set(discovered.map(\.url.lastPathComponent)) == ["plain.rune", "sample.rune"])
+    #expect(discovered.first { $0.url.lastPathComponent == "plain.rune" }?
+        .hasFrontmatter == false)
+    #expect(discovered.first { $0.url.lastPathComponent == "sample.rune" }?
+        .metadata.description == "Nested sample")
 }

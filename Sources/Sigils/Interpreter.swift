@@ -85,6 +85,9 @@ public struct Interpreter {
     /// Base directory for resolving relative imports; nil resolves against
     /// the process working directory. See Spec/imports.md.
     public var importRoot: URL?
+    /// Allows rune YAML frontmatter; file-based CLI execution enables it for
+    /// `.rune` inputs. Imports enable it independently.
+    public var allowsFrontmatter = false
     private var context = FunctionContext()
 
     public init() {}
@@ -99,7 +102,8 @@ public struct Interpreter {
     public mutating func evaluate(_ source: String) -> ExecutionResult {
         context.diagnostics = ""
         var session = ExecutionSession(
-            source: source, stack: stack, context: context, importRoot: importRoot
+            source: source, stack: stack, context: context, importRoot: importRoot,
+            allowsFrontmatter: allowsFrontmatter
         )
         while !session.isFinished { _ = session.step() }
         stack = session.stack
@@ -148,20 +152,33 @@ public struct ExecutionSession: Sendable {
     /// Import-time library output and future warnings accumulated so far.
     public var diagnostics: String { parser.context.diagnostics }
 
-    public init(source: String, importRoot: URL? = nil) {
-        self.init(source: source, stack: [], context: FunctionContext(), importRoot: importRoot)
+    public init(
+        source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+    ) {
+        self.init(
+            source: source, stack: [], context: FunctionContext(),
+            importRoot: importRoot, allowsFrontmatter: allowsFrontmatter
+        )
     }
 
     fileprivate init(
-        source: String, stack: [Value], context: FunctionContext, importRoot: URL? = nil
+        source: String, stack: [Value], context: FunctionContext, importRoot: URL? = nil,
+        allowsFrontmatter: Bool = false
     ) {
-        parser = Parser(source: source, stack: stack, context: context, importBase: importRoot)
+        parser = Parser(
+            source: source, stack: stack, context: context, importBase: importRoot,
+            allowingFrontmatter: allowsFrontmatter
+        )
     }
 
     /// Returns only this instruction's output; `output` retains the complete run.
     @discardableResult
     public mutating func step() -> ExecutionResult {
         guard !isFinished else { return ExecutionResult(output: "", error: error) }
+        if let lexicalError = parser.lexicalError {
+            self.error = lexicalError
+            return ExecutionResult(output: "", error: lexicalError)
+        }
         parser.skipWhitespace()
         parser.instructionStart = parser.position
         let start = parser.locations[parser.position]
@@ -203,6 +220,7 @@ fileprivate struct Parser: Sendable {
     /// Directory this source resolves relative imports against; nil means the
     /// process working directory (REPL and STDIN programs).
     let importBase: URL?
+    let lexicalError: LanguageError?
     /// Names bound at this parser's scope by export-marked definitions.
     var exportedNames: Set<String> = []
     var variables: [String: Value] {
@@ -216,19 +234,12 @@ fileprivate struct Parser: Sendable {
 
     init(
         source: String, stack: [Value], context: FunctionContext,
-        importBase: URL? = nil, scopeID: Int = 0
+        importBase: URL? = nil, scopeID: Int = 0, allowingFrontmatter: Bool = false
     ) {
-        characters = Array(source)
-        var locations: [SourceLocation] = []
-        var line = 1
-        var column = 1
-        for character in characters {
-            locations.append(SourceLocation(line: line, column: column))
-            if character.isNewline { line += 1; column = 1 }
-            else { column += 1 }
-        }
-        locations.append(SourceLocation(line: line, column: column))
-        self.locations = locations
+        let sanitized = sanitizeSource(source, allowingFrontmatter: allowingFrontmatter)
+        characters = sanitized.characters
+        locations = sanitized.locations
+        lexicalError = sanitized.error
         self.stack = EvaluationStack(stack)
         self.context = context
         self.importBase = importBase
@@ -241,10 +252,12 @@ fileprivate struct Parser: Sendable {
         self.stack = stack
         self.context = context
         importBase = body.base
+        lexicalError = nil
         self.scopeID = scopeID
     }
 
     var nextPosition: Int? {
+        if lexicalError != nil { return position }
         var next = position
         while next < characters.count, characters[next].isWhitespace {
             next += 1
@@ -721,11 +734,19 @@ fileprivate struct Parser: Sendable {
               let source = String(data: data, encoding: .utf8) else {
             throw error("Cannot read library \(name)", code: .nameLookupError)
         }
+        do {
+            _ = try RuneCatalog.metadata(in: source)
+        } catch let metadataError as RuneMetadataError {
+            throw error(metadataError.description)
+        } catch {
+            throw self.error("Cannot parse rune metadata")
+        }
         context.activeLoads.append(canonical)
         let rootScope = context.makeScope(bindings: [:], parent: nil)
         var child = Parser(
             source: source, stack: [], context: context,
-            importBase: file.deletingLastPathComponent(), scopeID: rootScope
+            importBase: file.deletingLastPathComponent(), scopeID: rootScope,
+            allowingFrontmatter: true
         )
         var libraryOutput = ""
         defer {
@@ -733,6 +754,7 @@ fileprivate struct Parser: Sendable {
             context.activeLoads.removeLast()
             context.diagnostics += libraryOutput
         }
+        if let lexicalError = child.lexicalError { throw lexicalError }
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next

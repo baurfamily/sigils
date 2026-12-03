@@ -10,6 +10,9 @@
   cache means it shares the copy already loaded through the folder
 - `&:stats` — a system import, resolved from the `Grimoire/` directory
   beside the program
+- `greeting.rune` and `Grimoire/stats.rune` begin with YAML frontmatter, so
+  `bin/sigils runes Samples/FeaturePlaygrounds/Imports` can show their
+  author, description, and usage without executing either file
 
 Run it from anywhere; relative imports resolve against the program's file:
 

@@ -1,14 +1,17 @@
 {makeFactorial<0
+  // The factory's variables survive in the returned closure.
   0 ->index
   1 ->product
 
   {<0
+    // : reads the live factory scope; ->: writes back to it.
     :product
     :index 1 + ->:index
     :product :index * ->:product
   }>1
 }>1
 
+// The sequence now advances each time the same closure is called.
 !makeFactorial ->nextFactorial
 
 !nextFactorial !print

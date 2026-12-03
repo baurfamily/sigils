@@ -49,6 +49,31 @@ Attachment disambiguates, as it does everywhere else in the language:
   decides between a new language primitive and a hard-coded fallback, case
   by case.
 
+## Rune metadata and discovery
+
+A `.rune` may begin with YAML frontmatter:
+
+```sigils
+---
+author: Baurfamily
+description: Collection statistics
+usage:
+  - "| 3 6 9 |!stats:mean"
+---
+```
+
+The opening `---` must be the first line (a UTF-8 BOM may precede it), and
+the next `---` closes the header. The accepted fields are `author` and
+`description` strings plus `usage`, which may be one string or a list of
+strings. Frontmatter is lexical trivia during import execution; malformed
+metadata is a syntax error.
+
+`sigils runes [paths ...]` discovers `.rune` files beneath the current
+directory and standard-library roots without executing them. It lists each
+path and its metadata, or `(no metadata)`. Supplied paths add discovery
+roots; the current implementation deduplicates resolved files and orders
+them by path.
+
 ## Folder imports
 
 A name that does not resolve to a `.rune` file may resolve to a folder:

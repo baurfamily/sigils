@@ -1,7 +1,9 @@
 {batch10<|
+  // Peel at most ten values into one array, retaining the rest.
   !{<10 }>| ->batch
   |< ->tail
   batch tail
 }>2
 
+// Marked input and two outputs distinguish the batch from the tail.
 1 2 3 4 5 6 7 8 9 10 11 12 |!batch10

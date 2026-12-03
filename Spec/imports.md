@@ -1,11 +1,10 @@
 # Imports and libraries
 
 Status: implemented. The design below is settled and executable; the cases
-in `TestCases/13.00-imports.yml` pass, including fixture-file cases using
-the spec runner's `files:` mapping. The cases retain their original draft
-confidence levels pending designer review. This document stays in the same
-spirit as `collection_ideas.md` and `flow_control.md`: the YAML cases, not
-this prose, are the specification.
+in `TestCases/13.00-imports.yml` pass at medium confidence, including
+fixture-file cases using the spec runner's `files:` mapping. This document
+stays in the same spirit as `collection_ideas.md` and `flow_control.md`:
+the YAML cases, not this prose, are the specification.
 
 ## The sigil
 

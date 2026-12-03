@@ -280,9 +280,8 @@ and libraries before expanding collection/string ergonomics.
 ### Imports and libraries: implemented design
 
 `Spec/imports.md` records the full design discussion; the designer settled
-the rules below, and the implementation now passes all 22 cases in
-`Spec/TestCases/13.00-imports.yml`. Those cases retain their draft
-confidence levels pending designer review and promotion.
+the rules below, and the implementation passes all 22 cases in
+`Spec/TestCases/13.00-imports.yml` at medium confidence.
 
 - `&` is the import sigil: `&name` and `&path/to/name` resolve `.rune`
   files relative to the importing file, `&:name` resolves a system library

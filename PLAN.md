@@ -367,15 +367,15 @@ the rules below, and the implementation passes all 22 cases in
    designer-approved cases. Use `<count` for consuming private inputs, `?<count`
    for private copies, and no annotation for a shared caller stack. Discuss
    function-aware Step Into/Out before expanding the debugger.
-   `Samples/fibonacci.sigils` and `Samples/factorial.sigils` now exercise returning
+   `Samples/Fibonacci/fibonacci.sigils` and `Samples/Factorial/factorial.sigils` now exercise returning
    stateful closures with live lexical writes. Their drivers repeat calls explicitly;
-   preserve them as closure examples. Separate `Samples/fibonacci-loop.sigils`
-   and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
+   preserve them as closure examples. Separate `Samples/Fibonacci/fibonacci-loop.sigils`
+   and `Samples/Factorial/factorial-loop.sigils` demonstrate nonnegative-integer functions
    and guarded repetition for both computation and printing, with no retained
    state between calls.
    Recursive calls now use approved `!!` self invocation or ordinary named calls,
    with fresh locals, unchanged failure ownership, and bounded re-entry.
-   `Samples/fibonacci-recursive.sigils` and `Samples/factorial-recursive.sigils`
+   `Samples/Fibonacci/fibonacci-recursive.sigils` and `Samples/Factorial/factorial-recursive.sigils`
    provide the third versions without replacing either earlier approach.
    Tail-call optimization and deeper execution remain deferred.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
@@ -589,18 +589,18 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   remain unsupported and explicitly report `type-error`.
   Existing fixed output counts remain explicit; the example
   `1 !{<| ->x x }>1` would return one scalar 1, not a nested array value.
-- `Samples/vector-dot-product.sigils` demonstrates two array arguments versus
-  two segment inputs; `Samples/three-reading-statistics.sigils` uses the same
+- `Samples/Math/vector-dot-product.sigils` demonstrates two array arguments versus
+  two segment inputs; `Samples/Math/three-reading-statistics.sigils` uses the same
   processing/printing functions with array and segment collection returns.
-  `Samples/moving-average.sigils` retains a three-reading array window in a
+  `Samples/Math/moving-average.sigils` retains a three-reading array window in a
   stateful closure. These fixed-size examples work without loops; variable-length
   reductions, sorting, reversing, and stream drivers remain next design topics.
-- `Samples/head-and-tail.sigils` and `Samples/batch-ten.sigils` demonstrate
+- `Samples/Batching/head-and-tail.sigils` and `Samples/Batching/batch-ten.sigils` demonstrate
   splitting a consumed segment into arrays using existing private-function
   inputs and collection returns. Fixed batching needs no array-editing feature;
   runtime-selected sizes and incremental partial consumption still need design.
   Loop `<N` now supports final short batches over a fully selected source.
-- `Samples/split-on-five.sigils` is a runnable loop sample.
+- `Samples/Batching/split-on-five.sigils` is a runnable loop sample.
   It accumulates an array of groups using existing append-by-unpacking operations,
   preserving consecutive/edge empty groups and producing `[[]]` for empty input.
   Its exact three result arrays are covered by a runtime test. This illustrates
@@ -713,7 +713,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   way to retrieve initial/carried values below batches of varying lengths;
   there are no implicit count bindings, batch arrays, or carry separators.
   `10.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
-  reverse traversal, and invalid counts. `Samples/batch-five.sigils` collects
+  reverse traversal, and invalid counts. `Samples/Batching/batch-five.sigils` collects
   forward/reverse batches using an array accumulator reached with `@-1`.
   Experiment with more algorithms before adding
   further syntax. Function variable-arity inputs are not part of this change;
@@ -726,7 +726,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   neither runs initialization or transfers the source. Captured snapshots and
   explicit live lookup behave normally. `10.05-loop-named-widths.yml` covers
   the factory, signed values, lookup, timing, validation, and unchanged function
-  declarations. `Samples/batcher-factory.sigils` creates independent batchers
+  declarations. `Samples/Batching/batcher-factory.sigils` creates independent batchers
   over one stored array. No header expressions or dynamic function counts are
   introduced. The factory uses `<1` to preserve the array for loop selection,
   `)>1` for the accumulator, and `}>1` to return that array without a wrapper.
@@ -766,7 +766,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Failures preserve caller values while prior output and explicit writes survive.
   Existing function annotations remain unchanged: use `~!{<0 7 }>1`, or shared
   `~!{ 7 }` without an output annotation. Stored functions can be chosen as values
-  without invocation. `11.00-defaults.yml` and `Samples/defaults.sigils` cover
+  without invocation. `11.00-defaults.yml` and `Samples/FeaturePlaygrounds/defaults.sigils` cover
   these rules. Bracketed fallbacks reuse existing expression grammar, scope lookup,
   and boolean coercion without consuming caller values; malformed expressions
   still fail even when unused. Function calls inside brackets remain unsupported.

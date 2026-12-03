@@ -294,3 +294,61 @@ func proposedIndexErrorCategoriesAreRecognized(error: String) throws {
     #expect(report.failed == 1)
     #expect(report.results[0].contains("error expected \(error), got"))
 }
+
+@Test func fixtureFilesMaterializeAndAreCleanedUp() throws {
+    let marker = "sigils-spec-fixture-test-\(UUID().uuidString)"
+    let report = try SpecRunner.evaluate(yaml: """
+    name: fixtures accompany a case
+    code: 1 4 +
+    output:
+    stack: [5]
+    files:
+      \(marker).rune: |
+        {:double<1 2 * }>1
+      lib/inner.rune: |
+        {:triple<1 3 * }>1
+    """)
+    #expect(report.passed == 1)
+    #expect(report.failed == 0)
+    let temp = FileManager.default.temporaryDirectory
+    let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        .filter { $0.hasPrefix("sigils-spec-") }
+        .filter {
+            let contents = try? FileManager.default
+                .contentsOfDirectory(atPath: temp.appendingPathComponent($0).path)
+            return contents?.contains("\(marker).rune") == true
+        }
+    #expect(leftovers.isEmpty)
+}
+
+@Test(arguments: [
+    "/etc/evil.rune: nope",
+    "../escape.rune: nope",
+    "lib/./inner.rune: nope",
+    "lib//inner.rune: nope",
+])
+func fixturePathsMustBeRelativeAndContained(entry: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid fixture path
+    code: "1"
+    output:
+    stack: [1]
+    files:
+      \(entry)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.results[0].contains("files paths must be relative"))
+}
+
+@Test func fixtureEntriesMustBeSourceText() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: non string fixture
+    code: "1"
+    output:
+    stack: [1]
+    files:
+      mathy.rune: [1, 2]
+    """)
+    #expect(report.failed == 1)
+    #expect(report.results[0].contains("files entries must be source text"))
+}

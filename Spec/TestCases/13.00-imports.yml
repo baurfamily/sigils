@@ -1,0 +1,296 @@
+# Imports: & is the import sigil; see Spec/imports.md for the full design.
+# &name / &path/to/name resolve .rune files relative to the importing file;
+# &:name is a system library. Imports bind a namespaced export table;
+# !module:name calls through it; =>alias rebinds the table. {name is a local
+# definition; {:name is exported. Fixture cases use the spec runner's files:
+# mapping, which materializes .rune fixtures in a per-case directory.
+---
+name: the double ampersand operator is unaffected by imports
+confidence: medium
+commentary: |
+  && stays logical and. Import syntax requires a single & attached to a
+  name, path, or system colon.
+code: |
+  .true .false &&
+output:
+stack: [false]
+---
+name: an unattached ampersand remains an operator error
+confidence: medium
+commentary: |
+  A lone & was an error before imports and stays one: an import requires
+  its name attached, so nothing about detached & changes meaning.
+code: |
+  5 6 &
+error: syntax-error
+stack: [5, 6]
+---
+name: a spaced brace still opens an anonymous function
+confidence: medium
+commentary: |
+  Only an attached identifier names a definition. { x is an anonymous
+  function whose body starts by pushing x, exactly as today.
+code: |
+  5 ->x !{ x 1 + }
+output:
+stack: [6]
+---
+name: export marked definitions still bind in the defining scope
+confidence: medium
+commentary: |
+  {:name keeps working unchanged inside a program. The export marker gains
+  extra meaning only at the root of an imported file; elsewhere it is inert.
+code: |
+  {:triple<1 3 * }>1
+  2 !triple
+output:
+stack: [6]
+---
+name: an attached bare name defines a local function
+confidence: low
+commentary: |
+  Reconsidered from early brainstorming: {double names a definition because
+  the identifier is attached to the brace. Bare-name definitions are local;
+  importers never see them. Locally they are callable like any binding.
+code: |
+  {double<1 2 * }>1
+  5 !double
+output:
+stack: [10]
+---
+name: a bare shared stack definition also binds locally
+confidence: low
+code: |
+  {bump 1 + }
+  4 !bump
+output:
+stack: [5]
+---
+name: an unresolvable relative import is a name lookup error
+confidence: low
+commentary: |
+  &missing_library looks for missing_library.rune relative to the
+  importing file. Nothing is consumed or bound on failure. A dedicated
+  import error code may replace name-lookup-error during implementation.
+code: |
+  99 &missing_library
+error: name-lookup-error
+stack: [99]
+---
+name: an unresolvable system import is a name lookup error
+confidence: low
+code: |
+  &:no_such_library
+error: name-lookup-error
+stack:
+---
+name: a qualified call through an unbound module name fails
+confidence: low
+commentary: |
+  The infix colon is a module path. strings is not bound, so the call fails
+  as an unknown function without consuming the argument.
+code: |
+  5 !strings:split
+error: unknown-function
+stack: [5]
+---
+name: exported functions are callable through the module name
+confidence: low
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+code: |
+  &mathy
+  5 !mathy:double
+output:
+stack: [10]
+---
+name: local library functions are invisible to the importer
+confidence: low
+commentary: |
+  helper uses a bare name, so it binds only inside the library. The importer
+  sees just the export table; calling through it fails.
+code: |
+  &mathy
+  5 !mathy:helper
+error: unknown-function
+files:
+  mathy.rune: |
+    {helper<1 1 + }>1
+    {:double<1 2 * }>1
+---
+name: exported functions may call local helpers lexically
+confidence: low
+commentary: |
+  Functions resolve names in their defining scope, so exports can use local
+  helpers the importer never sees.
+code: |
+  &mathy
+  5 !mathy:bump_twice
+output:
+stack: [7]
+files:
+  mathy.rune: |
+    {helper<1 1 + }>1
+    {:bump_twice<1 !helper !helper }>1
+---
+name: an alias clause binds only the alias
+confidence: low
+commentary: |
+  =>m binds the export table as m instead of mathy. The default name is
+  never bound, so the qualified call through it fails by name lookup before
+  consuming anything.
+code: |
+  &mathy =>m
+  5 !m:double
+  !mathy:double
+error: unknown-function
+stack: [10]
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+---
+name: a library executes once no matter how often it is imported
+confidence: low
+commentary: |
+  Loading is cached by canonical resolved path; the second import reuses the
+  export table without re-running the file. Import-time print output never
+  reaches program output: it diverts to the diagnostics channel (stderr in
+  the CLI). Once the spec schema gains a diagnostics expectation, this case
+  should additionally assert that "loaded" appears exactly once.
+code: |
+  &noisy
+  &noisy
+output:
+stack:
+files:
+  noisy.rune: |
+    {:nothing<0 }>0
+    "loaded" !print
+---
+name: leftover library stack values are discarded
+confidence: low
+commentary: |
+  The library runs on its own empty stack; whatever it leaves behind never
+  reaches the importer. A future warnings channel should flag the leftovers.
+code: |
+  99 &messy
+  5 !messy:double
+output:
+stack: [99, 10]
+files:
+  messy.rune: |
+    1 2 3
+    {:double<1 2 * }>1
+---
+name: relative imports resolve against the importing file
+confidence: low
+commentary: |
+  outer lives in lib/ and imports inner by a bare name, which resolves to
+  lib/inner.rune, not to a file beside the main program.
+code: |
+  &lib/outer
+  5 !outer:twice
+output:
+stack: [10]
+files:
+  lib/outer.rune: |
+    &inner
+    {:twice<1 !inner:double }>1
+  lib/inner.rune: |
+    {:double<1 2 * }>1
+---
+name: the latest import wins a reused binding name
+confidence: low
+commentary: |
+  Rebinding is normal language behavior; a reused alias simply holds the
+  newest export table. A future warnings channel should flag the shadowing.
+code: |
+  &alpha =>m
+  &beta =>m
+  !m:which
+output:
+stack: ["beta"]
+files:
+  alpha.rune: |
+    {:which<0 "alpha" }>1
+  beta.rune: |
+    {:which<0 "beta" }>1
+---
+name: a folder import collects child runes into nested tables
+confidence: low
+commentary: |
+  &lib resolves to the folder and auto-collects every child rune. Each child
+  is one colon deeper; inner is reachable both through the folder table and
+  through outer's own relative import of it, which share one loaded copy.
+code: |
+  &lib
+  5 !lib:outer:twice
+  5 !lib:inner:double
+output:
+stack: [10, 10]
+files:
+  lib/outer.rune: |
+    &inner
+    {:twice<1 !inner:double }>1
+  lib/inner.rune: |
+    {:double<1 2 * }>1
+---
+name: folder collection recurses into subfolders
+confidence: low
+code: |
+  &lib
+  5 !lib:util:strings:double
+output:
+stack: [10]
+files:
+  lib/util/strings.rune: |
+    {:double<1 2 * }>1
+---
+name: a rune file wins over a folder of the same name
+confidence: low
+commentary: |
+  mathy.rune resolves before the mathy/ folder, which becomes the file's
+  private implementation area: its contents are not auto-collected, so the
+  qualified path into it fails by name lookup before consuming anything.
+code: |
+  &mathy
+  5 !mathy:double
+  !mathy:extra:triple
+error: unknown-function
+stack: [10]
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+  mathy/extra.rune: |
+    {:triple<1 3 * }>1
+---
+name: a folder without runes is a missing library
+confidence: low
+commentary: |
+  Only .rune files are collected; everything else is invisible to imports.
+  A folder with nothing importable resolves like a missing library.
+code: |
+  &empty
+error: name-lookup-error
+files:
+  empty/readme.sigils: |
+    "not a library" !print
+---
+name: an import that closes a cycle is an error
+confidence: low
+commentary: |
+  Exports only exist once a library finishes loading, so beta's import back
+  into mid-load alpha cannot be satisfied. The same rule covers a library
+  importing itself. The failure propagates to the program like any library
+  error.
+code: |
+  &alpha
+error: invalid-context
+files:
+  alpha.rune: |
+    &beta
+    {:a<0 1 }>1
+  beta.rune: |
+    &alpha
+    {:b<0 2 }>1

@@ -71,6 +71,9 @@ public struct ExecutionResult: Sendable {
 public struct Interpreter {
     public private(set) var stack: [Value] = []
     public private(set) var variables: [String: Value] = [:]
+    /// Base directory for resolving relative imports. Inert until the import
+    /// sigil is implemented; see Spec/imports.md.
+    public var importRoot: URL?
     private var context = FunctionContext()
 
     public init() {}

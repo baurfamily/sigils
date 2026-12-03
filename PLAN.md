@@ -251,6 +251,8 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 - Defer collection and string ergonomics until import semantics and libraries
   can be designed in a separate PR. Prefer library implementations where
   practical, identifying any necessary core primitives during that work.
+- Import and library design is now settled in `Spec/imports.md`; see the
+  dedicated section below for decisions and follow-ups.
 
 ### Performance and execution follow-up
 
@@ -274,6 +276,66 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 
 Finish this branch with the current bounded implementation, then pursue imports
 and libraries before expanding collection/string ergonomics.
+
+### Imports and libraries: settled design direction
+
+`Spec/imports.md` records the full design discussion; the designer settled:
+
+- `&` is the import sigil: `&name` and `&path/to/name` resolve `.rune`
+  files relative to the importing file, `&:name` resolves a system library
+  from a search path. Libraries use the `.rune` extension and programs keep
+  `.sigils`; programs cannot be imported, and running a `.rune` directly is
+  allowed but discouraged. `&&` and detached `&` keep their current
+  meanings; attachment disambiguates.
+- A name may also resolve to a folder, which auto-collects every `.rune`
+  child recursively into nested tables (`lib/util/strings.rune` becomes
+  `lib:util:strings`); there is no curated index file. `name.rune` wins
+  over `name/`, making the folder the file's private implementation area.
+  A folder with no `.rune` files anywhere is a lookup error. Children load
+  through the normal once-per-path cache in deterministic alphabetical
+  order.
+- Libraries execute once per canonical resolved path in a fresh root scope
+  with an empty stack; leftover stack values are discarded. An import that
+  closes a cycle is an `invalid-context` error — exports only exist once a
+  library finishes loading.
+- Function definitions regain the bare-name form: `{name` (attached) binds a
+  local definition, `{:name` marks an export at a library's root scope, and
+  `{ name` (spaced) remains an anonymous body. No existing code writes the
+  attached bare form. `+` definition prefixes are reserved for static
+  functions when structs arrive; bare-is-private likely removes any need for
+  a `-:` marker.
+- Imports are namespaced by default: each binds one export-table value under
+  the library's basename, or under an alias with `&name =>alias` — `=>`
+  reads as "as" and avoids `->`, which always consumes the stack top while
+  an import pushes nothing. Qualified calls use an infix colon
+  (`!string:split`); a colon prefix keeps meaning scope walk. The export
+  table is a record-in-waiting: spill-into-scope and selective import are
+  deferred until record destructuring exists, so one mechanism serves both.
+- Name collisions follow normal rebinding: the latest import wins.
+- Draft executable cases live in `Spec/TestCases/13.00-imports.yml`
+  (low confidence, non-blocking), including fixture-dependent cases using
+  the spec runner's `files:` mapping, which materializes `.rune` fixtures
+  into a per-case temporary directory and points the interpreter's inert
+  `importRoot` seam at it.
+- When implementing bare-name definitions, migrate `Samples/` and most spec
+  cases to the bare form — it is the expected day-to-day default — while
+  keeping deliberate `{:name}` coverage for the export marker itself.
+- System libraries live in a repository `Grimoire/` directory and are
+  written in sigils (a collection of runes is a grimoire); `!print` stays
+  the only interpreter-defined call. When a library
+  function needs a missing capability, discuss a language primitive versus a
+  hard-coded fallback case by case.
+- Keep `&:name` resolution behind one library-provider seam so system
+  libraries can later be backed by C or other languages without changing
+  import syntax; nothing in the import contract may assume a function is
+  always sigils source.
+- Follow-ups for a future non-fatal warnings channel: discarded library
+  stack values, shadowed import bindings, and running a `.rune` file
+  directly. Import-time library output also diverts to that diagnostics
+  channel (stderr in the CLI) rather than program output; `ExecutionResult`
+  grows a `diagnostics` field and the spec schema a `diagnostics:`
+  expectation with the implementation. The Studio UI should eventually
+  provide a bindings inspector (modules render as records).
 
 ### Broader roadmap
 

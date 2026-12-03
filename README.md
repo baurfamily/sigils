@@ -105,7 +105,7 @@ Output accumulates once per executed instruction, and script errors preserve the
 successful prefix without pushing a REPL error value.
 
 Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A loop, conditional, function definition, or call is one complete
+instruction halfway through. A loop, conditional, computed default, function definition, or call is one complete
 instruction: stepping it executes its entire body, including nested calls.
 Run to Cursor cannot pause inside a loop, conditional, or called function.
 An endless repetition loop cannot currently be interrupted mid-instruction.
@@ -588,7 +588,78 @@ Source-preserving loops, labeled collection restarts, initialization-time contro
 transfers, repetition initialization, and multiple initialization separators are
 not supported. Unknown/duplicate active labels and cross-function jumps are
 syntax errors; labels cannot cross function calls. Collection carry cannot
-contain unclosed private boundaries. `~` defaults remain a design candidate only.
+contain unclosed private boundaries.
+
+### Defaults
+
+`~fallback` preserves the current top value unless it is null or the current
+segment is empty. In those cases it supplies the fallback, replacing an explicit
+null rather than adding another value above it. A boundary is preserved: defaulting
+`99 |` with `~8` leaves `99 | 8`, without inspecting the earlier `99`.
+Likewise, `.null .null ~8 ~8` leaves `.null 8`: once the top is nonnull, another
+default does not search for nulls below it.
+
+Zero, false, empty strings, empty arrays, and stored error values are present
+values, not reasons to use a default. Only null and absence trigger defaulting.
+
+```text
+~0 ->count
+.null ~7 !print
+count~10 !print
+```
+
+This prints `7` and `0`. Reads and storage are unchanged: `value~otherVar`
+means the same thing as `value ~otherVar`. An undefined `value` still raises
+`undefined-variable` before `~` executes. Defaulting does not rebind `value`;
+use `value~otherVar ->value` to store the chosen result.
+
+Fallbacks are lazy single scalar literals, variable reads, bracketed expressions,
+or explicit function calls. `5 ~missing` preserves `5` without resolving `missing`; scoped reads use
+the normal captured/local, `:parent`, and `::root` rules. A stored function
+chosen by `~handler` remains a function value rather than being invoked.
+
+Bracketed fallbacks can compute a starting value or a boolean from existing
+bindings: `start~[last + step]` and `enabled~[attempts < limit]`. An explicit
+false `enabled` remains false. Expressions read bindings without consuming caller
+values and are evaluated only when needed: `5 ~[missing + 1]` leaves `5`.
+Existing bracket rules still apply, including nested expressions and `[value]`
+boolean coercion; function calls inside brackets remain unsupported.
+
+Use `~!makeDefault` or `~!{<0 7 }>1` to compute a value only when needed.
+Named/scoped calls and immediate anonymous calls are supported. Each runs on an
+**isolated, initially empty working stack**. Unannotated calls select the top
+ordinary result and discard private leftovers, effectively applying `<0 ... }>1`
+for this use. Thus `~!{ 7 8 }` supplies `8`, and named unannotated functions follow
+the same rule. Explicit declarations are honored and must return exactly one
+value; arrays and null count as one value, but structural boundaries do not.
+The call cannot consume the null being replaced or other caller values.
+Existing function declarations still apply: `{ 7 }` is shared-stack syntax;
+`{<0 7 }>1` declares private zero-input/one-output behavior.
+
+```text
+99 .null ~!{<0 2 3 + }>1
+```
+
+This leaves `99 5`. Unused fallback calls are not looked up or invoked.
+Malformed fallback syntax is still rejected, even when unused; function bodies
+retain their usual lazy instruction parsing.
+
+On fallback failure, caller values and boundaries remain unchanged. Output
+already printed and explicit binding writes survive, following ordinary function
+failure rules. An empty result segment raises `stack-underflow`. Explicit
+multi-result declarations, such as `}>2`, raise `type-error` in fallback position;
+errors within a called function retain their normal categories and source locations.
+Computed defaults are stepped over as one debugger instruction.
+
+Defaults do not weaken required function input counts or make empty loops run.
+Use explicit loop initialization, such as `(0; +)>1`, for a reduction seed.
+Initialization starts with an empty working stack, so `(~0; +)>1` is equivalent
+there. To make a conditional choice, first read an existing nullable binding,
+as in `(seed~0; +)>1`.
+General conditional-call forms remain outside default syntax; a function call
+can wrap more involved computation.
+For native-stack safety, a computed fallback cannot start when 16 or more function
+calls are already active. Recursion support remains deferred.
 
 ### Peeking
 
@@ -676,6 +747,7 @@ swift run sigils run Samples/fibonacci.sigils
 swift run sigils run Samples/factorial.sigils
 swift run sigils run Samples/fibonacci-loop.sigils
 swift run sigils run Samples/factorial-loop.sigils
+swift run sigils run Samples/defaults.sigils
 swift run sigils run Samples/vector-dot-product.sigils
 swift run sigils run Samples/three-reading-statistics.sigils
 swift run sigils run Samples/moving-average.sigils
@@ -694,6 +766,13 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   repetition loops. The zero-input cases return `0` and `1` respectively,
   without entering the computation body. Change the driver's upper bound to
   print more terms; these examples do not validate inputs outside their domain.
+- [Defaults](Samples/defaults.sigils) exercises empty/null defaults, preserved
+  zero and false values, variable fallbacks, lazy named and anonymous calls,
+  and boundary isolation. It prints `8`, `fallback`, `0`, `.false`, `7`, `kept`,
+  `computing default`, `42`, `5`, `9`, `12`, `.true`, `8`, and `99`, one entry per line.
+  The `9` comes from an unannotated fallback discarding an earlier private value.
+  The `12` and `.true` demonstrate arithmetic and boolean expression defaults.
+  The diagnostic-style `computing default` line appears only for the needed call.
 - [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
   or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
   compare the same vectors through both call forms; the others show squared

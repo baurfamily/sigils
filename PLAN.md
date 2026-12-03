@@ -33,7 +33,9 @@ specs without explicit permission, and stop feature work whenever existing cases
   negative widths reverse source traversal. These have 30 medium-confidence cases.
   Named widths resolve once per loop entry using ordinary lexical lookup,
   covered by 13 more medium-confidence cases.
-  Full suite: 389 enforced cases and 11 non-blocking low-confidence cases.
+  Lazy `~` defaults replace null or fill empty segments using values, bracketed
+  expressions, or isolated function calls, covered by 43 medium-confidence cases.
+  Full suite: 432 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -627,10 +629,35 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   No separator preserves unseeded behavior, including empty fixed-return shortfall.
   Repetition-loop initialization, labeled restarts, and multiple separators
   remain outside this first initialization case set.
-- `~` is a strong candidate for defaulting, with exact semantics deferred.
-  Discuss empty-stack versus null replacement, whether `name~default` can handle
-  undefined names without first raising a lookup error, and how defaults apply
-  to future struct construction. No `~` syntax or expectations are established.
+- `~` defaulting is implemented for empty current segments and explicit nulls.
+  Other values, including zero/false, empty strings/arrays, and stored errors,
+  remain present. Boundaries survive, and only the top explicit null is replaced.
+  Fallback scalar literals, scoped variable reads, bracketed expressions, and
+  named/anonymous function calls are lazy. `value~otherVar` equals `value ~otherVar`; undefined left-hand
+  names remain lookup errors and no implicit rebinding is introduced.
+  Calls run on isolated empty stacks. Unannotated named/anonymous calls select
+  their top ordinary value and discard private leftovers, effectively `<0 ... }>1`.
+  Explicit declarations must yield exactly one value; explicit multi-result
+  outputs are `type-error` in fallback position. Empty result segments are
+  `stack-underflow`, including when the private stack ends at a boundary.
+  Failures preserve caller values while prior output and explicit writes survive.
+  Existing function annotations remain unchanged: use `~!{<0 7 }>1`, or shared
+  `~!{ 7 }` without an output annotation. Stored functions can be chosen as values
+  without invocation. `11.00-defaults.yml` and `Samples/defaults.sigils` cover
+  these rules. Bracketed fallbacks reuse existing expression grammar, scope lookup,
+  and boolean coercion without consuming caller values; malformed expressions
+  still fail even when unused. Function calls inside brackets remain unsupported.
+  Conditional-call forms, optional variable lookup, and future struct-default
+  integration remain separate decisions.
+  Computed fallbacks cannot start at 16 or more active function calls; a stress
+  test exposed native stack exhaustion before the existing 128-call guard.
+  Boundary-depth and recovery tests enforce this safety limit. Reuse existing
+  call-depth tracking rather than adding a second execution-context counter.
+  Resumable execution frames remain the longer-term route to deeper execution
+  and interruptibility. Defaults do not bypass required function inputs or cause
+  empty loops to execute; loop initialization still supplies explicit seeds.
+  An initializer's bare ~0 is equivalent to 0 because it starts empty; reading a
+  nullable binding first, as in seed~0, makes defaulting conditional.
 - Implemented loop tests and medium-confidence repetition labels:
   `?[test]:label` jumps to the labeled loop to run again when true; when false,
   it does nothing and execution continues with the next instruction.

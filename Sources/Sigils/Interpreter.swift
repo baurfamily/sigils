@@ -276,6 +276,8 @@ fileprivate struct Parser: Sendable {
             try applyPostfixOperation()
         case "!":
             try call(segmentInput: false, output: &output)
+        case "~":
+            try defaultValue(output: &output)
         default:
             if isIdentifierStart(characters[position]) {
                 let name = identifier()
@@ -286,18 +288,21 @@ fileprivate struct Parser: Sendable {
         }
     }
 
-    mutating func call(segmentInput: Bool, output: inout String) throws(LanguageError) {
+    @discardableResult
+    mutating func call(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
         position += 1
         if position < characters.count, characters[position] == "(" {
             let origin = stack.nextOrigin
-            guard try conditional(output: &output) else { return }
+            guard try conditional(output: &output) else { return .shared }
             guard let function = stack.producedCallable(since: origin) else {
                 throw error("Conditional invocation requires exactly one new callable on top",
                             code: .typeError)
             }
             stack.removeLast()
             try invoke(function, segmentInput: segmentInput, output: &output)
-            return
+            return function.outputs
         }
         if position < characters.count, characters[position] == "{" {
             let function = try functionDefinition()
@@ -305,7 +310,7 @@ fileprivate struct Parser: Sendable {
                 throw error("An immediate call requires an anonymous function")
             }
             try invoke(function, segmentInput: segmentInput, output: &output)
-            return
+            return function.outputs
         }
         let reference: (name: String, scope: Int)
         if position < characters.count, characters[position] == ":" {
@@ -325,6 +330,7 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.popLast()
             if value != .null { output += value.description + "\n" }
+            return .shared
         } else {
             guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
                 throw error("Unknown function !\(reference.name)", code: .unknownFunction)
@@ -333,7 +339,71 @@ fileprivate struct Parser: Sendable {
                 throw error("!\(reference.name) requires a function value", code: .typeError)
             }
             try invoke(function, segmentInput: segmentInput, output: &output)
+            return function.outputs
         }
+    }
+
+    mutating func defaultValue(output: inout String) throws(LanguageError) {
+        position += 1
+        skipWhitespace()
+        guard position < characters.count else { throw error("Expected a fallback after ~") }
+        let needed = stack.last == nil || stack.last == .null
+        let value: Value
+        if characters[position] == "!" {
+            let range = try defaultCallRange()
+            guard needed else { return }
+            value = try evaluateDefaultCall(range, output: &output)
+        } else {
+            let expression = try expressionOperand(depth: 0)
+            guard needed else { return }
+            value = try evaluateExpression(expression)
+        }
+        _ = stack.popLast()
+        stack.append(value)
+    }
+
+    mutating func defaultCallRange() throws(LanguageError) -> Range<Int> {
+        let start = position
+        position += 1
+        guard position < characters.count else { throw error("Attach a fallback function to !") }
+        if characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("An immediate fallback call requires an anonymous function")
+            }
+        } else {
+            guard isIdentifierStart(characters[position]) || characters[position] == ":" else {
+                throw error("A fallback call requires a named or anonymous function")
+            }
+            _ = try expressionOperand(depth: 0)
+        }
+        return start..<position
+    }
+
+    mutating func evaluateDefaultCall(
+        _ range: Range<Int>, output: inout String
+    ) throws(LanguageError) -> Value {
+        guard context.activeCalls.count < 16 else {
+            throw error("Computed default call depth exceeds 16 levels", code: .typeError)
+        }
+        var child = Parser(
+            body: FunctionBody(characters: characters, locations: locations),
+            stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        defer { context = child.context }
+        child.position = range.lowerBound
+        child.instructionStart = range.lowerBound
+        let outputs = try child.call(segmentInput: false, output: &output)
+        guard child.stack.segmentCount > 0 else {
+            throw error("A fallback call produced no result", code: .stackUnderflow)
+        }
+        if case .shared = outputs {
+            return child.stack[child.stack.count - 1]
+        }
+        guard child.stack.count == 1 else {
+            throw error("An explicitly declared fallback must return exactly one value", code: .typeError)
+        }
+        return child.stack[0]
     }
 
     mutating func collectSegment() throws(LanguageError) {

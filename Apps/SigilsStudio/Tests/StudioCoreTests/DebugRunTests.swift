@@ -74,3 +74,14 @@ import Testing
     #expect(run.failureLocation?.line == 4)
     #expect(run.failureLocation?.column == 3)
 }
+
+@Test func debuggingDefaultsPreservesCallerValuesAndHighlightsTheFallbackFailure() {
+    var run = DebugRun(source: "99 .null\n~!{<0\n  7 !print\n  !missing\n}>1\n100")
+    run.runToLine(2)
+    run.stepInstruction()
+    #expect(run.isFinished)
+    #expect(run.result.output == "7\n")
+    #expect(run.result.stack.map(\.text) == ["null", "99"])
+    #expect(run.failureLocation?.line == 4)
+    #expect(run.failureLocation?.column == 3)
+}

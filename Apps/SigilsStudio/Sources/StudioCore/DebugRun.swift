@@ -1,7 +1,9 @@
 import Sigils
+import Foundation
 
 public struct DebugRun: Sendable {
     public let source: String
+    public let importRoot: URL?
     private var session: ExecutionSession
 
     public var nextLocation: SourceLocation? { session.nextLocation }
@@ -12,9 +14,10 @@ public struct DebugRun: Sendable {
         .snapshot(stack: session.stack, output: session.output, diagnostic: session.error?.description)
     }
 
-    public init(source: String) {
+    public init(source: String, importRoot: URL? = nil) {
         self.source = source
-        session = ExecutionSession(source: source)
+        self.importRoot = importRoot
+        session = ExecutionSession(source: source, importRoot: importRoot)
     }
 
     public mutating func stepInstruction() { session.step() }

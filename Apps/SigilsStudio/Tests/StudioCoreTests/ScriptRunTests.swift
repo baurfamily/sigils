@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import StudioCore
 
 @Test func scriptRunsAreFreshAndStackIsTopFirst() {
@@ -42,4 +43,19 @@ import Testing
     #expect(run.stack.map(\.kind) == ["array", "boundary", "number"])
     #expect(run.stack.map(\.text) == ["[\"null\", null, .true]", "|", "99"])
     #expect(run.diagnostic == nil)
+}
+
+@Test func scriptImportsResolveAgainstTheOpenedFileDirectory() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-studio-import-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try "{:double<1 2 * }>1".write(
+        to: directory.appendingPathComponent("mathy.rune"),
+        atomically: true, encoding: .utf8
+    )
+
+    let run = ScriptRun.execute("&mathy\n5 !mathy:double", importRoot: directory)
+    #expect(run.diagnostic == nil)
+    #expect(run.stack.map(\.text) == ["10"])
 }

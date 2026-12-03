@@ -1,4 +1,5 @@
 import Sigils
+import Foundation
 
 public struct StackEntry: Sendable {
     public let index: Int
@@ -11,8 +12,9 @@ public struct ScriptRun: Sendable {
     public let output: String
     public let diagnostic: String?
 
-    public static func execute(_ source: String) -> ScriptRun {
+    public static func execute(_ source: String, importRoot: URL? = nil) -> ScriptRun {
         var interpreter = Interpreter()
+        interpreter.importRoot = importRoot
         let result = interpreter.evaluate(source)
         return snapshot(stack: interpreter.stack, output: result.output, diagnostic: result.error?.description)
     }

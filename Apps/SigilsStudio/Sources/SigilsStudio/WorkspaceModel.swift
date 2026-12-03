@@ -145,8 +145,9 @@ final class WorkspaceModel: SwiftCrossUI.ObservableObject {
                 self.report(error.description)
             case .success(let source):
                 self.executedSource = source
+                let importRoot = self.importRoot
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let result = ScriptRun.execute(source)
+                    let result = ScriptRun.execute(source, importRoot: importRoot)
                     DispatchQueue.main.async { [weak self] in
                         guard let self, !self.stopped, self.operationID == id else { return }
                         self.result = result
@@ -183,7 +184,8 @@ final class WorkspaceModel: SwiftCrossUI.ObservableObject {
                 self.running = false
                 self.report(error.description)
             case .success(let snapshot):
-                if action != .start, let debug = self.debug, debug.source != snapshot.source {
+                if action != .start, let debug = self.debug,
+                   (debug.source != snapshot.source || debug.importRoot != self.importRoot) {
                     self.running = false
                     self.debugInvalidated = true
                     self.client.markExecution(line: nil)
@@ -191,8 +193,11 @@ final class WorkspaceModel: SwiftCrossUI.ObservableObject {
                     self.updateStatus()
                     return
                 }
-                let run = action == .start ? DebugRun(source: snapshot.source)
-                    : (self.debug ?? DebugRun(source: snapshot.source))
+                let run = action == .start ? DebugRun(
+                    source: snapshot.source, importRoot: self.importRoot
+                ) : (self.debug ?? DebugRun(
+                    source: snapshot.source, importRoot: self.importRoot
+                ))
                 if action == .cursor, let next = run.nextLocation, snapshot.cursorLine < next.line {
                     self.running = false
                     self.report("The cursor is behind the execution position. Start Debug to restart.")
@@ -281,13 +286,17 @@ final class WorkspaceModel: SwiftCrossUI.ObservableObject {
 
     private func bufferChanged(_ buffer: BufferSnapshot) {
         currentSource = buffer.source
-        if let debug, debug.source != buffer.source, !debugInvalidated {
-            debugInvalidated = true
-            if client.ready { client.markExecution(line: nil) }
-        }
+        let previousBufferName = bufferName
         if buffer.name != bufferName {
             bufferName = buffer.name
             path = buffer.name
+        }
+        if let debug,
+           (debug.source != buffer.source || debug.importRoot != importRoot
+            || previousBufferName != buffer.name),
+           !debugInvalidated {
+            debugInvalidated = true
+            if client.ready { client.markExecution(line: nil) }
         }
         if buffer.modified, let draftURL {
             do { try buffer.source.write(to: draftURL, atomically: true, encoding: .utf8) }
@@ -299,6 +308,15 @@ final class WorkspaceModel: SwiftCrossUI.ObservableObject {
             }
         }
         updateStatus()
+    }
+
+    private var importRoot: URL? {
+        let file = URL(
+            fileURLWithPath: bufferName.isEmpty ? (path.isEmpty ? draftURL?.path ?? "" : path)
+                : bufferName
+        ).standardizedFileURL
+        guard !file.path.isEmpty, file.path != "/" else { return nil }
+        return file.deletingLastPathComponent()
     }
 
     private func updateStatus() {

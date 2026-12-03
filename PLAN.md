@@ -29,7 +29,9 @@ specs without explicit permission, and stop feature work whenever existing cases
 - Collection/repetition loops with private working stacks, carried state,
   once-only collection initialization, boolean guards, and labeled repetition
   restarts. All 69 medium-confidence loop cases pass without expectation changes.
-  Full suite: 346 enforced cases and 11 non-blocking low-confidence cases.
+  Collection loops also accept `<N` for batches of up to |N| raw source values;
+  negative widths reverse source traversal. These have 30 medium-confidence cases.
+  Full suite: 376 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -469,7 +471,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - `Samples/head-and-tail.sigils` and `Samples/batch-ten.sigils` demonstrate
   splitting a consumed segment into arrays using existing private-function
   inputs and collection returns. Fixed batching needs no array-editing feature;
-  runtime-selected sizes and partial batches still need design.
+  runtime-selected sizes and incremental partial consumption still need design.
+  Loop `<N` now supports final short batches over a fully selected source.
 - `Samples/split-on-five.sigils` is a runnable loop sample.
   It accumulates an array of groups using existing append-by-unpacking operations,
   preserving consecutive/edge empty groups and producing `[[]]` for empty input.
@@ -572,6 +575,22 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   invocation supplies fresh locals when desired. Existing snapshot capture and
   live lexical parent/root rules apply without loop-specific capture tricks.
   Isolating unread input from results does not introduce a lexical scope.
+- Batched collection input is implemented as `(<N ... )` or `|(<N ... )`.
+  The attached nonzero count supplies up to |N| raw values per iteration,
+  leaving the final short batch unpadded. Positive counts preserve normal source
+  traversal; negative counts reverse the whole source before batching: arrays
+  become right-to-left and segments bottom-to-top. The sign never reverses
+  initialization or carried values. An omitted count means one; both zero and
+  negative zero are syntax errors. Initialization and carry
+  rules are unchanged and apply per batch. Negative indexing is the canonical
+  way to retrieve initial/carried values below batches of varying lengths;
+  there are no implicit count bindings, batch arrays, or carry separators.
+  `10.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
+  reverse traversal, and invalid counts. `Samples/batch-five.sigils` collects
+  forward/reverse batches using an array accumulator reached with `@-1`.
+  Experiment with more algorithms before adding
+  further syntax. Function variable-arity inputs are not part of this change;
+  existing `<N` stays exact and `<|` remains available for collection inputs.
 - Loop working-stack and return direction: keep unread input separate. Push each
   next element above retained working values, execute the body, then `)>N` retains
   only the top N values and discards the rest. `)>|` retains everything. These are
@@ -658,7 +677,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   prevent the loop from reading its own results if the body pushes onto that copy.
   Each iteration receives its current element above the retained values from the
   preceding step. Carry counts prune working state; collection carry can retain
-  mapped results. Multi-item iteration remains open; explicit initial state
+  mapped results. Multi-item iteration now uses `<N`; explicit initial state
   is described by the `;` review cases.
 - Variable-length input does not imply variable-length output: existing `}>1`
   can still return one computed result from a bounded-input function. Returning

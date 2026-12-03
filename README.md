@@ -470,6 +470,56 @@ Initialization runs after source selection, before the first element is supplied
 even for empty input. Thus `| |< (0; +)>1` returns `0`; without the seed, empty
 input with `)>1` underflows. Missing ordinary input prevents initialization.
 
+#### Batched collection input
+
+Attach `<N` to the opening parenthesis to supply **up to |N| raw source values**
+per iteration: `(<5 body)` for an array/scalar, or `|(<5 body)` for a segment.
+N must be a nonzero integer; `<0` and `<-0` are syntax errors. Omitting the width means
+`<1`. This syntax is for collection loops only, not repetition loops or optional
+function arguments; function `<N` still requires exactly N inputs.
+
+Seven elements with `<5` execute the body twice, with five values then two.
+The last batch is not padded. Empty sources execute no body iterations, but
+still run an initializer. Traversal order is unchanged: array batches arrive
+left-to-right; segment batches arrive top-to-bottom. Values are pushed in that
+sequence, so a marked batch from `1 2 3 4 5 6 7` produces working values
+`7 6 5 4 3`, with `3` on top, followed by a batch `2 1`.
+
+Negative widths reverse the **whole source's normal traversal before batching**,
+not just the values within each forward batch:
+
+| Source containing `1 2 3 4 5 6 7` | `<5` batches | `<-5` batches |
+| --- | --- | --- |
+| Array | `[1, 2, 3, 4, 5]`, `[6, 7]` | `[7, 6, 5, 4, 3]`, `[2, 1]` |
+| Segment | `[7, 6, 5, 4, 3]`, `[2, 1]` | `[1, 2, 3, 4, 5]`, `[6, 7]` |
+
+`<-1` provides reverse element-at-a-time processing. The sign affects only
+source traversal, never initialization or carried values.
+
+There is no automatic batch array, count binding, or separator between carry
+and incoming values. Carry remains at the bottom of the private stack.
+Use negative indexing to reach it even when the last batch is short:
+
+```text
+| 1 2 3 4 5 6 7 |< (<5
+  0 0;
+  @-1 ->sum
+  @-1 ->passes
+  |< (0; +)>1
+  sum +
+  passes 1 +
+)>2
+```
+
+This returns `28 2`. Each step moves the two initial/carried values from the
+bottom, sums only the incoming batch, then reconstructs `[sum, passes]`.
+The usual carry contract applies once per batch; unretained values are discarded.
+Early exit and failure still consume the entire selected source, not just the
+current batch. The [batch-five sample](Samples/batch-five.sigils) uses the same
+negative-index technique with an array accumulator.
+
+#### Scope and control flow
+
 Parentheses introduce **no lexical scope**: bindings and writes use the surrounding
 scope and remain visible afterward. Invoke a closure inside the body for fresh
 per-iteration locals, or wrap the entire loop in a closure for one enclosing scope.
@@ -628,8 +678,13 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   `[[3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2]]` on the stack. A nested
   `<10` function collects ten values without ten temporary variables; the outer
   function packages the remainder separately. At least ten inputs are required.
+- [Batch five](Samples/batch-five.sigils) uses `(<5 ...)`, `(<-5 ...)`, and an array accumulator
+  accessed with `@-1`. Seven values form two batches; the last contains only two.
+  The first two results are `[[1, 2, 3, 4, 5], [6, 7]]` for an array source
+  and `[[7, 6, 5, 4, 3], [2, 1]]` for a segment source. The next two reverse
+  those traversals using `<-5`; the fifth result is `[]` for an empty source.
 
-These last two samples leave arrays on the stack rather than printing them,
+These last three samples leave arrays on the stack rather than printing them,
 because array printing is not implemented. Inspect them in Studio, for example:
 
 ```sh

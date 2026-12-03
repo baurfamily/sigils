@@ -738,6 +738,7 @@ fileprivate struct Parser: Sendable {
         guard !segmentInput || !repeating else {
             throw error("Repetition loops do not select a collection source")
         }
+        let batchSize = try loopBatchSize(before: end, repeating: repeating)
         var label: String?
         if repeating, position < end, characters[position] == ":" {
             position += 1
@@ -821,8 +822,7 @@ fileprivate struct Parser: Sendable {
         var next = 0
         while repeating || next < source.count {
             if !repeating {
-                child.stack.append(source[next])
-                next += 1
+                child.appendLoopBatch(from: source, next: &next, limit: batchSize)
             }
             try child.executeBody(body, output: &output)
             if let transfer = child.loopTransfer, transfer.target != frame {
@@ -835,6 +835,27 @@ fileprivate struct Parser: Sendable {
         }
         try child.retainLoopValues(returns, at: savedStart)
         try returnValues(child.stack, outputs: returns, segmentOutput: segmentInput)
+    }
+
+    // Keep batch parsing and slicing temporaries off the recursive loop execution frame.
+    mutating func loopBatchSize(before end: Int, repeating: Bool) throws(LanguageError) -> Int {
+        guard position < end, characters[position] == "<" else { return 1 }
+        guard !repeating else { throw error("Repetition loops do not accept a batch size") }
+        position += 1
+        let size = try functionCount(allowNegative: true)
+        guard size != 0 else { throw error("Loop batch sizes must be nonzero integers") }
+        return size
+    }
+
+    mutating func appendLoopBatch(from source: [Value], next: inout Int, limit: Int) {
+        let size = Int(min(limit.magnitude, UInt(source.count - next)))
+        let end = next + size
+        if limit < 0 {
+            stack.append(contentsOf: source[(source.count - end)..<(source.count - next)].reversed())
+        } else {
+            stack.append(contentsOf: source[next..<end])
+        }
+        next = end
     }
 
     mutating func retainLoopValues(
@@ -965,13 +986,17 @@ fileprivate struct Parser: Sendable {
         )
     }
 
-    mutating func functionCount() throws(LanguageError) -> Int {
+    mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
         let start = position
+        if allowNegative, position < characters.count, characters[position] == "-" { position += 1 }
+        let digits = position
         while position < characters.count, isDigit(characters[position]) { position += 1 }
-        guard position > start, let count = Int(String(characters[start..<position])),
+        guard position > digits, let count = Int(String(characters[start..<position])),
               position == characters.count
                 || (characters[position] != "." && !isIdentifierStart(characters[position])) else {
-            throw error("Function counts must be attached nonnegative integers")
+            throw error(allowNegative
+                ? "Loop batch sizes must be attached nonzero integers"
+                : "Function counts must be attached nonnegative integers")
         }
         return count
     }

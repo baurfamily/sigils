@@ -37,6 +37,9 @@ public struct ScriptRun: Sendable {
             case .function:
                 kind = "function"
                 text = value.description
+            case .module:
+                kind = "module"
+                text = value.description
             case .boolean:
                 kind = "boolean"
                 text = value.description

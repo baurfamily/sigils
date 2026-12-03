@@ -1,0 +1,86 @@
+# // ends at the newline. /* ... */ is a block comment. Comment markers in
+# quoted strings are ordinary text. Comments are lexical trivia, preserving
+# line/column locations for later instructions.
+---
+name: line comment discards the rest of the line
+confidence: medium
+code: |
+  1 // this number is intentionally alone
+  2
+output:
+stack: [1, 2]
+---
+name: inline line comment preserves an earlier instruction
+confidence: medium
+code: |
+  1 2 + // add before the comment
+  4
+output:
+stack: [3, 4]
+---
+name: block comment may be inline
+confidence: medium
+code: |
+  1 /* ignored { } ( ) [ ] */ 2 +
+output:
+stack: [3]
+---
+name: block comment may span lines
+confidence: medium
+code: |
+  1 /* ignored
+       on several
+       lines */
+  2 +
+output:
+stack: [3]
+---
+name: comments work inside function bodies
+confidence: medium
+code: |
+  {sum<2
+    // inputs are consumed when invoked
+    +
+    /* only the result returns */
+  }>1
+  3 4 !sum
+output:
+stack: [7]
+---
+name: delimiters inside strings remain text
+confidence: medium
+code: |
+  "https://example.test/a/*b*/" !print
+output: https://example.test/a/*b*/
+stack:
+---
+name: detached division remains an operator
+confidence: medium
+code: |
+  8 2 /
+output:
+stack: [4]
+---
+name: line comment can follow an operator result without eating it
+confidence: medium
+code: |
+  8 2 / // division has completed before the comment
+output:
+stack: [4]
+---
+name: unterminated block comment is a syntax error
+confidence: medium
+code: |
+  1 /* never closed
+error: syntax-error
+stack:
+---
+name: block comment braces do not affect function matching
+confidence: medium
+code: |
+  {identity<1
+    /* } ) ] { ( [ */
+  }>1
+  9 !identity
+output:
+stack: [9]

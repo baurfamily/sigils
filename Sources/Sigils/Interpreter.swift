@@ -6,6 +6,7 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case null
     case error(LanguageError)
     case function(FunctionValue)
+    case module(ModuleValue)
     case boolean(Bool)
     case array([Value])
     // Structural stack entry; ordinary reads observe null, never this marker.
@@ -24,6 +25,8 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
             return "err:<\(error.code.rawValue), \(error.line)>"
         case .function(let function):
             return function.description
+        case .module(let module):
+            return module.description
         case .boolean(let boolean):
             return boolean ? ".true" : ".false"
         case .array(let elements):
@@ -66,11 +69,25 @@ public struct LanguageError: Error, Equatable, Sendable, CustomStringConvertible
 public struct ExecutionResult: Sendable {
     public let output: String
     public let error: LanguageError?
+    /// Non-fatal channel: import-time library output, and future warnings.
+    public let diagnostics: String
+
+    internal init(output: String, error: LanguageError?, diagnostics: String = "") {
+        self.output = output
+        self.error = error
+        self.diagnostics = diagnostics
+    }
 }
 
 public struct Interpreter {
     public private(set) var stack: [Value] = []
     public private(set) var variables: [String: Value] = [:]
+    /// Base directory for resolving relative imports; nil resolves against
+    /// the process working directory. See Spec/imports.md.
+    public var importRoot: URL?
+    /// Allows rune YAML frontmatter; file-based CLI execution enables it for
+    /// `.rune` inputs. Imports enable it independently.
+    public var allowsFrontmatter = false
     private var context = FunctionContext()
 
     public init() {}
@@ -83,13 +100,19 @@ public struct Interpreter {
 
     /// Stops at the first error while retaining successful instructions and output.
     public mutating func evaluate(_ source: String) -> ExecutionResult {
-        var session = ExecutionSession(source: source, stack: stack, context: context)
+        context.diagnostics = ""
+        var session = ExecutionSession(
+            source: source, stack: stack, context: context, importRoot: importRoot,
+            allowsFrontmatter: allowsFrontmatter
+        )
         while !session.isFinished { _ = session.step() }
         stack = session.stack
         variables = session.variables
         context = session.parser.context
+        let diagnostics = context.diagnostics
+        context.diagnostics = ""
         context.collect(stack: stack)
-        return ExecutionResult(output: session.output, error: session.error)
+        return ExecutionResult(output: session.output, error: session.error, diagnostics: diagnostics)
     }
 
     public mutating func executeInteractive(_ source: String) -> ExecutionResult {
@@ -126,19 +149,36 @@ public struct ExecutionSession: Sendable {
         return parser.locations[position]
     }
     public var isFinished: Bool { nextLocation == nil }
+    /// Import-time library output and future warnings accumulated so far.
+    public var diagnostics: String { parser.context.diagnostics }
 
-    public init(source: String) {
-        self.init(source: source, stack: [], context: FunctionContext())
+    public init(
+        source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+    ) {
+        self.init(
+            source: source, stack: [], context: FunctionContext(),
+            importRoot: importRoot, allowsFrontmatter: allowsFrontmatter
+        )
     }
 
-    fileprivate init(source: String, stack: [Value], context: FunctionContext) {
-        parser = Parser(source: source, stack: stack, context: context)
+    fileprivate init(
+        source: String, stack: [Value], context: FunctionContext, importRoot: URL? = nil,
+        allowsFrontmatter: Bool = false
+    ) {
+        parser = Parser(
+            source: source, stack: stack, context: context, importBase: importRoot,
+            allowingFrontmatter: allowsFrontmatter
+        )
     }
 
     /// Returns only this instruction's output; `output` retains the complete run.
     @discardableResult
     public mutating func step() -> ExecutionResult {
         guard !isFinished else { return ExecutionResult(output: "", error: error) }
+        if let lexicalError = parser.lexicalError {
+            self.error = lexicalError
+            return ExecutionResult(output: "", error: lexicalError)
+        }
         parser.skipWhitespace()
         parser.instructionStart = parser.position
         let start = parser.locations[parser.position]
@@ -177,6 +217,12 @@ fileprivate struct Parser: Sendable {
     var stack: EvaluationStack
     var context: FunctionContext
     let scopeID: Int
+    /// Directory this source resolves relative imports against; nil means the
+    /// process working directory (REPL and STDIN programs).
+    let importBase: URL?
+    let lexicalError: LanguageError?
+    /// Names bound at this parser's scope by export-marked definitions.
+    var exportedNames: Set<String> = []
     var variables: [String: Value] {
         // Scope IDs are allocated internally and remain live for the active parser.
         context.scopes[scopeID]!.bindings
@@ -186,21 +232,18 @@ fileprivate struct Parser: Sendable {
     var loops: [LoopFrame] = []
     var loopTransfer: LoopTransfer?
 
-    init(source: String, stack: [Value], context: FunctionContext) {
-        characters = Array(source)
-        var locations: [SourceLocation] = []
-        var line = 1
-        var column = 1
-        for character in characters {
-            locations.append(SourceLocation(line: line, column: column))
-            if character.isNewline { line += 1; column = 1 }
-            else { column += 1 }
-        }
-        locations.append(SourceLocation(line: line, column: column))
-        self.locations = locations
+    init(
+        source: String, stack: [Value], context: FunctionContext,
+        importBase: URL? = nil, scopeID: Int = 0, allowingFrontmatter: Bool = false
+    ) {
+        let sanitized = sanitizeSource(source, allowingFrontmatter: allowingFrontmatter)
+        characters = sanitized.characters
+        locations = sanitized.locations
+        lexicalError = sanitized.error
         self.stack = EvaluationStack(stack)
         self.context = context
-        scopeID = 0
+        self.importBase = importBase
+        self.scopeID = scopeID
     }
 
     init(body: FunctionBody, stack: EvaluationStack, context: FunctionContext, scopeID: Int) {
@@ -208,10 +251,13 @@ fileprivate struct Parser: Sendable {
         locations = body.locations
         self.stack = stack
         self.context = context
+        importBase = body.base
+        lexicalError = nil
         self.scopeID = scopeID
     }
 
     var nextPosition: Int? {
+        if lexicalError != nil { return position }
         var next = position
         while next < characters.count, characters[next].isWhitespace {
             next += 1
@@ -259,6 +305,9 @@ fileprivate struct Parser: Sendable {
             try loop(segmentInput: true, output: &output)
         case "|":
             try collectSegment()
+        case "&" where position + 1 < characters.count
+            && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
+            try importLibrary()
         case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
@@ -283,6 +332,7 @@ fileprivate struct Parser: Sendable {
             let function = try functionDefinition()
             if let name = function.name {
                 try bind(.function(function), named: name, in: scopeID)
+                if function.exported { exportedNames.insert(name) }
             } else {
                 stack.append(.function(function))
             }
@@ -361,8 +411,23 @@ fileprivate struct Parser: Sendable {
             guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
                 throw error("Unknown function !\(reference.name)", code: .unknownFunction)
             }
-            guard case .function(let function) = value else {
-                throw error("!\(reference.name) requires a function value", code: .typeError)
+            var current = value
+            var path = reference.name
+            while position + 1 < characters.count, characters[position] == ":",
+                  isIdentifierStart(characters[position + 1]) {
+                guard case .module(let module) = current else {
+                    throw error("!\(path) is not a module", code: .typeError)
+                }
+                position += 1
+                let segment = identifier()
+                guard let export = module.table[segment] else {
+                    throw error("Module \(path) has no export \(segment)", code: .unknownFunction)
+                }
+                current = export
+                path += ":" + segment
+            }
+            guard case .function(let function) = current else {
+                throw error("!\(path) requires a function value", code: .typeError)
             }
             return function
         }
@@ -414,7 +479,7 @@ fileprivate struct Parser: Sendable {
             throw error("Computed default call depth exceeds 16 levels", code: .typeError)
         }
         var child = Parser(
-            body: FunctionBody(characters: characters, locations: locations),
+            body: FunctionBody(characters: characters, locations: locations, base: importBase),
             stack: EvaluationStack([]), context: context, scopeID: scopeID
         )
         defer { context = child.context }
@@ -557,7 +622,7 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == ":" {
                 position += 1
-                scope = 0
+                scope = lexicalRoot()
             } else {
                 guard let parent = context.scopes[scopeID]?.parent else {
                     throw error("The current scope has no parent", code: .undefinedVariable)
@@ -569,6 +634,186 @@ fileprivate struct Parser: Sendable {
             throw error("Attach a variable name to its scope prefix")
         }
         return (identifier(), scope)
+    }
+
+    func lexicalRoot() -> Int {
+        var scope = scopeID
+        while let parent = context.scopes[scope]?.parent { scope = parent }
+        return scope
+    }
+
+    var importBaseURL: URL {
+        importBase ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    }
+
+    mutating func importLibrary() throws(LanguageError) {
+        position += 1
+        let module: Value
+        let defaultName: String
+        if characters[position] == ":" {
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach a system library name to &:")
+            }
+            defaultName = identifier()
+            module = try loadSystemLibrary(named: defaultName)
+        } else {
+            var segments = [identifier()]
+            while position < characters.count, characters[position] == "/" {
+                position += 1
+                guard position < characters.count, isIdentifierStart(characters[position]) else {
+                    throw error("Attach a path segment to / in an import")
+                }
+                segments.append(identifier())
+            }
+            defaultName = segments[segments.count - 1]
+            module = try loadRelativeLibrary(segments: segments)
+        }
+        var bindingName = defaultName
+        let beforeAlias = position
+        skipWhitespace()
+        if position + 1 < characters.count,
+           characters[position] == "=", characters[position + 1] == ">" {
+            position += 2
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach an alias name to =>")
+            }
+            bindingName = identifier()
+        } else {
+            position = beforeAlias
+        }
+        try bind(module, named: bindingName, in: scopeID)
+    }
+
+    mutating func loadRelativeLibrary(segments: [String]) throws(LanguageError) -> Value {
+        let relative = segments.joined(separator: "/")
+        if let module = try loadLibrary(at: importBaseURL.appendingPathComponent(relative)) {
+            return module
+        }
+        throw error("Cannot resolve import \(relative)", code: .nameLookupError)
+    }
+
+    mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        var roots: [URL] = []
+        if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
+            roots.append(URL(fileURLWithPath: override))
+        }
+        roots.append(importBaseURL.appendingPathComponent("Grimoire"))
+        for root in roots {
+            if let module = try loadLibrary(at: root.appendingPathComponent(name)) {
+                return module
+            }
+        }
+        throw error("Cannot resolve system library :\(name)", code: .nameLookupError)
+    }
+
+    /// Resolves name.rune before the folder name/: the file wins and the
+    /// folder is its private implementation area.
+    mutating func loadLibrary(at location: URL) throws(LanguageError) -> Value? {
+        let manager = FileManager.default
+        let file = location.appendingPathExtension("rune")
+        var isDirectory: ObjCBool = false
+        if manager.fileExists(atPath: file.path, isDirectory: &isDirectory),
+           !isDirectory.boolValue {
+            return try loadLibraryFile(file, name: location.lastPathComponent)
+        }
+        if manager.fileExists(atPath: location.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            return try loadLibraryFolder(location, name: location.lastPathComponent)
+        }
+        return nil
+    }
+
+    mutating func loadLibraryFile(_ file: URL, name: String) throws(LanguageError) -> Value {
+        let canonical = file.resolvingSymlinksInPath().standardizedFileURL.path
+        if let cached = context.loadedModules[canonical] { return cached }
+        guard !context.activeLoads.contains(canonical) else {
+            throw error("Importing \(name) closes an import cycle", code: .invalidContext)
+        }
+        guard let data = FileManager.default.contents(atPath: file.path),
+              let source = String(data: data, encoding: .utf8) else {
+            throw error("Cannot read library \(name)", code: .nameLookupError)
+        }
+        do {
+            _ = try RuneCatalog.metadata(in: source)
+        } catch let metadataError as RuneMetadataError {
+            throw error(metadataError.description)
+        } catch {
+            throw self.error("Cannot parse rune metadata")
+        }
+        context.activeLoads.append(canonical)
+        let rootScope = context.makeScope(bindings: [:], parent: nil)
+        var child = Parser(
+            source: source, stack: [], context: context,
+            importBase: file.deletingLastPathComponent(), scopeID: rootScope,
+            allowingFrontmatter: true
+        )
+        var libraryOutput = ""
+        defer {
+            context = child.context
+            context.activeLoads.removeLast()
+            context.diagnostics += libraryOutput
+        }
+        if let lexicalError = child.lexicalError { throw lexicalError }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            try child.instruction(output: &libraryOutput)
+        }
+        var table: [String: Value] = [:]
+        for exported in child.exportedNames {
+            if let value = child.context.scopes[rootScope]?.bindings[exported] {
+                table[exported] = value
+            }
+        }
+        let module = Value.module(ModuleValue(identity: UUID(), name: name, table: table))
+        child.context.loadedModules[canonical] = module
+        return module
+    }
+
+    mutating func loadLibraryFolder(_ folder: URL, name: String) throws(LanguageError) -> Value {
+        let canonical = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        if let cached = context.loadedModules[canonical] { return cached }
+        guard !context.activeLoads.contains(canonical) else {
+            throw error("Importing \(name) closes an import cycle", code: .invalidContext)
+        }
+        context.activeLoads.append(canonical)
+        defer { context.activeLoads.removeLast() }
+        guard let module = try collectFolder(folder, name: name) else {
+            throw error("Folder \(name) contains no runes", code: .nameLookupError)
+        }
+        context.loadedModules[canonical] = module
+        return module
+    }
+
+    mutating func collectFolder(_ folder: URL, name: String) throws(LanguageError) -> Value? {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey]
+        ) else { return nil }
+        var files: [URL] = []
+        var directories: [URL] = []
+        for entry in entries {
+            if (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                directories.append(entry)
+            } else if entry.pathExtension == "rune" {
+                files.append(entry)
+            }
+        }
+        var table: [String: Value] = [:]
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let child = file.deletingPathExtension().lastPathComponent
+            table[child] = try loadLibraryFile(file, name: child)
+        }
+        for directory in directories.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let child = directory.lastPathComponent
+            // A rune file beside a folder of the same name wins.
+            guard table[child] == nil else { continue }
+            if let nested = try collectFolder(directory, name: child) {
+                table[child] = nested
+            }
+        }
+        guard !table.isEmpty else { return nil }
+        return .module(ModuleValue(identity: UUID(), name: name, table: table))
     }
 
     mutating func dotName() throws(LanguageError) -> String {
@@ -654,7 +899,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .boundary:
+        case .function, .error, .array, .boundary, .module:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -715,7 +960,7 @@ fileprivate struct Parser: Sendable {
             let scope: Int
             switch depth {
             case 0: scope = scopeID
-            case 2: scope = 0
+            case 2: scope = lexicalRoot()
             default:
                 guard let parent = context.scopes[scopeID]?.parent else {
                     throw error("The current scope has no parent", code: .undefinedVariable)
@@ -898,7 +1143,7 @@ fileprivate struct Parser: Sendable {
             else { source = [value] }
         }
         var child = Parser(
-            body: FunctionBody(characters: characters, locations: locations),
+            body: FunctionBody(characters: characters, locations: locations, base: importBase),
             stack: EvaluationStack([]), context: context, scopeID: scopeID
         )
         child.controlDepth = controlDepth + 1
@@ -1037,11 +1282,15 @@ fileprivate struct Parser: Sendable {
         let opening = position
         position += 1
         var name: String?
+        var exported = false
         if position < characters.count, characters[position] == ":" {
             position += 1
             guard position < characters.count, isIdentifierStart(characters[position]) else {
                 throw error("Attach a function name to the definition colon")
             }
+            name = identifier()
+            exported = true
+        } else if position < characters.count, isIdentifierStart(characters[position]) {
             name = identifier()
         }
         var copiesInputs = false
@@ -1084,10 +1333,12 @@ fileprivate struct Parser: Sendable {
             throw error("Shared-stack functions do not declare an output count")
         }
         return FunctionValue(
-            identity: UUID(), name: name, inputs: inputs, copiesInputs: copiesInputs,
+            identity: UUID(), name: name, exported: exported, inputs: inputs,
+            copiesInputs: copiesInputs,
             outputs: outputs,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
-                               locations: Array(locations[bodyStart...bodyEnd])),
+                               locations: Array(locations[bodyStart...bodyEnd]),
+                               base: importBase),
             captured: variables, parentScope: scopeID
         )
     }

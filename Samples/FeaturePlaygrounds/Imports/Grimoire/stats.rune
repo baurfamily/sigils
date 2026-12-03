@@ -1,0 +1,17 @@
+---
+author: Sigils Samples
+description: Small collection statistics for the imports playground.
+usage:
+  - "| 3 6 9 |!stats:mean"
+---
+
+{:mean<1
+  // Reduce the collection while carrying its running total and count.
+  0 ->total
+  0 ->count
+  (->value
+    value total + ->total
+    count 1 + ->count
+  )
+  total count /
+}>1

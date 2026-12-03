@@ -1,0 +1,16 @@
+// File, folder, alias, and system-library imports.
+&greeting
+&shapes
+&shapes/square =>sq
+&:stats
+
+// A qualified call stays outside the imported module's private names.
+"world" !greeting:greet !print
+
+// Folder imports become nested module tables.
+3 !shapes:circle:area !print
+4 !shapes:square:area !print
+5 !sq:area !print
+
+// &:name resolves from Grimoire/ beside this program.
+| 3 6 9 |!stats:mean !print

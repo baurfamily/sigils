@@ -80,7 +80,7 @@ stack: [20]
 name: selected named call follows normal invocation rules
 confidence: medium
 code: |
-  {:chosen "chosen" !print 7 }
+  {chosen "chosen" !print 7 }
   !(? .true { !chosen } { !missing })
 output: "chosen"
 stack: [7]
@@ -199,8 +199,8 @@ stack: [1]
 name: unbraced gate can execute several calls without treating one as else
 confidence: medium
 code: |
-  {:first "first" !print }
-  {:second "second" !print }
+  {first "first" !print }
+  {second "second" !print }
   (? .true !first !second)
 output: |
   first

@@ -15,6 +15,7 @@ swift run sigils run program.sigils
 printf '"hello" !print\n' | swift run sigils run -
 printf '1 4 + !print\n' | swift run sigils
 swift run sigils spec
+swift run sigils runes
 swift test
 ```
 
@@ -26,6 +27,11 @@ The REPL retains its stack and variable bindings between lines and displays the
 stack bottom-to-top after each line. EOF (usually Ctrl-D on Unix) exits. Files and
 STDIN start with an empty stack and bindings and emit only explicitly printed output.
 Errors go to STDERR; noninteractive execution stops and exits unsuccessfully.
+
+`sigils runes [paths ...]` discovers `.rune` files below the current
+directory, the local `Grimoire/`, and any `SIGILS_GRIMOIRE` path. Supplied
+paths add more roots. It prints file paths plus optional YAML-frontmatter
+metadata without executing any library.
 
 Each submission stops at its first error. Successful instructions before it retain
 their state and output; failed primitive instructions leave their operands and
@@ -569,10 +575,10 @@ This returns `28 2`. Each step moves the two initial/carried values from the
 bottom, sums only the incoming batch, then reconstructs `[sum, passes]`.
 The usual carry contract applies once per batch; unretained values are discarded.
 Early exit and failure still consume the entire selected source, not just the
-current batch. The [batch-five sample](Samples/batch-five.sigils) uses the same
+current batch. The [batch-five sample](Samples/Batching/batch-five.sigils) uses the same
 negative-index technique with an array accumulator.
 
-The [batcher factory](Samples/batcher-factory.sigils) captures a different width
+The [batcher factory](Samples/Batching/batcher-factory.sigils) captures a different width
 in each returned function:
 
 ```text
@@ -785,68 +791,68 @@ unimplemented pending confirmed cases and design decisions.
 Runnable scripts live in [Samples](Samples):
 
 ```sh
-swift run sigils run Samples/fibonacci.sigils
-swift run sigils run Samples/factorial.sigils
-swift run sigils run Samples/fibonacci-loop.sigils
-swift run sigils run Samples/factorial-loop.sigils
-swift run sigils run Samples/defaults.sigils
-swift run sigils run Samples/vector-dot-product.sigils
-swift run sigils run Samples/three-reading-statistics.sigils
-swift run sigils run Samples/moving-average.sigils
+swift run sigils run Samples/Fibonacci/fibonacci.sigils
+swift run sigils run Samples/Factorial/factorial.sigils
+swift run sigils run Samples/Fibonacci/fibonacci-loop.sigils
+swift run sigils run Samples/Factorial/factorial-loop.sigils
+swift run sigils run Samples/FeaturePlaygrounds/defaults.sigils
+swift run sigils run Samples/Math/vector-dot-product.sigils
+swift run sigils run Samples/Math/three-reading-statistics.sigils
+swift run sigils run Samples/Math/moving-average.sigils
 # Open a sample in the editor/debugger:
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/fibonacci.sigils
+swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/Fibonacci/fibonacci.sigils
 ```
 
-- [Fibonacci](Samples/fibonacci.sigils) prints F(0) through F(9):
+- [Fibonacci](Samples/Fibonacci/fibonacci.sigils) prints F(0) through F(9):
   `0, 1, 1, 2, 3, 5, 8, 13, 21, 34`, one number per line.
-- [Factorial](Samples/factorial.sigils) prints 0! through 6!:
+- [Factorial](Samples/Factorial/factorial.sigils) prints 0! through 6!:
   `1, 1, 2, 6, 24, 120, 720`, one number per line.
-- [Loop Fibonacci](Samples/fibonacci-loop.sigils) and
-  [loop factorial](Samples/factorial-loop.sigils) print the same sequences using
+- [Loop Fibonacci](Samples/Fibonacci/fibonacci-loop.sigils) and
+  [loop factorial](Samples/Factorial/factorial-loop.sigils) print the same sequences using
   reusable `!fibonacci` and `!factorial` functions, each consuming one nonnegative
   integer and returning its result. Both computation and printing use guarded
   repetition loops. The zero-input cases return `0` and `1` respectively,
   without entering the computation body. Change the driver's upper bound to
   print more terms; these examples do not validate inputs outside their domain.
-- [Recursive Fibonacci](Samples/fibonacci-recursive.sigils) and
-  [recursive factorial](Samples/factorial-recursive.sigils) print the same
+- [Recursive Fibonacci](Samples/Fibonacci/fibonacci-recursive.sigils) and
+  [recursive factorial](Samples/Factorial/factorial-recursive.sigils) print the same
   sequences using `!!` and fresh locals on each call. Their drivers still use
   loops. Recursive Fibonacci deliberately uses the simple two-branch algorithm,
   which repeats work exponentially; use the loop version for larger inputs.
   Both examples accept nonnegative integers without validating other inputs
   and remain subject to the recursive re-entry limit.
-- [Defaults](Samples/defaults.sigils) exercises empty/null defaults, preserved
+- [Defaults](Samples/FeaturePlaygrounds/defaults.sigils) exercises empty/null defaults, preserved
   zero and false values, variable fallbacks, lazy named and anonymous calls,
   and boundary isolation. It prints `8`, `fallback`, `0`, `.false`, `7`, `kept`,
   `computing default`, `42`, `5`, `9`, `12`, `.true`, `8`, and `99`, one entry per line.
   The `9` comes from an unannotated fallback discarding an earlier private value.
   The `12` and `.true` demonstrate arithmetic and boolean expression defaults.
   The diagnostic-style `computing default` line appears only for the needed call.
-- [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
+- [3D dot product](Samples/Math/vector-dot-product.sigils) accepts two arrays with `!`
   or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
   compare the same vectors through both call forms; the others show squared
   vector length and perpendicular vectors.
-- [Three-reading statistics](Samples/three-reading-statistics.sigils) computes
+- [Three-reading statistics](Samples/Math/three-reading-statistics.sigils) computes
   mean and range using conditional min/max updates. Array input returns an array
   summary; segment input returns a bounded summary segment. The same printing
   helper handles both, printing labeled mean/range pairs `7, 6` and `5, 6`.
-- [Moving average](Samples/moving-average.sigils) creates a stateful three-reading
+- [Moving average](Samples/Math/moving-average.sigils) creates a stateful three-reading
   window stored as an array. Each new reading drops the oldest, appends the new
   value, and returns the updated mean. Its seed is packaged by `|!` with `<1`;
   a stored seed array with plain `!` works too. It prints `14, 16, 18, 20`.
 
-- [Head and tail](Samples/head-and-tail.sigils) leaves `[[3], [1, 2]]` on
+- [Head and tail](Samples/Batching/head-and-tail.sigils) leaves `[[3], [1, 2]]` on
   the stack, splitting the top element from a nonempty segment into two arrays.
-- [Batch ten](Samples/batch-ten.sigils) leaves
+- [Batch ten](Samples/Batching/batch-ten.sigils) leaves
   `[[3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2]]` on the stack. A nested
   `<10` function collects ten values without ten temporary variables; the outer
   function packages the remainder separately. At least ten inputs are required.
-- [Batch five](Samples/batch-five.sigils) uses `(<5 ...)`, `(<-5 ...)`, and an array accumulator
+- [Batch five](Samples/Batching/batch-five.sigils) uses `(<5 ...)`, `(<-5 ...)`, and an array accumulator
   accessed with `@-1`. Seven values form two batches; the last contains only two.
   The first two results are `[[1, 2, 3, 4, 5], [6, 7]]` for an array source
   and `[[7, 6, 5, 4, 3], [2, 1]]` for a segment source. The next two reverse
   those traversals using `<-5`; the fifth result is `[]` for an empty source.
-- [Batcher factory](Samples/batcher-factory.sigils) captures named widths `2` and
+- [Batcher factory](Samples/Batching/batcher-factory.sigils) captures named widths `2` and
   `5`, then applies both functions to the same stored source array. It leaves
   `[[1, 2], [3, 4], [5, 6], [7]]` and `[[1, 2, 3, 4, 5], [6, 7]]`.
 
@@ -854,7 +860,7 @@ These last four samples leave arrays on the stack rather than printing them,
 because array printing is not implemented. Inspect them in Studio, for example:
 
 ```sh
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/head-and-tail.sigils
+swift run --package-path Apps/SigilsStudio --build-system native sigils-studio Samples/Batching/head-and-tail.sigils
 ```
 
 The original Fibonacci and factorial factories return a stateful anonymous function.
@@ -870,11 +876,13 @@ scratch, without retained state between calls. Values use
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.
 Loops support variable-length reductions and collection processing.
-Scripts contain no comments because comment syntax is not implemented yet.
+Scripts support `//` line comments and `/* ... */` block comments. Markers
+inside quoted strings remain literal; [the comments
+playground](Samples/FeaturePlaygrounds/comments.sigils) shows both forms.
 
 ### Splitting with loops
 
-[Split on five](Samples/split-on-five.sigils) splits a numeric array
+[Split on five](Samples/Batching/split-on-five.sigils) splits a numeric array
 on every `5`, using a collection loop and existing closure/array
 operations. It returns one array of groups and preserves empty groups:
 
@@ -885,7 +893,7 @@ operations. It returns one array of groups and preserves empty groups:
 The script leaves these three result arrays on the stack. It deliberately
 processes the entire source, switching groups rather than stopping at a separator.
 This is a sample policy, not a finalized built-in splitting API.
-Run it with `swift run sigils run Samples/split-on-five.sigils`, or open it in
+Run it with `swift run sigils run Samples/Batching/split-on-five.sigils`, or open it in
 Studio to inspect the arrays; array printing remains unsupported.
 
 ## YAML behavior cases

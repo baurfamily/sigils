@@ -211,7 +211,7 @@ stack: [99]
 name: bracketed calls are outside the first pass
 confidence: medium
 code: |
-  {:f "not run" !print 1 }
+  {f "not run" !print 1 }
   99 [!f]
 error: syntax-error
 output:

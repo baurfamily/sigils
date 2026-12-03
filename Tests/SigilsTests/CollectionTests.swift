@@ -118,7 +118,7 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
     let parent = context.makeScope(bindings: ["x": .number(10)], parent: 0)
     let unused = context.makeScope(bindings: [:], parent: 0)
     let function = FunctionValue(
-        identity: UUID(), name: nil, inputs: .fixed(0), copiesInputs: false,
+        identity: UUID(), name: nil, exported: false, inputs: .fixed(0), copiesInputs: false,
         outputs: .fixed(1), body: FunctionBody(characters: [], locations: []),
         captured: [:], parentScope: parent
     )

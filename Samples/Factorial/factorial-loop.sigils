@@ -1,8 +1,9 @@
-{:factorial<1
+{factorial<1
   ->n
   1 ->product
   1 ->factor
 
+  // Pre-test repetition advances the product up to n.
   (*
     ?[factor <= n]
     product factor * ->product
@@ -12,6 +13,7 @@
   product
 }>1
 
+// This stateless version recomputes each requested value.
 0 ->index
 (*
   ?[index < 7]

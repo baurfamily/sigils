@@ -11,7 +11,7 @@ let package = Package(
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.0.0"),
     ],
     targets: [
-        .target(name: "Sigils"),
+        .target(name: "Sigils", dependencies: [.product(name: "Yams", package: "Yams")]),
         .target(
             name: "SigilsSpecRunner",
             dependencies: ["Sigils", .product(name: "Yams", package: "Yams")]

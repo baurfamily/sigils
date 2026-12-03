@@ -93,7 +93,7 @@ name: default variable reads use ordinary local parent and root lookup
 confidence: medium
 code: |
   3 ->fallback
-  {:choose<0
+  {choose<0
     4 ->fallback
     .null ~fallback
     .null ~:fallback
@@ -141,7 +141,7 @@ stack: [5]
 name: named fallback functions compute one replacement value
 confidence: medium
 code: |
-  {:makeDefault<0 7 }>1
+  {makeDefault<0 7 }>1
   99 .null ~!makeDefault
 output:
 stack: [99, 7]
@@ -214,7 +214,7 @@ stack: [99, null]
 name: named unannotated fallbacks also select their top value
 confidence: medium
 code: |
-  {:makeDefault 7 8 }
+  {makeDefault 7 8 }
   99 .null ~!makeDefault
 output:
 stack: [99, 8]
@@ -312,7 +312,7 @@ name: bracketed defaults use ordinary scoped reads and nested expressions
 confidence: medium
 code: |
   3 ->fallback
-  {:choose<0
+  {choose<0
     4 ->fallback
     .null ~[fallback + :fallback]
     .null ~[::fallback + [fallback + 1]]

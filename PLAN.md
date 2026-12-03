@@ -251,6 +251,8 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 - Defer collection and string ergonomics until import semantics and libraries
   can be designed in a separate PR. Prefer library implementations where
   practical, identifying any necessary core primitives during that work.
+- Import and library design is now settled in `Spec/imports.md`; see the
+  dedicated section below for decisions and follow-ups.
 
 ### Performance and execution follow-up
 
@@ -275,6 +277,71 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 Finish this branch with the current bounded implementation, then pursue imports
 and libraries before expanding collection/string ergonomics.
 
+### Imports and libraries: implemented design
+
+`Spec/imports.md` records the full design discussion; the designer settled
+the rules below, and the implementation passes all 22 cases in
+`Spec/TestCases/13.00-imports.yml` at medium confidence.
+
+- `&` is the import sigil: `&name` and `&path/to/name` resolve `.rune`
+  files relative to the importing file, `&:name` resolves a system library
+  from a search path. Libraries use the `.rune` extension and programs keep
+  `.sigils`; programs cannot be imported, and running a `.rune` directly is
+  allowed but discouraged. `&&` and detached `&` keep their current
+  meanings; attachment disambiguates.
+- A name may also resolve to a folder, which auto-collects every `.rune`
+  child recursively into nested tables (`lib/util/strings.rune` becomes
+  `lib:util:strings`); there is no curated index file. `name.rune` wins
+  over `name/`, making the folder the file's private implementation area.
+  A folder with no `.rune` files anywhere is a lookup error. Children load
+  through the normal once-per-path cache in deterministic alphabetical
+  order.
+- Libraries execute once per canonical resolved path in a fresh root scope
+  with an empty stack; leftover stack values are discarded. An import that
+  closes a cycle is an `invalid-context` error — exports only exist once a
+  library finishes loading.
+- Function definitions regain the bare-name form: `{name` (attached) binds a
+  local definition, `{:name` marks an export at a library's root scope, and
+  `{ name` (spaced) remains an anonymous body. No existing code writes the
+  attached bare form. `+` definition prefixes are reserved for static
+  functions when structs arrive; bare-is-private likely removes any need for
+  a `-:` marker.
+- Imports are namespaced by default: each binds one export-table value under
+  the library's basename, or under an alias with `&name =>alias` — `=>`
+  reads as "as" and avoids `->`, which always consumes the stack top while
+  an import pushes nothing. Qualified calls use an infix colon
+  (`!string:split`); a colon prefix keeps meaning scope walk. The export
+  table is a record-in-waiting: spill-into-scope and selective import are
+  deferred until record destructuring exists, so one mechanism serves both.
+- Name collisions follow normal rebinding: the latest import wins.
+- Executable cases live in `Spec/TestCases/13.00-imports.yml`, including
+  fixture-dependent cases using the spec runner's `files:` mapping, which
+  materializes `.rune` fixtures into a per-case temporary directory and
+  points the interpreter's `importRoot` at it. The CLI sets `importRoot`
+  to the executed file's directory; REPL and STDIN resolve against the
+  working directory.
+- Samples and most spec cases use bare-name definitions — the expected
+  day-to-day default — with deliberate `{:name}` coverage retained for the
+  export marker itself in `07-functions.yml` and `13.00-imports.yml`.
+- System libraries resolve from a `SIGILS_GRIMOIRE` environment override,
+  then `Grimoire/` beside the importing file. They are
+  written in sigils (a collection of runes is a grimoire); `!print` stays
+  the only interpreter-defined call. When a library
+  function needs a missing capability, discuss a language primitive versus a
+  hard-coded fallback case by case.
+- Keep `&:name` resolution behind one library-provider seam so system
+  libraries can later be backed by C or other languages without changing
+  import syntax; nothing in the import contract may assume a function is
+  always sigils source.
+- Follow-ups for a future non-fatal warnings channel: discarded library
+  stack values, shadowed import bindings, and running a `.rune` file
+  directly. Import-time library output already diverts to the diagnostics
+  channel — `ExecutionResult.diagnostics`, written to stderr by the CLI —
+  rather than program output; the spec schema still needs a `diagnostics:`
+  expectation so load-once cases can assert on it. The Studio UI should
+  eventually provide a bindings inspector (modules render as records) and
+  surface `ExecutionSession.diagnostics`.
+
 ### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.
@@ -289,8 +356,10 @@ and libraries before expanding collection/string ergonomics.
 3. Revisit numeric semantics: binary floating point versus decimal/arbitrary-precision
    numbers, overflow, numeric syntax, and formatting. True division using `Double`
    is currently confirmed, but not exact decimal or large-integer arithmetic.
-4. Add designer-approved cases for strings and lexical rules: escapes, quote pairs,
-   interpolation, symbols, comments, and invalid input. Implement only those rules.
+4. Add designer-approved cases for remaining strings and lexical rules: escapes,
+   quote pairs, interpolation, symbols, and invalid input. `//` and `/* ... */`
+   comments are implemented; run the shared lexical trivia pass through these
+   future literal additions as they arrive.
 5. Discuss random stack access and possible inspection modifiers separately from
    functions. Move/copy and replacement cases in `06.00-stack-reading.yml` and
    `06.01-stack-replacement.yml` now pass. Try the low-confidence insertion syntax
@@ -300,15 +369,15 @@ and libraries before expanding collection/string ergonomics.
    designer-approved cases. Use `<count` for consuming private inputs, `?<count`
    for private copies, and no annotation for a shared caller stack. Discuss
    function-aware Step Into/Out before expanding the debugger.
-   `Samples/fibonacci.sigils` and `Samples/factorial.sigils` now exercise returning
+   `Samples/Fibonacci/fibonacci.sigils` and `Samples/Factorial/factorial.sigils` now exercise returning
    stateful closures with live lexical writes. Their drivers repeat calls explicitly;
-   preserve them as closure examples. Separate `Samples/fibonacci-loop.sigils`
-   and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
+   preserve them as closure examples. Separate `Samples/Fibonacci/fibonacci-loop.sigils`
+   and `Samples/Factorial/factorial-loop.sigils` demonstrate nonnegative-integer functions
    and guarded repetition for both computation and printing, with no retained
    state between calls.
    Recursive calls now use approved `!!` self invocation or ordinary named calls,
    with fresh locals, unchanged failure ownership, and bounded re-entry.
-   `Samples/fibonacci-recursive.sigils` and `Samples/factorial-recursive.sigils`
+   `Samples/Fibonacci/fibonacci-recursive.sigils` and `Samples/Factorial/factorial-recursive.sigils`
    provide the third versions without replacing either earlier approach.
    Tail-call optimization and deeper execution remain deferred.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
@@ -391,10 +460,11 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Single quotes, `#` comments, and detached `-> isTrue` appear in examples but are
   not supported. Detached storage contradicts confirmed attached-destination
   behavior; record these as illustrative inconsistencies, not parser changes.
-- Add shared delimiter/string/comment handling before expanding literal syntax:
-  the function-body scanner currently balances braces and skips only double-quoted
-  strings. New quoting/comments must not make it mistake text braces for code.
-  Preserve original locations, lazy branch execution, and successful-prefix errors.
+- Shared delimiter/string/comment preprocessing now removes `//` and balanced
+  `/* ... */` comments to spaces while preserving newlines and source locations,
+  so text braces in comments never enter the function-body scanner. Continue to
+  preserve original locations, lazy branch execution, and successful-prefix errors
+  as literal syntax expands.
 
 ### Booleans, expressions, and two-way conditionals
 
@@ -522,18 +592,18 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   remain unsupported and explicitly report `type-error`.
   Existing fixed output counts remain explicit; the example
   `1 !{<| ->x x }>1` would return one scalar 1, not a nested array value.
-- `Samples/vector-dot-product.sigils` demonstrates two array arguments versus
-  two segment inputs; `Samples/three-reading-statistics.sigils` uses the same
+- `Samples/Math/vector-dot-product.sigils` demonstrates two array arguments versus
+  two segment inputs; `Samples/Math/three-reading-statistics.sigils` uses the same
   processing/printing functions with array and segment collection returns.
-  `Samples/moving-average.sigils` retains a three-reading array window in a
+  `Samples/Math/moving-average.sigils` retains a three-reading array window in a
   stateful closure. These fixed-size examples work without loops; variable-length
   reductions, sorting, reversing, and stream drivers remain next design topics.
-- `Samples/head-and-tail.sigils` and `Samples/batch-ten.sigils` demonstrate
+- `Samples/Batching/head-and-tail.sigils` and `Samples/Batching/batch-ten.sigils` demonstrate
   splitting a consumed segment into arrays using existing private-function
   inputs and collection returns. Fixed batching needs no array-editing feature;
   runtime-selected sizes and incremental partial consumption still need design.
   Loop `<N` now supports final short batches over a fully selected source.
-- `Samples/split-on-five.sigils` is a runnable loop sample.
+- `Samples/Batching/split-on-five.sigils` is a runnable loop sample.
   It accumulates an array of groups using existing append-by-unpacking operations,
   preserving consecutive/edge empty groups and producing `[[]]` for empty input.
   Its exact three result arrays are covered by a runtime test. This illustrates
@@ -646,7 +716,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   way to retrieve initial/carried values below batches of varying lengths;
   there are no implicit count bindings, batch arrays, or carry separators.
   `10.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
-  reverse traversal, and invalid counts. `Samples/batch-five.sigils` collects
+  reverse traversal, and invalid counts. `Samples/Batching/batch-five.sigils` collects
   forward/reverse batches using an array accumulator reached with `@-1`.
   Experiment with more algorithms before adding
   further syntax. Function variable-arity inputs are not part of this change;
@@ -659,7 +729,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   neither runs initialization or transfers the source. Captured snapshots and
   explicit live lookup behave normally. `10.05-loop-named-widths.yml` covers
   the factory, signed values, lookup, timing, validation, and unchanged function
-  declarations. `Samples/batcher-factory.sigils` creates independent batchers
+  declarations. `Samples/Batching/batcher-factory.sigils` creates independent batchers
   over one stored array. No header expressions or dynamic function counts are
   introduced. The factory uses `<1` to preserve the array for loop selection,
   `)>1` for the accumulator, and `}>1` to return that array without a wrapper.
@@ -699,7 +769,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Failures preserve caller values while prior output and explicit writes survive.
   Existing function annotations remain unchanged: use `~!{<0 7 }>1`, or shared
   `~!{ 7 }` without an output annotation. Stored functions can be chosen as values
-  without invocation. `11.00-defaults.yml` and `Samples/defaults.sigils` cover
+  without invocation. `11.00-defaults.yml` and `Samples/FeaturePlaygrounds/defaults.sigils` cover
   these rules. Bracketed fallbacks reuse existing expression grammar, scope lookup,
   and boolean coercion without consuming caller values; malformed expressions
   still fail even when unused. Function calls inside brackets remain unsupported.

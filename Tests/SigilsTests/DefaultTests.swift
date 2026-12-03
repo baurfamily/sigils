@@ -160,7 +160,8 @@ func computedDefaultNestingIsBoundedAndRecoversAfterFailure(depth: Int) {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/defaults.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/FeaturePlaygrounds/defaults.sigils"),
+        encoding: .utf8
     )
     var interpreter = Interpreter()
     #expect(try interpreter.execute(source) == """

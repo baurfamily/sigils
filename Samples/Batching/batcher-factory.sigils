@@ -1,5 +1,6 @@
-{:makeBatcher<1
+{makeBatcher<1
   ->batch_size
+  // Return a new function that captures this batch width.
   {<1
     (<batch_size
       | |<;
@@ -10,8 +11,10 @@
   }>1
 }>1
 
+// Each factory call keeps an independent captured width.
 2 !makeBatcher ->batch2
 5 !makeBatcher ->batch5
+// Reuse one stored source array with both batchers.
 | 1 2 3 4 5 6 7 |>source_array
 source_array !batch2
 source_array !batch5

@@ -107,6 +107,31 @@ private func shortcut(_ key: String, shift: Bool = false) throws -> NSEvent {
     #expect(model.result?.diagnostic?.hasPrefix("4:1: stack-underflow:") == true)
 }
 
+@Test @MainActor func workspaceRunResolvesImportsBesideTheOpenedFile() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-workspace-import-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let file = directory.appendingPathComponent("program.sigils")
+    try "&mathy\n5 !mathy:double".write(to: file, atomically: true, encoding: .utf8)
+    try "{:double<1 2 * }>1".write(
+        to: directory.appendingPathComponent("mathy.rune"),
+        atomically: true, encoding: .utf8
+    )
+    let model = WorkspaceModel(recoveryDirectory: directory, initialPath: file.path)
+    defer {
+        model.stop()
+        do { try FileManager.default.removeItem(at: directory) }
+        catch { Issue.record("Unable to remove workspace import fixture: \(error)") }
+    }
+    model.start()
+    try await waitUntil { model.ready || model.error != nil }
+    #expect(model.ready)
+    model.run()
+    try await waitUntil { model.result != nil && !model.running }
+    #expect(model.result?.diagnostic == nil)
+    #expect(model.result?.stack.map(\.text) == ["10"])
+}
+
 @Test @MainActor func debugHotkeysStepRunToCursorRestartAndInvalidateEdits() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-debug-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

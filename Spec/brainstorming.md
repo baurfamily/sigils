@@ -283,3 +283,6 @@ An ellipsis creates an iterators over a range.
 
 ## Imports
 A • for imports!
+
+Update: the bullet was likely autocorrect; `*` collides with multiplication
+and loop openers. Settled on `&` — see `imports.md` for the design.

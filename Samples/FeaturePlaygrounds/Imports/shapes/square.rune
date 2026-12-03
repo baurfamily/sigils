@@ -1,0 +1,5 @@
+// Each .rune in a folder becomes a nested module entry.
+{:area<1
+  ->side
+  side side *
+}>1

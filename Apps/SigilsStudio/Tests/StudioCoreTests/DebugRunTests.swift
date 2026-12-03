@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import StudioCore
 
 @Test func lineSteppingUsesInstructionBoundariesAndSkipsBlankLines() {
@@ -106,4 +107,22 @@ import Testing
     #expect(run.result.stack.map(\.text) == ["null", "99"])
     #expect(run.failureLocation?.line == 4)
     #expect(run.failureLocation?.column == 3)
+}
+
+@Test func debuggingImportsResolveAgainstTheOpenedFileDirectory() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-studio-debug-import-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try "{:double<1 2 * }>1".write(
+        to: directory.appendingPathComponent("mathy.rune"),
+        atomically: true, encoding: .utf8
+    )
+
+    var run = DebugRun(source: "&mathy\n5 !mathy:double", importRoot: directory)
+    run.stepInstruction()
+    run.stepInstruction()
+    run.stepInstruction()
+    #expect(run.result.diagnostic == nil)
+    #expect(run.result.stack.map(\.text) == ["10"])
 }

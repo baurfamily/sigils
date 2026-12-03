@@ -1,0 +1,35 @@
+{abs<1
+  ->value
+  (? [value < 0] 0 value -)
+  (? [value >= 0] value)
+}>1
+
+{sqrt<1
+  ->target
+  // Negative values become null; the driver supplies a readable fallback.
+  (? [target < 0] .null)
+  (? [target >= 0]
+    1 ->guess
+    guess guess * target - !abs ->difference
+    // Refine x with (x + target/x) / 2 until the error is small.
+    (*
+      ?[difference > 0.00000001]
+      target guess / guess + 2 / ->guess
+      guess guess * target - !abs ->difference
+    )
+    guess
+  )
+}>1
+
+{hypotenuse<2
+  ->b ->a
+  a a * b b * + !sqrt
+}>1
+
+// Exercise the math directly, then through the composed operation.
+2 !sqrt !print
+9 !sqrt !print
+3 4 !hypotenuse !print
+5 12 !hypotenuse !print
+// A null result is replaced lazily by the attached ~ fallback.
+-1 !sqrt ~"no real root" !print

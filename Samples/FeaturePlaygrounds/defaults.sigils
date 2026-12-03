@@ -1,22 +1,26 @@
-{:makeDefault<0
+{makeDefault<0
   "computing default" !print
   42
 }>1
 
+// Literal defaults are lazy: present values keep their original value.
 ~8 !print
 .null ~"fallback" !print
 0 ~99 !print
 .false ~.true !print
 
+// Variable fallbacks read without changing either binding.
 7 ->otherVar
 .null ->var
 var~otherVar !print
 
+// Callable defaults run only when the top value is null.
 "kept" ~!makeDefault !print
 .null ~!makeDefault !print
 .null ~!{<0 2 3 + }>1 !print
 .null ~!{ 7 9 } !print
 
+// Bracketed defaults compute arithmetic only when needed.
 10 ->last
 2 ->step
 .null ~[last + step] !print
@@ -25,6 +29,7 @@ var~otherVar !print
 3 ->limit
 .null ~[attempts < limit] !print
 
+// Empty segments receive a default without losing the caller prefix.
 99 |
 ~8 !print
 |< ->emptySegment

@@ -15,7 +15,7 @@ commentary: |
   The top array supplies 2 and 3 as separate private values. + consumes both;
   the fixed return count returns scalar 5, not an implicitly wrapped array.
 code: |
-  {:addPair<| + }>1
+  {addPair<| + }>1
   99 | 2 3 |< !addPair
 output:
 stack: [99, 5]
@@ -26,7 +26,7 @@ commentary: |
   |! selects the segment instead of a top array. The same function body sees
   2 and 3; the fixed return removes the input marker and appends scalar 5.
 code: |
-  {:addPair<| + }>1
+  {addPair<| + }>1
   99 | 2 3 |!addPair
 output:
 stack: [99, 5]
@@ -97,7 +97,7 @@ commentary: |
   Plain ! unpacks inner's elements. |! instead receives a one-element segment
   containing inner as an array value. Collecting that result retains its nesting.
 code: |
-  {:identity<| }>|
+  {identity<| }>|
   | 1 2 |>inner
   inner !identity
   | inner |!identity |<
@@ -150,7 +150,7 @@ commentary: |
   >| returns a bounded result segment above 99. |< must collect only 1 and 2;
   collecting 99 as well would show that the result boundary was lost.
 code: |
-  {:identity<| }>|
+  {identity<| }>|
   99 | 1 2 |!identity |<
 output:
 stack: [99, [1, 2]]
@@ -162,7 +162,7 @@ commentary: |
   Returning a result boundary keeps 99 out of both calls. This is not a general
   reverse implementation and requires no new loop or array-indexing operation.
 code: |
-  {:reverseThree<| @1 @2 }>|
+  {reverseThree<| @1 @2 }>|
   99 | 1 2 3 |!reverseThree |!reverseThree |<
 output:
 stack: [99, [1, 2, 3]]
@@ -170,7 +170,7 @@ stack: [99, [1, 2, 3]]
 name: the same three-value processing body accepts array input
 confidence: medium
 code: |
-  {:reverseThree<| @1 @2 }>|
+  {reverseThree<| @1 @2 }>|
   | 1 2 3 |>items
   items !reverseThree
 output:
@@ -219,7 +219,7 @@ commentary: |
   <1 still means one private value. |! packages the selected segment into an
   array before supplying that value; it does not transfer three separate inputs.
 code: |
-  {:acceptArray<1 ->items items }>1
+  {acceptArray<1 ->items items }>1
   99 | 1 2 3 |!acceptArray
 output:
 stack: [99, [1, 2, 3]]
@@ -227,7 +227,7 @@ stack: [99, [1, 2, 3]]
 name: plain single-input functions retain arrays as one private value
 confidence: medium
 code: |
-  {:acceptArray<1 ->items items }>1
+  {acceptArray<1 ->items items }>1
   99 | 1 2 3 |< !acceptArray
 output:
 stack: [99, [1, 2, 3]]
@@ -239,7 +239,7 @@ commentary: |
   and the remaining whole stack supplies [99]. They enter the private stack
   in original bottom-to-top order. >| returns a bounded segment containing both.
 code: |
-  {:collectTwo<2 }>|
+  {collectTwo<2 }>|
   99 | 1 2 3 |!collectTwo |<
 output:
 stack: [[[99], [1, 2, 3]]]
@@ -250,7 +250,7 @@ commentary: |
   The same two arrays are supplied, but >2 returns them directly without a
   result marker or another array wrapper.
 code: |
-  {:collectTwo<2 }>2
+  {collectTwo<2 }>2
   99 | 1 2 3 |!collectTwo
 output:
 stack: [[99], [1, 2, 3]]

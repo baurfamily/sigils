@@ -200,7 +200,8 @@ func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int, batchSize:
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/split-on-five.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/Batching/split-on-five.sigils"),
+        encoding: .utf8
     )
     var interpreter = Interpreter()
     #expect(try interpreter.execute(source).isEmpty)
@@ -217,8 +218,10 @@ func numericStatelessSamplesPrintSequencesAndSupportIndependentCalls(
 ) throws {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let folder = name.prefix(1).uppercased() + name.dropFirst()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/\(name)-\(style).sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/\(folder)/\(name)-\(style).sigils"),
+        encoding: .utf8
     )
     let sequence = name == "fibonacci"
         ? [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
@@ -237,7 +240,8 @@ func numericStatelessSamplesPrintSequencesAndSupportIndependentCalls(
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/batch-five.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/Batching/batch-five.sigils"),
+        encoding: .utf8
     )
     var interpreter = Interpreter()
     #expect(try interpreter.execute("99\n" + source).isEmpty)
@@ -301,7 +305,8 @@ func steppingOverBatchLoopsExecutesAllBatchesOnlyOnce(width: Int) {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/batcher-factory.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/Batching/batcher-factory.sigils"),
+        encoding: .utf8
     )
     var interpreter = Interpreter()
     #expect(try interpreter.execute("99\n" + source).isEmpty)

@@ -53,6 +53,23 @@ public enum SpecRunner {
                 let lowConfidence = spec.confidence == .low
                 if lowConfidence { location += " [low confidence; non-blocking]" }
                 var interpreter = Interpreter()
+                var fixtureRoot: URL?
+                defer {
+                    if let root = fixtureRoot { try? FileManager.default.removeItem(at: root) }
+                }
+                if !spec.files.isEmpty {
+                    let root = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("sigils-spec-\(UUID().uuidString)", isDirectory: true)
+                    fixtureRoot = root
+                    for (path, source) in spec.files {
+                        let file = root.appendingPathComponent(path)
+                        try FileManager.default.createDirectory(
+                            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+                        )
+                        try source.write(to: file, atomically: true, encoding: .utf8)
+                    }
+                    interpreter.importRoot = root
+                }
                 let execution = interpreter.evaluate(spec.code)
                 let output = execution.output
                 var differences: [String] = []
@@ -102,6 +119,7 @@ public enum SpecRunner {
         let stack: [Value]?
         let error: ErrorCode?
         let confidence: Confidence
+        let files: [String: String]
     }
 
     private enum Confidence: String {
@@ -110,7 +128,9 @@ public enum SpecRunner {
 
     private static func decode(_ node: Node) throws -> Case {
         guard let mapping = node.mapping else { throw invalid("Case must be a mapping") }
-        let allowed: Set<String> = ["name", "code", "output", "stack", "commentary", "confidence", "error"]
+        let allowed: Set<String> = [
+            "name", "code", "output", "stack", "commentary", "confidence", "error", "files",
+        ]
         var seen: Set<String> = []
         for pair in mapping {
             guard pair.key.tag == Tag(.str), let key = pair.key.string, allowed.contains(key) else {
@@ -155,12 +175,37 @@ public enum SpecRunner {
             else { throw invalid("stack must be a sequence or null") }
         } else if expectedError != nil { stack = nil }
         else { throw invalid("Missing stack") }
+        let files: [String: String]
+        if let filesNode = node["files"] {
+            guard let mapping = filesNode.mapping, !mapping.isEmpty else {
+                throw invalid("files must be a nonempty mapping of relative paths to source text")
+            }
+            var entries: [String: String] = [:]
+            for pair in mapping {
+                guard pair.key.tag == Tag(.str), let path = pair.key.string,
+                      isFixturePath(path) else {
+                    throw invalid("files paths must be relative, without empty, ., or .. segments")
+                }
+                guard pair.value.tag == Tag(.str), let source = pair.value.string else {
+                    throw invalid("files entries must be source text strings")
+                }
+                entries[path] = source
+            }
+            files = entries
+        } else { files = [:] }
         let style = node["output"]?.scalar?.style
         return Case(
             name: nameText, code: source, output: outputText,
             exactOutput: style == .literal || style == .folded, stack: stack,
-            error: expectedError, confidence: confidence
+            error: expectedError, confidence: confidence, files: files
         )
+    }
+
+    private static func isFixturePath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.hasPrefix("/"),
+              !path.contains("\\"), !path.contains(":") else { return false }
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
     private static func value(_ node: Node) throws -> Value {

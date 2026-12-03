@@ -3,6 +3,8 @@ import Foundation
 public struct FunctionValue: Equatable, Sendable {
     internal let identity: UUID
     internal let name: String?
+    /// Marked with the definition colon; meaningful at a library's root scope.
+    internal let exported: Bool
     internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
     internal let outputs: FunctionOutputs
@@ -34,6 +36,25 @@ public struct FunctionValue: Equatable, Sendable {
 internal struct FunctionBody: Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
+    /// Directory of the defining source file; relative imports in the body
+    /// resolve against it.
+    var base: URL? = nil
+}
+
+/// A library's export table, bound by an import under the library name or an
+/// alias. Becomes a record of functions once anonymous records exist.
+public struct ModuleValue: Equatable, Sendable {
+    internal let identity: UUID
+    internal let name: String
+    internal let table: [String: Value]
+
+    public static func == (lhs: ModuleValue, rhs: ModuleValue) -> Bool {
+        lhs.identity == rhs.identity
+    }
+
+    public var description: String {
+        "<module \(name)>"
+    }
 }
 
 internal struct LexicalScope: Sendable {
@@ -45,8 +66,14 @@ internal struct FunctionContext: Sendable {
     var scopes: [Int: LexicalScope] = [0: LexicalScope(bindings: [:], parent: nil)]
     var nextScope = 1
     var activeCalls: [FunctionValue] = []
+    /// Loaded libraries by canonical path; imports reuse these export tables.
+    var loadedModules: [String: Value] = [:]
+    /// Canonical paths currently mid-load, for import cycle detection.
+    var activeLoads: [String] = []
+    /// Non-fatal channel: import-time library output diverts here.
+    var diagnostics = ""
 
-    mutating func makeScope(bindings: [String: Value], parent: Int) -> Int {
+    mutating func makeScope(bindings: [String: Value], parent: Int?) -> Int {
         let id = nextScope
         nextScope += 1
         scopes[id] = LexicalScope(bindings: bindings, parent: parent)
@@ -57,8 +84,9 @@ internal struct FunctionContext: Sendable {
     mutating func collect(stack: [Value]) {
         var reachable: Set<Int> = [0]
         var scopeQueue = [0]
-        var values = stack
+        var values = stack + Array(loadedModules.values)
         var functions: Set<UUID> = []
+        var modules: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
@@ -69,6 +97,8 @@ internal struct FunctionContext: Sendable {
                 switch value {
                 case .array(let elements):
                     values.append(contentsOf: elements)
+                case .module(let module) where modules.insert(module.identity).inserted:
+                    values.append(contentsOf: module.table.values)
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)
                     if reachable.insert(function.parentScope).inserted {

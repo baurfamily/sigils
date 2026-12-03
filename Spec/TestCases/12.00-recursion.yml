@@ -35,7 +35,7 @@ stack: [5]
 name: named self invocation computes factorial with private inputs
 confidence: medium
 code: |
-  {:factorial<1
+  {factorial<1
     ->n
     (? [n <= 1] 1)
     (? [n > 1] n n 1 - !! *)
@@ -58,7 +58,7 @@ stack: [99, 10]
 name: shared self invocation follows ordinary shared stack rules
 confidence: medium
 code: |
-  {:sum
+  {sum
     ->n
     n
     (? [n > 0] n 1 - !! +)
@@ -70,7 +70,7 @@ stack: [99, 10]
 name: ordinary parent calls can also recurse without changing lookup
 confidence: medium
 code: |
-  {:sum<1
+  {sum<1
     ->n
     n
     (? [n > 0] n 1 - !:sum +)
@@ -82,12 +82,12 @@ stack: [99, 10]
 name: mutual recursion resolves live siblings through their defining scope
 confidence: medium
 code: |
-  {:even<1
+  {even<1
     ->n
     (? [n == 0] .true)
     (? [n > 0] n 1 - !:odd)
   }>1
-  {:odd<1
+  {odd<1
     ->n
     (? [n == 0] .false)
     (? [n > 0] n 1 - !:even)
@@ -104,7 +104,7 @@ commentary: |
   the original function, whose base case returns 7. Its !! calls must continue
   invoking that original identity, not look up the rebound name original.
 code: |
-  {:original<1
+  {original<1
     ->n
     (? [n == 0] 7)
     (? [n > 0] n 1 - !!)
@@ -118,9 +118,9 @@ stack: [7]
 name: self invocation in a helper targets the helper rather than its container
 confidence: medium
 code: |
-  {:outer<1
+  {outer<1
     ->n
-    {:inner<1
+    {inner<1
       ->remaining
       remaining
       (? [remaining > 0] remaining 1 - !! +)
@@ -134,7 +134,7 @@ stack: [106]
 name: a named function receives no implicit local binding of its own name
 confidence: medium
 code: |
-  {:self<0 !self }>0
+  {self<0 !self }>0
   99 !self
 error: unknown-function
 stack: [99]
@@ -145,8 +145,8 @@ commentary: |
   outer is bound at root, while inner is bound in an invocation scope of outer.
   From inner, :outer reads that invocation scope, not root or an implicit self.
 code: |
-  {:outer<0
-    {:inner<0 !:outer }>0
+  {outer<0
+    {inner<0 !:outer }>0
     !inner
   }>0
   99 !outer
@@ -156,9 +156,9 @@ stack: [99]
 name: a nested helper can call its root bound container explicitly
 confidence: medium
 code: |
-  {:outer<1
+  {outer<1
     ->n
-    {:inner<1 1 - !::outer }>1
+    {inner<1 1 - !::outer }>1
     (? [n == 0] 7)
     (? [n > 0] n !inner)
   }>1
@@ -169,10 +169,10 @@ stack: [99, 7]
 name: a helper can call a container alias explicitly bound in its parent scope
 confidence: medium
 code: |
-  {:outer<1
+  {outer<1
     ->n
     :outer ->container
-    {:inner<1 1 - !:container }>1
+    {inner<1 1 - !:container }>1
     (? [n == 0] 7)
     (? [n > 0] n !inner)
   }>1
@@ -183,7 +183,7 @@ stack: [99, 7]
 name: self invocation preserves copied input contracts
 confidence: medium
 code: |
-  {:sum?<1
+  {sum?<1
     ->n
     (? [n == 0] 0)
     (? [n > 0]
@@ -198,7 +198,7 @@ stack: [99, 3, 6]
 name: bounded self invocation preserves array and collection contracts
 confidence: medium
 code: |
-  {:countdown<|
+  {countdown<|
     ->n
     n
     (? [n > 0] n 1 - !!)
@@ -210,7 +210,7 @@ stack: [[3, [2, [1, [0]]]]]
 name: marked self invocation consumes the selected input segment
 confidence: medium
 code: |
-  {:sum<|
+  {sum<|
     ->n
     n
     (? [n > 0]
@@ -225,7 +225,7 @@ stack: [99, 6]
 name: marked self invocation still rejects shared input functions
 confidence: medium
 code: |
-  {:shared |!! }
+  {shared |!! }
   99 !shared
 error: type-error
 stack: [99]
@@ -234,7 +234,7 @@ name: a self fallback computes lazily using the current function
 confidence: medium
 code: |
   0 ->calls
-  {:choose<0
+  {choose<0
     :calls 1 + ->:calls
     :calls ->iteration
     (? [iteration == 1] .null ~!!)
@@ -247,7 +247,7 @@ stack: [99, 7, 2]
 name: a self fallback cannot borrow required inputs from its caller
 confidence: medium
 code: |
-  {:needs<1 .null ~!! }>1
+  {needs<1 .null ~!! }>1
   99 1 !needs
 error: stack-underflow
 stack: [99]
@@ -255,7 +255,7 @@ stack: [99]
 name: unbounded recursion fails with a language error and no partial private return
 confidence: medium
 code: |
-  {:forever<0 !! }>0
+  {forever<0 !! }>0
   99 !forever
 error: type-error
 stack: [99]
@@ -263,7 +263,7 @@ stack: [99]
 name: recursive private failures retain output and consume transferred inputs
 confidence: medium
 code: |
-  {:fail<1
+  {fail<1
     ->n
     n !print
     (? [n > 0] n 1 - !!)
@@ -280,7 +280,7 @@ stack: [99]
 name: recursive shared failures preserve the failing working stack
 confidence: medium
 code: |
-  {:fail
+  {fail
     ->n
     n
     (? [n > 0] n 1 - !!)
@@ -293,7 +293,7 @@ stack: [99, 2, 1, 0]
 name: loops do not change the current function for self invocation
 confidence: medium
 code: |
-  {:sum<1
+  {sum<1
     ->n
     0
     (? [n > 0]

@@ -1040,11 +1040,15 @@ fileprivate struct Parser: Sendable {
         let opening = position
         position += 1
         var name: String?
+        var exported = false
         if position < characters.count, characters[position] == ":" {
             position += 1
             guard position < characters.count, isIdentifierStart(characters[position]) else {
                 throw error("Attach a function name to the definition colon")
             }
+            name = identifier()
+            exported = true
+        } else if position < characters.count, isIdentifierStart(characters[position]) {
             name = identifier()
         }
         var copiesInputs = false
@@ -1087,7 +1091,8 @@ fileprivate struct Parser: Sendable {
             throw error("Shared-stack functions do not declare an output count")
         }
         return FunctionValue(
-            identity: UUID(), name: name, inputs: inputs, copiesInputs: copiesInputs,
+            identity: UUID(), name: name, exported: exported, inputs: inputs,
+            copiesInputs: copiesInputs,
             outputs: outputs,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd])),

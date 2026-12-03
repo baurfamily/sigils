@@ -1,4 +1,4 @@
-{:batch10<|
+{batch10<|
   !{<10 }>| ->batch
   |< ->tail
   batch tail

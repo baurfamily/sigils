@@ -1,4 +1,4 @@
-{:appendBatch
+{appendBatch
   @-1 ->batches
   |< ->batch
   batches !{<| batch }>|

@@ -1,4 +1,4 @@
-{:makeMovingAverage3<1
+{makeMovingAverage3<1
   ->window
 
   {<1

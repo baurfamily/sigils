@@ -1,4 +1,4 @@
-{:fibonacci<1
+{fibonacci<1
   ->n
   (? [n <= 1] n)
   (? [n > 1]

@@ -1,4 +1,4 @@
-{:makeFibonacci<0
+{makeFibonacci<0
   0 ->previous
   1 ->current
 

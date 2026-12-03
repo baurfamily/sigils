@@ -1,4 +1,4 @@
-{:makeDefault<0
+{makeDefault<0
   "computing default" !print
   42
 }>1

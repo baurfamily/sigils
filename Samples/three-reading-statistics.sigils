@@ -1,4 +1,4 @@
-{:summarizeThree<|
+{summarizeThree<|
   ->third ->second ->first
 
   first ->minimum
@@ -12,7 +12,7 @@
   maximum minimum -
 }>|
 
-{:printSummary<|
+{printSummary<|
   ->range ->mean
   "mean" !print
   mean !print

@@ -1,9 +1,9 @@
-{:append<2
+{append<2
   ->item
   !{<| item }>|
 }>1
 
-{:splitOn5<1
+{splitOn5<1
   | |< ->groups
   | |< ->current
 

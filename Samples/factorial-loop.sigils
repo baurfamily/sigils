@@ -1,4 +1,4 @@
-{:factorial<1
+{factorial<1
   ->n
   1 ->product
   1 ->factor

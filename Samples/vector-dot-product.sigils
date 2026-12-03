@@ -1,4 +1,4 @@
-{:dot3<2
+{dot3<2
   ->right ->left
 
   left !{<| }>3 ->lz ->ly ->lx

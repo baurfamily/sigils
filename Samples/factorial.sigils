@@ -1,4 +1,4 @@
-{:makeFactorial<0
+{makeFactorial<0
   0 ->index
   1 ->product
 

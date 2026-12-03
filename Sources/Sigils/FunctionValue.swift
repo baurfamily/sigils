@@ -3,6 +3,8 @@ import Foundation
 public struct FunctionValue: Equatable, Sendable {
     internal let identity: UUID
     internal let name: String?
+    /// Marked with the definition colon; meaningful at a library's root scope.
+    internal let exported: Bool
     internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
     internal let outputs: FunctionOutputs

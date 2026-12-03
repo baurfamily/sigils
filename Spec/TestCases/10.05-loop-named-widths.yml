@@ -10,7 +10,7 @@ commentary: |
   returns the accumulated batches; the function's >1 returns that array directly.
   The source binding remains unchanged after both consuming calls.
 code: |
-  {:makeBatcher<1
+  {makeBatcher<1
     ->batch_size
     {<1
       (<batch_size
@@ -82,7 +82,7 @@ stack: [1]
 name: captured and parent-scoped names retain ordinary snapshot and live lookup
 confidence: medium
 code: |
-  {:make<1
+  {make<1
     ->width
     {<1 (<width !print) }>0
     {<1 (<:width !print) }>0
@@ -103,7 +103,7 @@ name: root-scoped names resolve the current root value
 confidence: medium
 code: |
   2 ->width
-  {:walk<1 (<::width !print) }>0
+  {walk<1 (<::width !print) }>0
   3 ->width
   | 1 2 3 4 |< !walk
 output: |

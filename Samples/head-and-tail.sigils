@@ -1,4 +1,4 @@
-{:headAndTail<|
+{headAndTail<|
   ->head
   |< ->tail
   | head |<

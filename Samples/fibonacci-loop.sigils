@@ -1,4 +1,4 @@
-{:fibonacci<1
+{fibonacci<1
   ->remaining
   0 ->previous
   1 ->current

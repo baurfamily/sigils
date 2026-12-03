@@ -1,13 +1,13 @@
 # Function behavior for designer review; runtime support is not implemented yet.
 # All cases are medium confidence and therefore enforced by the spec runner.
-# Review convention: {:name ...} defines a function in its current lexical scope.
+# Review convention: {name ...} defines a function in its current lexical scope.
 # Private functions declare >N outputs; shared functions omit that annotation.
 ---
 name: defining a function does not execute its body
 confidence: medium
 code: |
   99
-  {:example<0
+  {example<0
     "not printed during definition" !print
   }>0
 output:
@@ -16,7 +16,7 @@ stack: [99]
 name: shared function operates on the caller stack
 confidence: medium
 code: |
-  {:sum
+  {sum
     +
   }
   99 10 20 !sum
@@ -26,7 +26,7 @@ stack: [99, 30]
 name: consuming private function takes the top input values
 confidence: medium
 code: |
-  {:sum<2
+  {sum<2
     +
   }>1
   99 10 20 !sum
@@ -36,7 +36,7 @@ stack: [99, 30]
 name: copied private function preserves its original inputs
 confidence: medium
 code: |
-  {:sum?<2
+  {sum?<2
     +
   }>1
   99 10 20 !sum
@@ -46,7 +46,7 @@ stack: [99, 10, 20, 30]
 name: private input order preserves left and right operands
 confidence: medium
 code: |
-  {:difference<2
+  {difference<2
     -
   }>1
   99 10 3 !difference
@@ -56,7 +56,7 @@ stack: [99, 7]
 name: copied input order preserves left and right operands
 confidence: medium
 code: |
-  {:difference?<2
+  {difference?<2
     -
   }>1
   99 10 3 !difference
@@ -69,7 +69,7 @@ commentary: |
   Proposed return rule: append the top N private values bottom-to-top, discarding
   the rest of the working stack. Returned values must not be reversed.
 code: |
-  {:pair<0
+  {pair<0
     1 2 3
   }>2
   99 !pair
@@ -79,7 +79,7 @@ stack: [99, 2, 3]
 name: consuming function with zero outputs discards its working stack
 confidence: medium
 code: |
-  {:discard<2
+  {discard<2
     30
   }>0
   99 10 20 !discard
@@ -89,7 +89,7 @@ stack: [99]
 name: copied function with zero outputs preserves the caller stack
 confidence: medium
 code: |
-  {:inspect?<2
+  {inspect?<2
     +
     !print
   }>0
@@ -101,7 +101,7 @@ stack: [99, 10, 20]
 name: a function can produce more outputs than inputs
 confidence: medium
 code: |
-  {:pair<0
+  {pair<0
     10 20
   }>2
   !pair
@@ -111,7 +111,7 @@ stack: [10, 20]
 name: function output remains in execution order
 confidence: medium
 code: |
-  {:greet<0
+  {greet<0
     "inside" !print
   }>0
   "before" !print
@@ -126,7 +126,7 @@ stack: []
 name: private function can return a null value
 confidence: medium
 code: |
-  {:divide<2
+  {divide<2
     /
   }>1
   99 1 0 !divide
@@ -137,7 +137,7 @@ name: bare variables capture their values at definition time
 confidence: medium
 code: |
   10 ->x
-  {:read<0
+  {read<0
     x
   }>1
   20 ->x
@@ -149,7 +149,7 @@ name: local writes do not change captured defaults or parent bindings
 confidence: medium
 code: |
   10 ->x
-  {:increment<0
+  {increment<0
     x 1 + ->x
     x
   }>1
@@ -271,7 +271,7 @@ code: |
   }>1 ->makeInspector
   !makeInspector ->inspect
   200 ->x
-  {:caller<0
+  {caller<0
     999 ->x
     !inspect
   }>2
@@ -285,7 +285,7 @@ code: |
   {<0
     10
   }>1 ->ten
-  {:apply<1
+  {apply<1
     ->callback
     !callback
   }>1
@@ -316,7 +316,7 @@ name: shared stack does not imply shared variable bindings
 confidence: medium
 code: |
   10 ->x
-  {:local
+  {local
     20 ->x
     x
   }
@@ -329,7 +329,7 @@ name: explicit parent read observes the current outer binding
 confidence: medium
 code: |
   10 ->x
-  {:read<0
+  {read<0
     :x
   }>1
   20 ->x
@@ -341,7 +341,7 @@ name: explicit parent write modifies the live outer binding
 confidence: medium
 code: |
   10 ->x
-  {:increment<0
+  {increment<0
     :x 1 + ->:x
   }>0
   !increment !increment
@@ -353,7 +353,7 @@ name: bare captured value and explicit parent value are distinct views
 confidence: medium
 code: |
   10 ->x
-  {:views<0
+  {views<0
     x :x
   }>2
   20 ->x
@@ -365,9 +365,9 @@ name: nested function captures its immediate defining scope
 confidence: medium
 code: |
   1 ->x
-  {:outer<0
+  {outer<0
     10 ->x
-    {:inner<0
+    {inner<0
       x
     }>1
     20 ->x
@@ -382,9 +382,9 @@ name: parent and root access select different lexical environments
 confidence: medium
 code: |
   1 ->x
-  {:outer<0
+  {outer<0
     10 ->x
-    {:inner<0
+    {inner<0
       :x ::x
     }>2
     !inner
@@ -397,9 +397,9 @@ name: parent and root writes update their selected environments
 confidence: medium
 code: |
   1 ->x
-  {:outer<0
+  {outer<0
     10 ->x
-    {:inner<0
+    {inner<0
       :x 1 + ->:x
       ::x 1 + ->::x
     }>0
@@ -414,12 +414,12 @@ stack: [11, 2]
 name: parent access follows the defining scope rather than the caller
 confidence: medium
 code: |
-  {:outer<0
+  {outer<0
     10 ->x
-    {:reader<0
+    {reader<0
       :x
     }>1
-    {:caller<0
+    {caller<0
       20 ->x
       !reader
     }>1
@@ -433,7 +433,8 @@ name: nested named definitions do not escape their defining call
 confidence: medium
 commentary: |
   The first pass has nested named calls, not escaping function values. The colon
-  in a named definition does not register it in the parent or root environment.
+  export marker does not register a definition in the parent or root
+  environment; it is inert outside an imported file's root (see Spec/imports.md).
 code: |
   {:outer<0
     {:inner<0
@@ -450,7 +451,7 @@ stack: [10]
 name: insufficient consuming inputs fail before ownership transfer
 confidence: medium
 code: |
-  {:sum<2
+  {sum<2
     +
   }>1
   10 !sum
@@ -461,7 +462,7 @@ stack: [10]
 name: insufficient copied inputs preserve the caller stack
 confidence: medium
 code: |
-  {:sum?<2
+  {sum?<2
     +
   }>1
   10 !sum
@@ -472,7 +473,7 @@ stack: [10]
 name: consuming private inputs remain consumed when the body fails
 confidence: medium
 code: |
-  {:fail<2
+  {fail<2
     "before failure" !print
     + +
   }>1
@@ -486,7 +487,7 @@ stack: [99]
 name: copied private failure discards working state but preserves inputs
 confidence: medium
 code: |
-  {:fail?<2
+  {fail?<2
     "before failure" !print
     + +
   }>1
@@ -500,7 +501,7 @@ stack: [99, 10, 20]
 name: shared function failure retains successful stack changes
 confidence: medium
 code: |
-  {:fail
+  {fail
     "before failure" !print
     + +
   }
@@ -517,7 +518,7 @@ commentary: |
   Proposed validation: require N working-stack values before appending any
   declared results. Consumed inputs still belong to the failed private call.
 code: |
-  {:tooFew<1
+  {tooFew<1
     !print
     30
   }>2
@@ -534,7 +535,7 @@ commentary: |
   binding remains changed after failure needs direct interpreter-state tests.
 code: |
   10 ->x
-  {:fail<0
+  {fail<0
     20 ->:x
     :x !print
     +
@@ -548,7 +549,7 @@ stack: [99]
 name: reading an absent parent binding reports undefined variable
 confidence: medium
 code: |
-  {:read<0
+  {read<0
     :missing
   }>1
   99 !read

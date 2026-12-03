@@ -7,7 +7,7 @@
 name: bounded consuming function transfers its entire input segment
 confidence: medium
 code: |
-  {:sum<| + }>1
+  {sum<| + }>1
   99 | 10 20 |!sum
 output:
 stack: [99, 30]
@@ -15,7 +15,7 @@ stack: [99, 30]
 name: bounded inputs preserve ordinary left and right operand order
 confidence: medium
 code: |
-  {:difference<| - }>1
+  {difference<| - }>1
   99 | 10 3 |!difference
 output:
 stack: [99, 7]
@@ -26,7 +26,7 @@ commentary: |
   The private stack starts as 1, 2, 3. The empty body leaves it unchanged,
   but }>1 returns only 3; 1 and 2 are discarded, not restored to the caller.
 code: |
-  {:top<| }>1
+  {top<| }>1
   99 | 1 2 3 |!top
 output:
 stack: [99, 3]
@@ -34,7 +34,7 @@ stack: [99, 3]
 name: consuming an empty bounded segment provides an empty private stack
 confidence: medium
 code: |
-  {:produce<| 7 }>1
+  {produce<| 7 }>1
   99 | |!produce
 output:
 stack: [99, 7]
@@ -42,7 +42,7 @@ stack: [99, 7]
 name: zero returns discard all consumed bounded input values
 confidence: medium
 code: |
-  {:discard<| }>0
+  {discard<| }>0
   99 | 1 2 3 |!discard
 output:
 stack: [99]
@@ -53,7 +53,7 @@ commentary: |
   + consumes private copies of 10 and 20. Its returned 30 is appended above
   the original segment's retained marker, so collection includes all three.
 code: |
-  {:sum?<| + }>1
+  {sum?<| + }>1
   99 | 10 20 |!sum
   |>items
   items
@@ -63,7 +63,7 @@ stack: [99, [10, 20, 30]]
 name: copying an empty segment preserves its marker for collection
 confidence: medium
 code: |
-  {:produce?<| 7 }>1
+  {produce?<| 7 }>1
   99 | |!produce
   |>items
   items
@@ -73,7 +73,7 @@ stack: [99, [7]]
 name: copied bounded function with no returns preserves its original segment
 confidence: medium
 code: |
-  {:inspect?<|
+  {inspect?<|
     "inspect" !print
   }>0
   99 | 10 20 |!inspect
@@ -85,7 +85,7 @@ stack: [99, [10, 20]]
 name: bounded consumption stops at the nearest marker and preserves the outer segment
 confidence: medium
 code: |
-  {:sum<| + }>1
+  {sum<| + }>1
   99 | 1 | 10 20 |!sum
   |<
 output:
@@ -97,7 +97,7 @@ commentary: |
   All three values enter the private stack. + only adds the top two, producing
   30 above 99; }>1 returns 30 and discards 99. <| does not imply a reduction.
 code: |
-  {:sum<| + }>1
+  {sum<| + }>1
   99 10 20 |!sum
 output:
 stack: [30]
@@ -108,7 +108,7 @@ commentary: |
   The private copy contains 99, 10, 20. + adds only 10 and 20; }>1 returns 30
   and discards the private 99. All three original caller values remain.
 code: |
-  {:sum?<| + }>1
+  {sum?<| + }>1
   99 10 20 |!sum
 output:
 stack: [99, 10, 20, 30]
@@ -119,7 +119,7 @@ commentary: |
   Printing entered proves that empty input is accepted and the body starts.
   The subsequent ->value fails because no private input value is available.
 code: |
-  {:inspect<|
+  {inspect<|
     "entered" !print
     ->value
   }>0
@@ -134,7 +134,7 @@ commentary: |
   Printing entered proves that empty input is accepted and the body starts.
   The subsequent ->value fails because the copied private stack is empty.
 code: |
-  {:inspect?<|
+  {inspect?<|
     "entered" !print
     ->value
   }>0
@@ -150,7 +150,7 @@ commentary: |
   because it needs two operands. Output already printed survives, but neither
   the transferred inputs nor the removed marker are restored to the caller.
 code: |
-  {:fail<|
+  {fail<|
     "before" !print
     ->last
     +
@@ -168,7 +168,7 @@ commentary: |
   but }>1 requires one value to return, so returning fails with stack-underflow.
   The consumed inputs are not restored; only the caller's earlier 99 remains.
 code: |
-  {:few<| ->a ->b }>1
+  {few<| ->a ->b }>1
   99 | 10 20 |!few
 error: stack-underflow
 stack: [99]
@@ -181,7 +181,7 @@ commentary: |
   The original values and marker must also survive. Direct interpreter tests
   should verify that state after failure; these cases do not encode raw markers.
 code: |
-  {:fail?<|
+  {fail?<|
     "before" !print
     ->last
     +
@@ -197,7 +197,7 @@ commentary: |
   They are appended above the preserved originals; collection includes both
   the original three values and the two returned copies.
 code: |
-  {:pair?<| }>2
+  {pair?<| }>2
   99 | 10 20 30 |!pair
   |>items
   items
@@ -207,7 +207,7 @@ stack: [99, [10, 20, 30, 20, 30]]
 name: consuming bounded return selection preserves existing output order
 confidence: medium
 code: |
-  {:pair<| }>2
+  {pair<| }>2
   99 | 10 20 30 |!pair
 output:
 stack: [99, 20, 30]

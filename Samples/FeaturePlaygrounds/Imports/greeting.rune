@@ -1,0 +1,8 @@
+{exclaim<1
+  "!" +
+}>1
+
+{:greet<1
+  ->name
+  "Hello, " name + !exclaim
+}>1

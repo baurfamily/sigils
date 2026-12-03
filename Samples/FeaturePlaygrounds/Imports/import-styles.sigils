@@ -1,0 +1,12 @@
+&greeting
+&shapes
+&shapes/square =>sq
+&:stats
+
+"world" !greeting:greet !print
+
+3 !shapes:circle:area !print
+4 !shapes:square:area !print
+5 !sq:area !print
+
+| 3 6 9 |!stats:mean !print

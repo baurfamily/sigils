@@ -1,0 +1,9 @@
+{:mean<1
+  0 ->total
+  0 ->count
+  (->value
+    value total + ->total
+    count 1 + ->count
+  )
+  total count /
+}>1

@@ -54,6 +54,28 @@ import Testing
     #expect(run.result.stack.map(\.text) == ["99"])
 }
 
+@Test func debuggingStepsOverRecursiveCallsWithoutReplayingTheirEffects() {
+    var run = DebugRun(source: """
+    {:sum<1
+      ->n
+      n !print
+      n
+      (? [n > 0] n 1 - !! +)
+    }>1
+    99 3 !sum
+    !print
+    """)
+    run.runToLine(7)
+    run.stepLine()
+    #expect(run.nextLocation?.line == 8)
+    #expect(run.result.output == "3\n2\n1\n0\n")
+    #expect(run.result.stack.map(\.text) == ["6", "99"])
+    run.stepInstruction()
+    #expect(run.result.output == "3\n2\n1\n0\n6\n")
+    #expect(run.result.stack.map(\.text) == ["99"])
+    #expect(run.isFinished)
+}
+
 @Test func debuggingStepsOverAConditionalAndHighlightsItsSelectedBodyFailure() {
     var run = DebugRun(source: "99\n!(? .true {\n  1 + \"bad\" +\n})\n100")
     run.stepInstruction()
@@ -71,6 +93,17 @@ import Testing
     #expect(run.isFinished)
     #expect(run.result.output == "1\n")
     #expect(run.result.stack.isEmpty)
+    #expect(run.failureLocation?.line == 4)
+    #expect(run.failureLocation?.column == 3)
+}
+
+@Test func debuggingDefaultsPreservesCallerValuesAndHighlightsTheFallbackFailure() {
+    var run = DebugRun(source: "99 .null\n~!{<0\n  7 !print\n  !missing\n}>1\n100")
+    run.runToLine(2)
+    run.stepInstruction()
+    #expect(run.isFinished)
+    #expect(run.result.output == "7\n")
+    #expect(run.result.stack.map(\.text) == ["null", "99"])
     #expect(run.failureLocation?.line == 4)
     #expect(run.failureLocation?.column == 3)
 }

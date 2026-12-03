@@ -41,6 +41,7 @@ public enum ErrorCode: String, Sendable {
     case syntaxError = "syntax-error"
     case stackUnderflow = "stack-underflow"
     case typeError = "type-error"
+    case invalidContext = "invalid-context"
     case numericOverflow = "numeric-overflow"
     case unknownFunction = "unknown-function"
     case undefinedVariable = "undefined-variable"
@@ -220,28 +221,14 @@ fileprivate struct Parser: Sendable {
 
     mutating func instruction(output: inout String) throws(LanguageError) {
         switch characters[position] {
-        case ".":
-            let name = try dotName()
-            stack.append(try dotValue(name))
-        case "[":
-            let expression = try bracketedExpression(depth: 0)
-            stack.append(try evaluateExpression(expression))
+        case ".", "[", "{", ":":
+            try pushValueInstruction()
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
             } else {
                 try loop(segmentInput: false, output: &output)
             }
-        case "{":
-            let function = try functionDefinition()
-            if let name = function.name {
-                try bind(.function(function), named: name, in: scopeID)
-            } else {
-                stack.append(.function(function))
-            }
-        case ":":
-            let reference = try scopedName()
-            stack.append(try variable(named: reference.name, in: reference.scope))
         case "?":
             position += 1
             if position < characters.count, characters[position] == "[" {
@@ -259,7 +246,7 @@ fileprivate struct Parser: Sendable {
         case "-" where position + 1 < characters.count && characters[position + 1] == ">":
             try store(consuming: true)
         case "-" where position + 1 < characters.count && isDigit(characters[position + 1]):
-            stack.append(try scalar())
+            try pushValueInstruction()
         case "+", "-", "*", "/":
             try applyPostfixOperation()
         case "|" where position + 1 < characters.count && characters[position + 1] == "|":
@@ -276,6 +263,32 @@ fileprivate struct Parser: Sendable {
             try applyPostfixOperation()
         case "!":
             try call(segmentInput: false, output: &output)
+        case "~":
+            try defaultValue(output: &output)
+        default:
+            try pushValueInstruction()
+        }
+    }
+
+    // Value construction must finish before recursive dispatch retains this frame.
+    mutating func pushValueInstruction() throws(LanguageError) {
+        switch characters[position] {
+        case ".":
+            let name = try dotName()
+            stack.append(try dotValue(name))
+        case "[":
+            let expression = try bracketedExpression(depth: 0)
+            stack.append(try evaluateExpression(expression))
+        case "{":
+            let function = try functionDefinition()
+            if let name = function.name {
+                try bind(.function(function), named: name, in: scopeID)
+            } else {
+                stack.append(.function(function))
+            }
+        case ":":
+            let reference = try scopedName()
+            stack.append(try variable(named: reference.name, in: reference.scope))
         default:
             if isIdentifierStart(characters[position]) {
                 let name = identifier()
@@ -286,26 +299,44 @@ fileprivate struct Parser: Sendable {
         }
     }
 
-    mutating func call(segmentInput: Bool, output: inout String) throws(LanguageError) {
+    @discardableResult
+    mutating func call(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
+            return .shared
+        }
+        try invoke(function, segmentInput: segmentInput, output: &output)
+        return function.outputs
+    }
+
+    mutating func resolveCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue? {
         position += 1
+        if position < characters.count, characters[position] == "!" {
+            position += 1
+            guard let function = context.activeCalls.last else {
+                throw error("Self invocation requires an active function", code: .invalidContext)
+            }
+            return function
+        }
         if position < characters.count, characters[position] == "(" {
             let origin = stack.nextOrigin
-            guard try conditional(output: &output) else { return }
+            guard try conditional(output: &output) else { return nil }
             guard let function = stack.producedCallable(since: origin) else {
                 throw error("Conditional invocation requires exactly one new callable on top",
                             code: .typeError)
             }
             stack.removeLast()
-            try invoke(function, segmentInput: segmentInput, output: &output)
-            return
+            return function
         }
         if position < characters.count, characters[position] == "{" {
             let function = try functionDefinition()
             guard function.name == nil else {
                 throw error("An immediate call requires an anonymous function")
             }
-            try invoke(function, segmentInput: segmentInput, output: &output)
-            return
+            return function
         }
         let reference: (name: String, scope: Int)
         if position < characters.count, characters[position] == ":" {
@@ -325,6 +356,7 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.popLast()
             if value != .null { output += value.description + "\n" }
+            return nil
         } else {
             guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
                 throw error("Unknown function !\(reference.name)", code: .unknownFunction)
@@ -332,8 +364,73 @@ fileprivate struct Parser: Sendable {
             guard case .function(let function) = value else {
                 throw error("!\(reference.name) requires a function value", code: .typeError)
             }
-            try invoke(function, segmentInput: segmentInput, output: &output)
+            return function
         }
+    }
+
+    mutating func defaultValue(output: inout String) throws(LanguageError) {
+        position += 1
+        skipWhitespace()
+        guard position < characters.count else { throw error("Expected a fallback after ~") }
+        let needed = stack.last == nil || stack.last == .null
+        let value: Value
+        if characters[position] == "!" {
+            let range = try defaultCallRange()
+            guard needed else { return }
+            value = try evaluateDefaultCall(range, output: &output)
+        } else {
+            let expression = try expressionOperand(depth: 0)
+            guard needed else { return }
+            value = try evaluateExpression(expression)
+        }
+        _ = stack.popLast()
+        stack.append(value)
+    }
+
+    mutating func defaultCallRange() throws(LanguageError) -> Range<Int> {
+        let start = position
+        position += 1
+        guard position < characters.count else { throw error("Attach a fallback function to !") }
+        if characters[position] == "!" {
+            position += 1
+        } else if characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("An immediate fallback call requires an anonymous function")
+            }
+        } else {
+            guard isIdentifierStart(characters[position]) || characters[position] == ":" else {
+                throw error("A fallback call requires a named or anonymous function")
+            }
+            _ = try expressionOperand(depth: 0)
+        }
+        return start..<position
+    }
+
+    mutating func evaluateDefaultCall(
+        _ range: Range<Int>, output: inout String
+    ) throws(LanguageError) -> Value {
+        guard context.activeCalls.count < 16 else {
+            throw error("Computed default call depth exceeds 16 levels", code: .typeError)
+        }
+        var child = Parser(
+            body: FunctionBody(characters: characters, locations: locations),
+            stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        defer { context = child.context }
+        child.position = range.lowerBound
+        child.instructionStart = range.lowerBound
+        let outputs = try child.call(segmentInput: false, output: &output)
+        guard child.stack.segmentCount > 0 else {
+            throw error("A fallback call produced no result", code: .stackUnderflow)
+        }
+        if case .shared = outputs {
+            return child.stack[child.stack.count - 1]
+        }
+        guard child.stack.count == 1 else {
+            throw error("An explicitly declared fallback must return exactly one value", code: .typeError)
+        }
+        return child.stack[0]
     }
 
     mutating func collectSegment() throws(LanguageError) {
@@ -738,6 +835,7 @@ fileprivate struct Parser: Sendable {
         guard !segmentInput || !repeating else {
             throw error("Repetition loops do not select a collection source")
         }
+        let batchSize = try loopBatchSize(before: end, repeating: repeating)
         var label: String?
         if repeating, position < end, characters[position] == ":" {
             position += 1
@@ -821,8 +919,7 @@ fileprivate struct Parser: Sendable {
         var next = 0
         while repeating || next < source.count {
             if !repeating {
-                child.stack.append(source[next])
-                next += 1
+                child.appendLoopBatch(from: source, next: &next, limit: batchSize)
             }
             try child.executeBody(body, output: &output)
             if let transfer = child.loopTransfer, transfer.target != frame {
@@ -835,6 +932,36 @@ fileprivate struct Parser: Sendable {
         }
         try child.retainLoopValues(returns, at: savedStart)
         try returnValues(child.stack, outputs: returns, segmentOutput: segmentInput)
+    }
+
+    // Keep batch parsing and slicing temporaries off the recursive loop execution frame.
+    mutating func loopBatchSize(before end: Int, repeating: Bool) throws(LanguageError) -> Int {
+        guard position < end, characters[position] == "<" else { return 1 }
+        guard !repeating else { throw error("Repetition loops do not accept a batch size") }
+        position += 1
+        if position < end, isIdentifierStart(characters[position]) || characters[position] == ":" {
+            let reference = try scopedName()
+            let value = try variable(named: reference.name, in: reference.scope)
+            guard case .number(let number) = value, let size = Int(exactly: number), size != 0 else {
+                throw error("Loop batch sizes must be nonzero whole numbers representable as integers",
+                            code: .typeError)
+            }
+            return size
+        }
+        let size = try functionCount(allowNegative: true)
+        guard size != 0 else { throw error("Loop batch sizes must be nonzero integers") }
+        return size
+    }
+
+    mutating func appendLoopBatch(from source: [Value], next: inout Int, limit: Int) {
+        let size = Int(min(limit.magnitude, UInt(source.count - next)))
+        let end = next + size
+        if limit < 0 {
+            stack.append(contentsOf: source[(source.count - end)..<(source.count - next)].reversed())
+        } else {
+            stack.append(contentsOf: source[next..<end])
+        }
+        next = end
     }
 
     mutating func retainLoopValues(
@@ -965,13 +1092,17 @@ fileprivate struct Parser: Sendable {
         )
     }
 
-    mutating func functionCount() throws(LanguageError) -> Int {
+    mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
         let start = position
+        if allowNegative, position < characters.count, characters[position] == "-" { position += 1 }
+        let digits = position
         while position < characters.count, isDigit(characters[position]) { position += 1 }
-        guard position > start, let count = Int(String(characters[start..<position])),
+        guard position > digits, let count = Int(String(characters[start..<position])),
               position == characters.count
                 || (characters[position] != "." && !isIdentifierStart(characters[position])) else {
-            throw error("Function counts must be attached nonnegative integers")
+            throw error(allowNegative
+                ? "Loop batch sizes must be attached nonzero integers"
+                : "Function counts must be attached nonnegative integers")
         }
         return count
     }
@@ -979,12 +1110,38 @@ fileprivate struct Parser: Sendable {
     mutating func invoke(
         _ function: FunctionValue, segmentInput: Bool, output: inout String
     ) throws(LanguageError) {
-        guard !context.activeCalls.contains(function.identity), context.activeCalls.count < 128 else {
-            throw error("Recursive calls and call depths over 128 are not supported", code: .typeError)
+        guard context.activeCalls.count < 128 else {
+            throw error("Call depth exceeds 128 active frames", code: .typeError)
+        }
+        // Recursive re-entry needs a lower limit on small native worker stacks.
+        guard context.activeCalls.count < 16 || !context.activeCalls.contains(function) else {
+            throw error("Recursive calls cannot start at 16 or more active function frames",
+                        code: .typeError)
         }
         guard context.scopes[function.parentScope] != nil else {
             throw error("The function's defining scope is unavailable", code: .undefinedVariable)
         }
+        let childStack = try functionInputStack(function, segmentInput: segmentInput)
+        let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
+        context.activeCalls.append(function)
+        var child = Parser(body: function.body, stack: childStack, context: context, scopeID: childScope)
+        defer {
+            context = child.context
+            context.activeCalls.removeLast()
+            if case .shared = function.inputs { stack = child.stack }
+        }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            try child.instruction(output: &output)
+        }
+        try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
+    }
+
+    // Keep input-selection temporaries off the recursive invocation frame.
+    mutating func functionInputStack(
+        _ function: FunctionValue, segmentInput: Bool
+    ) throws(LanguageError) -> EvaluationStack {
         let childStack: EvaluationStack
         switch function.inputs {
         case .fixed(let count) where segmentInput:
@@ -1022,20 +1179,7 @@ fileprivate struct Parser: Sendable {
             }
             childStack = stack
         }
-        let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
-        context.activeCalls.append(function.identity)
-        var child = Parser(body: function.body, stack: childStack, context: context, scopeID: childScope)
-        defer {
-            context = child.context
-            context.activeCalls.removeLast()
-            if case .shared = function.inputs { stack = child.stack }
-        }
-        while let next = child.nextPosition {
-            child.position = next
-            child.instructionStart = next
-            try child.instruction(output: &output)
-        }
-        try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
+        return childStack
     }
 
     mutating func returnValues(

@@ -1,0 +1,280 @@
+# Loop-only <N supplies up to |N| raw source values per iteration, with no padding.
+# N is an attached nonzero integer; omitted input width means <1.
+# Negative N reverses the whole source's normal traversal before batching.
+# Initialization, carry, scope, and whole-source ownership are unchanged.
+# Carried values remain ordinary working-stack entries below each incoming batch.
+---
+name: seven array elements form a batch of five and a batch of two
+confidence: medium
+commentary: |
+  The empty array is initial carried state. @-1 moves it from the bottom
+  regardless of batch length; |< then collects only the incoming values.
+  Appending that batch reconstructs the single carried array for >1.
+code: |
+  99 | 1 2 3 4 5 6 7 |< (<5
+    | |<;
+    @-1 ->batches
+    |< ->batch
+    batches !{<| batch }>|
+  )>1
+output:
+stack: [99, [[1, 2, 3, 4, 5], [6, 7]]]
+---
+name: segment batches preserve top-first source traversal
+confidence: medium
+commentary: |
+  Source values arrive in order 7, 6, 5, 4, 3, then 2, 1, each appended above
+  carried state. No extra reversal is performed inside a batch: the first
+  working stack is [initial array, 7, 6, 5, 4, 3], with 3 on top.
+code: |
+  99 | 1 2 3 4 5 6 7 |(<5
+    | |<;
+    @-1 ->batches
+    |< ->batch
+    batches !{<| batch }>|
+  )>1
+output:
+stack: [99, [[7, 6, 5, 4, 3], [2, 1]]]
+---
+name: explicit width one retains ordinary element-at-a-time behavior
+confidence: medium
+code: |
+  | 1 2 3 |< (<1 !print)
+output: |
+  1
+  2
+  3
+stack: []
+---
+name: exact multiples do not schedule an extra empty batch
+confidence: medium
+code: |
+  | 1 2 3 4 |< (<2 + !print)
+output: |
+  3
+  7
+stack: []
+---
+name: the final short batch contains only available values
+confidence: medium
+code: |
+  | 1 2 3 4 5 6 7 |< (<5 |< ->last)
+  last
+output:
+stack: [[6, 7]]
+---
+name: batch values are discarded by the default carry contract
+confidence: medium
+commentary: |
+  Printing consumes only the top of each batch. The remaining batch values
+  are discarded, not supplied again as unread source.
+code: |
+  99 | 1 2 3 4 5 6 7 |< (<2 !print)
+output: |
+  2
+  4
+  6
+  7
+stack: [99]
+---
+name: scalar input supplies a single short batch
+confidence: medium
+code: |
+  99 7 (<5)>1
+output:
+stack: [99, 7]
+---
+name: real null elements remain data rather than padding or exhaustion
+confidence: medium
+code: |
+  | 1 .null 2 |< (<5)>|
+output:
+stack: [[1, null, 2]]
+---
+name: empty arrays run initialization but no batch body
+confidence: medium
+code: |
+  99 | |< (<5 42; !missing)>1
+output:
+stack: [99, 42]
+---
+name: empty marked sources return empty bounded collection results
+confidence: medium
+code: |
+  99 | |(<5 !missing)>| |<
+output:
+stack: [99, []]
+---
+name: absent ordinary input prevents batch initialization
+confidence: medium
+code: |
+  (<5 "must not print" !print 0; +)>1
+error: stack-underflow
+output:
+stack: []
+---
+name: negative indexing locates multiple initial values below short batches
+confidence: medium
+commentary: |
+  Initial state and each carried result are [sum, passes]. Moving the bottom
+  entry twice separates both from batches of differing lengths. The nested
+  ordinary loop sums just the current batch, then the state is reconstructed.
+code: |
+  | 1 2 3 4 5 6 7 |< (<5
+    0 0;
+    @-1 ->sum
+    @-1 ->passes
+    |< (0; +)>1
+    sum +
+    passes 1 +
+  )>2
+output:
+stack: [28, 2]
+---
+name: early batch exit consumes the whole selected segment
+confidence: medium
+code: |
+  99 | 1 2 3 4 5 6 7 |(<5 ?[.false])
+output:
+stack: [99]
+---
+name: batch failures return no partial results and consume unread source
+confidence: medium
+code: |
+  99 | 1 2 3 4 5 6 7 |(<5
+    "batch" !print
+    !{<5 }>0
+  )
+error: stack-underflow
+output: |
+  batch
+  batch
+stack: [99]
+---
+name: function fixed inputs remain exact rather than becoming partial
+confidence: medium
+code: |
+  99 1 2 !{<5 }>0
+error: stack-underflow
+stack: [99, 1, 2]
+---
+name: zero loop width is invalid before selecting even an empty source
+confidence: medium
+code: |
+  99 | |< (<0)
+error: syntax-error
+stack: [99, []]
+---
+name: reverse scalar input still supplies a single short batch
+confidence: medium
+code: |
+  99 7 (<-5)>1
+output:
+stack: [99, 7]
+---
+name: fractional loop widths are invalid before source transfer
+confidence: medium
+code: |
+  99 7 (<1.5)
+error: syntax-error
+stack: [99, 7]
+---
+name: loop widths require an attached integer
+confidence: medium
+code: |
+  99 7 (< 5)
+error: syntax-error
+stack: [99, 7]
+---
+name: oversized integer widths fail without trapping
+confidence: medium
+code: |
+  99 7 (<99999999999999999999999999999999999999999999999999)
+error: syntax-error
+stack: [99, 7]
+---
+name: repetition loops cannot declare a collection batch width
+confidence: medium
+code: |
+  99 (*<5 ?[.false])
+error: syntax-error
+stack: [99]
+---
+name: negative array widths reverse the whole source before batching
+confidence: medium
+commentary: |
+  Reverse traversal is 7, 6, 5, 4, 3, 2, 1, split after the first five.
+  It is not forward batches [1, 2, 3, 4, 5] and [6, 7] reversed individually.
+code: |
+  99 | 1 2 3 4 5 6 7 |< (<-5
+    | |<;
+    @-1 ->batches
+    |< ->batch
+    batches !{<| batch }>|
+  )>1
+output:
+stack: [99, [[7, 6, 5, 4, 3], [2, 1]]]
+---
+name: negative segment widths traverse bottom-first before batching
+confidence: medium
+code: |
+  99 | 1 2 3 4 5 6 7 |(<-5
+    | |<;
+    @-1 ->batches
+    |< ->batch
+    batches !{<| batch }>|
+  )>1
+output:
+stack: [99, [[1, 2, 3, 4, 5], [6, 7]]]
+---
+name: negative width one provides reverse element-at-a-time processing
+confidence: medium
+code: |
+  | 1 2 3 |< (<-1 !print)
+output: |
+  3
+  2
+  1
+stack: []
+---
+name: reversing input does not reverse initialization or retained state
+confidence: medium
+code: |
+  | 1 2 3 |< (<-2 99;)>|
+output:
+stack: [[99, 3, 2, 1]]
+---
+name: empty reverse traversal initializes without scheduling a batch
+confidence: medium
+code: |
+  99 | |< (<-5 42; !missing)>1
+output:
+stack: [99, 42]
+---
+name: reverse early exit still consumes the whole selected segment
+confidence: medium
+code: |
+  99 | 1 2 3 4 5 6 7 |(<-5 ?[.false])
+output:
+stack: [99]
+---
+name: negative zero is invalid before selecting the source
+confidence: medium
+code: |
+  99 | |< (<-0)
+error: syntax-error
+stack: [99, []]
+---
+name: negative fractional loop widths remain invalid
+confidence: medium
+code: |
+  99 7 (<-1.5)
+error: syntax-error
+stack: [99, 7]
+---
+name: function input counts remain nonnegative
+confidence: medium
+code: |
+  99 7 !{<-1 }>0
+error: syntax-error
+stack: [99, 7]

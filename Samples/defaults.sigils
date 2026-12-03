@@ -1,0 +1,31 @@
+{:makeDefault<0
+  "computing default" !print
+  42
+}>1
+
+~8 !print
+.null ~"fallback" !print
+0 ~99 !print
+.false ~.true !print
+
+7 ->otherVar
+.null ->var
+var~otherVar !print
+
+"kept" ~!makeDefault !print
+.null ~!makeDefault !print
+.null ~!{<0 2 3 + }>1 !print
+.null ~!{ 7 9 } !print
+
+10 ->last
+2 ->step
+.null ~[last + step] !print
+
+2 ->attempts
+3 ->limit
+.null ~[attempts < limit] !print
+
+99 |
+~8 !print
+|< ->emptySegment
+!print

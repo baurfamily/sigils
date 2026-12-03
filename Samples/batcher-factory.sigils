@@ -1,0 +1,17 @@
+{:makeBatcher<1
+  ->batch_size
+  {<1
+    (<batch_size
+      | |<;
+      @-1 ->batches
+      |< ->batch
+      batches !{<| batch }>|
+    )>1
+  }>1
+}>1
+
+2 !makeBatcher ->batch2
+5 !makeBatcher ->batch5
+| 1 2 3 4 5 6 7 |>source_array
+source_array !batch2
+source_array !batch5

@@ -184,11 +184,13 @@ func unsupportedLoopControlReportsExplicitSyntaxErrors(source: String) {
     #expect(session.stack == interpreter.stack)
 }
 
-@Test(arguments: [32, 140])
-func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int) {
+@Test(arguments: [32, 140], [0, 5, -5])
+func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int, batchSize: Int) {
     var interpreter = Interpreter()
-    let source = String(repeating: "(*", count: depth)
-        + "?[.false]" + String(repeating: "?[.false])", count: depth)
+    let source = batchSize != 0
+        ? String(repeating: "1 (<\(batchSize) ", count: depth) + String(repeating: ")", count: depth)
+        : String(repeating: "(*", count: depth)
+            + "?[.false]" + String(repeating: "?[.false])", count: depth)
     let result = interpreter.evaluate(source)
     if depth == 32 { #expect(result.error == nil) }
     else { #expect(result.error?.code == .syntaxError) }
@@ -209,12 +211,14 @@ func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int) {
     ])
 }
 
-@Test(arguments: ["fibonacci", "factorial"])
-func numericLoopSamplesPrintSequencesAndSupportIndependentCalls(name: String) throws {
+@Test(arguments: ["fibonacci", "factorial"], ["loop", "recursive"])
+func numericStatelessSamplesPrintSequencesAndSupportIndependentCalls(
+    name: String, style: String
+) throws {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/\(name)-loop.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/\(name)-\(style).sigils"), encoding: .utf8
     )
     let sequence = name == "fibonacci"
         ? [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
@@ -227,4 +231,128 @@ func numericLoopSamplesPrintSequencesAndSupportIndependentCalls(name: String) th
         .number(99), .number(name == "fibonacci" ? 0 : 1),
         .number(name == "fibonacci" ? 55 : 3_628_800), .number(1),
     ])
+}
+
+@Test func batchFiveSampleCollectsShortBatchesAndKeepsCallerValues() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/batch-five.sigils"), encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute("99\n" + source).isEmpty)
+    let forward: Value = .array([
+        .array([1, 2, 3, 4, 5].map { Value.number(Double($0)) }),
+        .array([.number(6), .number(7)]),
+    ])
+    let reverse: Value = .array([
+        .array([7, 6, 5, 4, 3].map { Value.number(Double($0)) }),
+        .array([.number(2), .number(1)]),
+    ])
+    let expected: [Value] = [.number(99), forward, reverse, reverse, forward, .array([])]
+    #expect(interpreter.stack == expected)
+}
+
+@Test(arguments: [Int.max, Int.min])
+func batchSizesLargerThanTheSourceDoNotOverflowOrPad(width: Int) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("| 1 2 3 |< (<\(width) |<)>1")
+    let expected: [Value] = width > 0
+        ? [.number(1), .number(2), .number(3)]
+        : [.number(3), .number(2), .number(1)]
+    #expect(interpreter.stack == [.array(expected)])
+}
+
+@Test(arguments: [5, -5])
+func batchFailuresPreserveWritesAndOutputWithoutReturningWorkingValues(width: Int) {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    99 | 1 2 3 4 5 6 7 |(<\(width)
+      ?->last
+      "batch" !print
+      !{<5 }>0
+    )
+    """)
+    #expect(result.error?.code == .stackUnderflow)
+    #expect(result.output == "batch\nbatch\n")
+    #expect(interpreter.variables["last"] == .number(width > 0 ? 1 : 7))
+    #expect(interpreter.stack == [.number(99)])
+}
+
+@Test(arguments: [5, -5])
+func steppingOverBatchLoopsExecutesAllBatchesOnlyOnce(width: Int) {
+    var session = ExecutionSession(source: """
+    | 1 2 3 4 5 6 7 |<
+    (<\(width) "batch" !print |< ->last)
+    last
+    """)
+    while session.nextLocation?.line == 1 { _ = session.step() }
+    let step = session.step()
+    #expect(step.output == "batch\nbatch\n")
+    #expect(session.stack.isEmpty)
+    #expect(session.nextLocation?.line == 3)
+    _ = session.step()
+    #expect(session.output == "batch\nbatch\n")
+    let last: [Value] = width > 0 ? [.number(6), .number(7)] : [.number(2), .number(1)]
+    #expect(session.stack == [.array(last)])
+}
+
+@Test func batcherFactoriesRetainIndependentWidthsAcrossSubmissions() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/batcher-factory.sigils"), encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute("99\n" + source).isEmpty)
+    let byTwo: Value = .array([
+        .array([.number(1), .number(2)]), .array([.number(3), .number(4)]),
+        .array([.number(5), .number(6)]), .array([.number(7)]),
+    ])
+    let byFive: Value = .array([
+        .array([1, 2, 3, 4, 5].map { Value.number(Double($0)) }),
+        .array([.number(6), .number(7)]),
+    ])
+    #expect(interpreter.stack == [.number(99), byTwo, byFive])
+    _ = try interpreter.execute("source_array !batch2")
+    #expect(interpreter.stack == [.number(99), byTwo, byFive, byTwo])
+    let originalSource = Value.array((1...7).map { .number(Double($0)) })
+    #expect(interpreter.variables["source_array"] == originalSource)
+}
+
+@Test(arguments: [
+    "0", "-0", "1.5", "\"2\"", ".null", ".true", "| |<", "100000000000000000000",
+])
+func invalidNamedWidthsPreserveSourceAndPreventInitialization(value: String) {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    \(value) ->width
+    99 | 1 2 3 |< (<width
+      1 ->initialized
+      "must not print" !print;
+      !missing
+    )
+    """)
+    #expect(result.error?.code == .typeError)
+    #expect(result.output.isEmpty)
+    #expect(interpreter.variables["initialized"] == nil)
+    #expect(interpreter.stack == [
+        .number(99), .array([.number(1), .number(2), .number(3)]),
+    ])
+}
+
+@Test func minimumIntegerNamedWidthReversesWithoutOverflow() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("\(Int.min) ->width | 1 2 3 |< (<width |<)>1")
+    #expect(interpreter.stack == [.array([.number(3), .number(2), .number(1)])])
+}
+
+@Test(arguments: [32, 140])
+func namedBatchWidthsPreserveTheLoopNestingLimit(depth: Int) {
+    var interpreter = Interpreter()
+    let source = "2 ->width\n" + String(repeating: "1 (<width ", count: depth)
+        + String(repeating: ")", count: depth)
+    let result = interpreter.evaluate(source)
+    if depth == 32 { #expect(result.error == nil) }
+    else { #expect(result.error?.code == .syntaxError) }
 }

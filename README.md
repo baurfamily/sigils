@@ -105,7 +105,7 @@ Output accumulates once per executed instruction, and script errors preserve the
 successful prefix without pushing a REPL error value.
 
 Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A loop, conditional, function definition, or call is one complete
+instruction halfway through. A loop, conditional, computed default, function definition, or call is one complete
 instruction: stepping it executes its entire body, including nested calls.
 Run to Cursor cannot pause inside a loop, conditional, or called function.
 An endless repetition loop cannot currently be interrupted mid-instruction.
@@ -293,8 +293,49 @@ Body diagnostics retain the original definition's line and column.
 
 Calling an absent name is `unknown-function`; calling a non-callable binding is
 `type-error`. Built-in `!print` takes precedence over a local binding of that name.
-Recursion is unsupported, and calls are limited to 128 active frames. Async
+Calls are limited to 128 active frames, with an additional recursive re-entry
+limit described below. Async
 execution, mutable-object copy rules, and function-aware stepping remain deferred.
+
+#### Recursion
+
+`!!` invokes the **currently executing function by identity**, without looking up
+a name. It works for named and anonymous functions, including escaped closures
+and aliases whose original name has since been rebound. Each invocation gets
+fresh locals and uses the function's normal input/output and failure contracts.
+It is an ordinary nested call: execution resumes after it returns, not at a loop
+restart point.
+
+```text
+{:sum<1
+  ->n
+  n
+  (? [n > 0] n 1 - !! +)
+}>1
+4 !sum
+```
+
+This leaves `10`. Direct conditionals and loops do not change which function
+`!!` targets. Inside an invoked helper, however, `!!` targets that helper.
+An explicitly invoked conditional branch closure is also a function; unbraced
+gates do not introduce one.
+`|!!` uses the ordinary segment-input rules, and `~!!` uses the isolated, empty
+working stack of a computed fallback. `!!` outside a function raises `invalid-context`;
+an unused fallback such as `5 ~!!` does not require an active function.
+
+Ordinary lookup is unchanged: no implicit local self-name is installed.
+Named direct or mutual recursion can use live defining-scope references such as
+`!:other`. A lexical parent is a scope, not an implicit containing-function
+binding: if root-bound `outer` defines `inner`, `!:outer` inside `inner` searches
+the invocation locals of `outer`, not root. Use `!::outer` for the root binding,
+or explicitly place a callable alias in the parent's locals before defining the
+helper and use `!:alias`.
+
+For native-stack safety, an already-active function cannot be re-entered when
+**16 or more function frames** are active. This includes helper frames and applies
+equally to `!!`, aliases, and named mutual calls; the check happens before input
+transfer. The general 128-frame ceiling still applies to non-recursive calls.
+Exceeding either limit raises `type-error`. There is no tail-call optimization.
 
 ### Booleans and bracketed expressions
 
@@ -470,6 +511,91 @@ Initialization runs after source selection, before the first element is supplied
 even for empty input. Thus `| |< (0; +)>1` returns `0`; without the seed, empty
 input with `)>1` underflows. Missing ordinary input prevents initialization.
 
+#### Batched collection input
+
+Attach `<N` to the opening parenthesis to supply **up to |N| raw source values**
+per iteration: `(<5 body)` for an array/scalar, or `|(<5 body)` for a segment.
+N must be a nonzero integer; `<0` and `<-0` are syntax errors. Omitting the width means
+`<1`. This syntax is for collection loops only, not repetition loops or optional
+function arguments; function `<N` still requires exactly N inputs.
+
+Widths can also be attached variable names: `(<batch_size ...)` or
+`|(<batch_size ...)`. Ordinary lexical lookup applies, including captured values
+and explicit parent/root forms `<:width` and `<::width`. Resolve and validate the
+value **once per loop entry**, before consuming the source or running initialization.
+Rebinding it during initialization or the body does not resize the current loop;
+a later loop entry resolves it again using the usual lexical rules.
+
+A named width must contain a nonzero whole number exactly representable as an
+integer count. Negative values reverse traversal just like negative literal
+widths. Invalid values produce `type-error`, and missing names produce
+`undefined-variable`, without consuming the selected source or running initialization.
+This does not add header expressions or named counts to function declarations.
+
+Seven elements with `<5` execute the body twice, with five values then two.
+The last batch is not padded. Empty sources execute no body iterations, but
+still run an initializer. Traversal order is unchanged: array batches arrive
+left-to-right; segment batches arrive top-to-bottom. Values are pushed in that
+sequence, so a marked batch from `1 2 3 4 5 6 7` produces working values
+`7 6 5 4 3`, with `3` on top, followed by a batch `2 1`.
+
+Negative widths reverse the **whole source's normal traversal before batching**,
+not just the values within each forward batch:
+
+| Source containing `1 2 3 4 5 6 7` | `<5` batches | `<-5` batches |
+| --- | --- | --- |
+| Array | `[1, 2, 3, 4, 5]`, `[6, 7]` | `[7, 6, 5, 4, 3]`, `[2, 1]` |
+| Segment | `[7, 6, 5, 4, 3]`, `[2, 1]` | `[1, 2, 3, 4, 5]`, `[6, 7]` |
+
+`<-1` provides reverse element-at-a-time processing. The sign affects only
+source traversal, never initialization or carried values.
+
+There is no automatic batch array, count binding, or separator between carry
+and incoming values. Carry remains at the bottom of the private stack.
+Use negative indexing to reach it even when the last batch is short:
+
+```text
+| 1 2 3 4 5 6 7 |< (<5
+  0 0;
+  @-1 ->sum
+  @-1 ->passes
+  |< (0; +)>1
+  sum +
+  passes 1 +
+)>2
+```
+
+This returns `28 2`. Each step moves the two initial/carried values from the
+bottom, sums only the incoming batch, then reconstructs `[sum, passes]`.
+The usual carry contract applies once per batch; unretained values are discarded.
+Early exit and failure still consume the entire selected source, not just the
+current batch. The [batch-five sample](Samples/batch-five.sigils) uses the same
+negative-index technique with an array accumulator.
+
+The [batcher factory](Samples/batcher-factory.sigils) captures a different width
+in each returned function:
+
+```text
+{:makeBatcher<1
+  ->batch_size
+  {<1
+    (<batch_size
+      | |<;
+      @-1 ->batches
+      |< ->batch
+      batches !{<| batch }>|
+    )>1
+  }>1
+}>1
+```
+
+`2 !makeBatcher ->batch2` and `5 !makeBatcher ->batch5` create independent
+batchers. Each consumes one array and returns an array of batches. `<1` keeps
+that source array intact until the loop selects it; `)>1` carries the accumulator,
+and `}>1` returns it directly rather than adding another array wrapper.
+
+#### Scope and control flow
+
 Parentheses introduce **no lexical scope**: bindings and writes use the surrounding
 scope and remain visible afterward. Invoke a closure inside the body for fresh
 per-iteration locals, or wrap the entire loop in a closure for one enclosing scope.
@@ -503,7 +629,79 @@ Source-preserving loops, labeled collection restarts, initialization-time contro
 transfers, repetition initialization, and multiple initialization separators are
 not supported. Unknown/duplicate active labels and cross-function jumps are
 syntax errors; labels cannot cross function calls. Collection carry cannot
-contain unclosed private boundaries. `~` defaults remain a design candidate only.
+contain unclosed private boundaries.
+
+### Defaults
+
+`~fallback` preserves the current top value unless it is null or the current
+segment is empty. In those cases it supplies the fallback, replacing an explicit
+null rather than adding another value above it. A boundary is preserved: defaulting
+`99 |` with `~8` leaves `99 | 8`, without inspecting the earlier `99`.
+Likewise, `.null .null ~8 ~8` leaves `.null 8`: once the top is nonnull, another
+default does not search for nulls below it.
+
+Zero, false, empty strings, empty arrays, and stored error values are present
+values, not reasons to use a default. Only null and absence trigger defaulting.
+
+```text
+~0 ->count
+.null ~7 !print
+count~10 !print
+```
+
+This prints `7` and `0`. Reads and storage are unchanged: `value~otherVar`
+means the same thing as `value ~otherVar`. An undefined `value` still raises
+`undefined-variable` before `~` executes. Defaulting does not rebind `value`;
+use `value~otherVar ->value` to store the chosen result.
+
+Fallbacks are lazy single scalar literals, variable reads, bracketed expressions,
+or explicit function calls. `5 ~missing` preserves `5` without resolving `missing`; scoped reads use
+the normal captured/local, `:parent`, and `::root` rules. A stored function
+chosen by `~handler` remains a function value rather than being invoked.
+
+Bracketed fallbacks can compute a starting value or a boolean from existing
+bindings: `start~[last + step]` and `enabled~[attempts < limit]`. An explicit
+false `enabled` remains false. Expressions read bindings without consuming caller
+values and are evaluated only when needed: `5 ~[missing + 1]` leaves `5`.
+Existing bracket rules still apply, including nested expressions and `[value]`
+boolean coercion; function calls inside brackets remain unsupported.
+
+Use `~!makeDefault` or `~!{<0 7 }>1` to compute a value only when needed.
+Named/scoped calls, immediate anonymous calls, and `~!!` self calls inside a
+function are supported. Each runs on an
+**isolated, initially empty working stack**. Unannotated calls select the top
+ordinary result and discard private leftovers, effectively applying `<0 ... }>1`
+for this use. Thus `~!{ 7 8 }` supplies `8`, and named unannotated functions follow
+the same rule. Explicit declarations are honored and must return exactly one
+value; arrays and null count as one value, but structural boundaries do not.
+The call cannot consume the null being replaced or other caller values.
+Existing function declarations still apply: `{ 7 }` is shared-stack syntax;
+`{<0 7 }>1` declares private zero-input/one-output behavior.
+
+```text
+99 .null ~!{<0 2 3 + }>1
+```
+
+This leaves `99 5`. Unused fallback calls are not looked up or invoked.
+Malformed fallback syntax is still rejected, even when unused; function bodies
+retain their usual lazy instruction parsing.
+
+On fallback failure, caller values and boundaries remain unchanged. Output
+already printed and explicit binding writes survive, following ordinary function
+failure rules. An empty result segment raises `stack-underflow`. Explicit
+multi-result declarations, such as `}>2`, raise `type-error` in fallback position;
+errors within a called function retain their normal categories and source locations.
+Computed defaults are stepped over as one debugger instruction.
+
+Defaults do not weaken required function input counts or make empty loops run.
+Use explicit loop initialization, such as `(0; +)>1`, for a reduction seed.
+Initialization starts with an empty working stack, so `(~0; +)>1` is equivalent
+there. To make a conditional choice, first read an existing nullable binding,
+as in `(seed~0; +)>1`.
+General conditional-call forms remain outside default syntax; a function call
+can wrap more involved computation.
+For native-stack safety, a computed fallback cannot start when 16 or more function
+calls are already active. Recursive fallbacks also obey the recursion limit above.
 
 ### Peeking
 
@@ -591,6 +789,7 @@ swift run sigils run Samples/fibonacci.sigils
 swift run sigils run Samples/factorial.sigils
 swift run sigils run Samples/fibonacci-loop.sigils
 swift run sigils run Samples/factorial-loop.sigils
+swift run sigils run Samples/defaults.sigils
 swift run sigils run Samples/vector-dot-product.sigils
 swift run sigils run Samples/three-reading-statistics.sigils
 swift run sigils run Samples/moving-average.sigils
@@ -609,6 +808,20 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   repetition loops. The zero-input cases return `0` and `1` respectively,
   without entering the computation body. Change the driver's upper bound to
   print more terms; these examples do not validate inputs outside their domain.
+- [Recursive Fibonacci](Samples/fibonacci-recursive.sigils) and
+  [recursive factorial](Samples/factorial-recursive.sigils) print the same
+  sequences using `!!` and fresh locals on each call. Their drivers still use
+  loops. Recursive Fibonacci deliberately uses the simple two-branch algorithm,
+  which repeats work exponentially; use the loop version for larger inputs.
+  Both examples accept nonnegative integers without validating other inputs
+  and remain subject to the recursive re-entry limit.
+- [Defaults](Samples/defaults.sigils) exercises empty/null defaults, preserved
+  zero and false values, variable fallbacks, lazy named and anonymous calls,
+  and boundary isolation. It prints `8`, `fallback`, `0`, `.false`, `7`, `kept`,
+  `computing default`, `42`, `5`, `9`, `12`, `.true`, `8`, and `99`, one entry per line.
+  The `9` comes from an unannotated fallback discarding an earlier private value.
+  The `12` and `.true` demonstrate arithmetic and boolean expression defaults.
+  The diagnostic-style `computing default` line appears only for the needed call.
 - [3D dot product](Samples/vector-dot-product.sigils) accepts two arrays with `!`
   or two segments with `|!`, printing `32, 32, 14, 0`. The first two results
   compare the same vectors through both call forms; the others show squared
@@ -628,8 +841,16 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   `[[3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2]]` on the stack. A nested
   `<10` function collects ten values without ten temporary variables; the outer
   function packages the remainder separately. At least ten inputs are required.
+- [Batch five](Samples/batch-five.sigils) uses `(<5 ...)`, `(<-5 ...)`, and an array accumulator
+  accessed with `@-1`. Seven values form two batches; the last contains only two.
+  The first two results are `[[1, 2, 3, 4, 5], [6, 7]]` for an array source
+  and `[[7, 6, 5, 4, 3], [2, 1]]` for a segment source. The next two reverse
+  those traversals using `<-5`; the fifth result is `[]` for an empty source.
+- [Batcher factory](Samples/batcher-factory.sigils) captures named widths `2` and
+  `5`, then applies both functions to the same stored source array. It leaves
+  `[[1, 2], [3, 4], [5, 6], [7]]` and `[[1, 2, 3, 4, 5], [6, 7]]`.
 
-These last two samples leave arrays on the stack rather than printing them,
+These last four samples leave arrays on the stack rather than printing them,
 because array printing is not implemented. Inspect them in Studio, for example:
 
 ```sh
@@ -643,8 +864,8 @@ is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
 The original driver calls remain explicitly repeated to illustrate closures;
-the separate loop examples instead compute each requested term from scratch,
-without retained state between calls. Recursion is still unsupported. Values use
+the separate loop and recursive examples instead compute each requested term from
+scratch, without retained state between calls. Values use
 `Double`; sufficiently large terms lose integer precision or overflow.
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.
@@ -724,6 +945,8 @@ and data stack state at failure, before the REPL-only error value would be appen
 An unexpected, absent, or different error fails the case. Error categories currently
 include `undefined-variable`, `missing-attached-destination`, `invalid-destination`,
 `stack-underflow`, `type-error`, `syntax-error`, `numeric-overflow`, and `unknown-function`.
+`invalid-context` means an operation requires an execution context that is absent,
+currently self invocation outside a function.
 Index failures use `invalid-stack-index` or `stack-index-out-of-bounds`.
 Unknown dot values use `name-lookup-error`, distinct from malformed syntax.
 The structured error's line/column are tested in Swift; YAML location assertions

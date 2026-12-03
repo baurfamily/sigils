@@ -29,7 +29,16 @@ specs without explicit permission, and stop feature work whenever existing cases
 - Collection/repetition loops with private working stacks, carried state,
   once-only collection initialization, boolean guards, and labeled repetition
   restarts. All 69 medium-confidence loop cases pass without expectation changes.
-  Full suite: 346 enforced cases and 11 non-blocking low-confidence cases.
+  Collection loops also accept `<N` for batches of up to |N| raw source values;
+  negative widths reverse source traversal. These have 30 medium-confidence cases.
+  Named widths resolve once per loop entry using ordinary lexical lookup,
+  covered by 13 more medium-confidence cases.
+  Lazy `~` defaults replace null or fill empty segments using values, bracketed
+  expressions, or isolated function calls, covered by 43 medium-confidence cases.
+  Recursive invocation uses `!!` for the current function, with `|!!` and `~!!`
+  following normal marked-input and fallback rules. Direct/mutual calls preserve
+  ordinary lookup and fresh locals, covered by 25 medium-confidence cases.
+  Full suite: 457 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -209,11 +218,64 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
   anonymous naming sugar. The Studio displays callable values with an orange
   function type label. Its debugger steps over each whole function call and
   highlights the original body location on failure; Step Into/Out is still pending.
-  Recursion is rejected; the first pass limits active call depth to 128.
-  Recursion, arrays/maps as arguments, and threaded execution remain
-  separate discussions. Add behavior cases only with designer permission.
+  Recursion is implemented with `!!` and ordinary named calls; active recursive
+  re-entry is bounded as described below. General call depth remains 128.
+  Threaded execution and future mutable-object semantics remain separate
+  discussions. Add behavior cases only with designer permission.
+- Recursive invocation decisions: `!!` calls the innermost active callable by
+  identity, including anonymous functions and rebound aliases. `|!!` and `~!!`
+  reuse existing call contracts; loops/direct gates do not change the target.
+  No implicit self-name or containing-function binding is added. Named mutual
+  calls retain ordinary live parent/root lookup.
+  Self invocation without an active function is `invalid-context`, a distinct
+  category from malformed syntax, missing named bindings, and value type errors.
+  Recursive re-entry is rejected before input transfer at 16 or more active
+  function frames, including helpers; non-recursive calls retain the 128 ceiling.
+  This conservative native-stack limit is checked at the exact boundary for
+  self, named direct, mutual, loop-body, and segment calls, including recovery
+  after failure. Input selection, call resolution, and value construction use
+  separate helpers so their temporaries do not inflate recurring dispatch frames;
+  boundary stress tests exposed native stack exhaustion without that separation.
+  Existing 32-loop and 16-computed-default guarantees remain covered.
+  Tail-call optimization, explicit resumable frames, and deeper recursion are
+  deferred rather than relying on native stack growth.
 
 ## Suggested next order
+
+### Immediate branch priorities
+
+- Recursion is the final feature in the current small-additions branch.
+  Approved `12.00-recursion.yml` cases cover `!!`, direct/mutual calls, identity,
+  lexical lookup, contracts, and failures. Recursive Fibonacci/factorial samples
+  now complement the unchanged original closure and loop examples.
+- Defer collection and string ergonomics until import semantics and libraries
+  can be designed in a separate PR. Prefer library implementations where
+  practical, identifying any necessary core primitives during that work.
+
+### Performance and execution follow-up
+
+- Keep recursive Fibonacci as a straightforward teaching example, despite its
+  exponential repeated work. The existing loop version is the efficient,
+  linear-time alternative with constant function-call depth; preserve both.
+- Defer further native-frame micro-optimization. Input-selection and dispatch
+  temporary lifetimes have already been reduced; profile release builds before
+  more tuning. Raising a depth constant alone is not a reliable improvement.
+  Recursive re-entry currently has a tested budget of 16 active function frames,
+  including helpers. The general 128-frame guard is a ceiling, not a proven-safe
+  practical depth for every program or platform.
+- When substantially deeper recursion is needed, move execution to explicit,
+  heap-backed interpreter frames in a separate PR. This need not wait for the
+  entire language to be defined: existing specs should protect scope, stack
+  ownership, failure effects, and source-location behavior during the change.
+  Revisit this architecture before promising hundreds or thousands of calls.
+- Defer tail-call optimization until depth accounting and debugger behavior are
+  agreed. It would help suitable tail-recursive algorithms, but not the current
+  Fibonacci example, whose recursive results still need to be added.
+
+Finish this branch with the current bounded implementation, then pursue imports
+and libraries before expanding collection/string ergonomics.
+
+### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.
    Resolve failures before changing language behavior.
@@ -244,11 +306,11 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
    and guarded repetition for both computation and printing, with no retained
    state between calls.
-   Follow up explicitly on recursion: discuss direct and mutual calls, self-name
-   lookup, fresh call-frame bindings, depth limits and failure-state ownership,
-   and whether tail-call optimization belongs in the first pass. Add
-   designer-approved specs before changing the current recursion guard, then
-   add third Fibonacci/factorial samples alongside the closure and loop versions.
+   Recursive calls now use approved `!!` self invocation or ordinary named calls,
+   with fresh locals, unchanged failure ownership, and bounded re-entry.
+   `Samples/fibonacci-recursive.sigils` and `Samples/factorial-recursive.sigils`
+   provide the third versions without replacing either earlier approach.
+   Tail-call optimization and deeper execution remain deferred.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
@@ -404,7 +466,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   truth tables, nested comparisons, lazy lookup, strict types, underflow, and
   malformed expression syntax. User-defined infix calls remain deferred.
   Expression/direct conditional nesting is capped at 128; calls retain the
-  existing recursion/depth guard. No loop, array, or boundary implementation is
+  function-call depth guards. No loop, array, or boundary implementation is
   bundled into this pass.
 - Bracket implementation proposal: parse a valid binary expression and lower its
   operands and operation to the same execution primitives as postfix instructions,
@@ -469,7 +531,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - `Samples/head-and-tail.sigils` and `Samples/batch-ten.sigils` demonstrate
   splitting a consumed segment into arrays using existing private-function
   inputs and collection returns. Fixed batching needs no array-editing feature;
-  runtime-selected sizes and partial batches still need design.
+  runtime-selected sizes and incremental partial consumption still need design.
+  Loop `<N` now supports final short batches over a fully selected source.
 - `Samples/split-on-five.sigils` is a runnable loop sample.
   It accumulates an array of groups using existing append-by-unpacking operations,
   preserving consecutive/edge empty groups and producing `[[]]` for empty input.
@@ -546,8 +609,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Element order and the default count still need agreement before creating cases.
 - Once segment/collection consumption is clear, revisit the historical stack and
   array loops, accumulator returns, predicates, stop markers, and collection returns.
-  Distinguish tuples from loops explicitly. Recursion remains a separate decision;
-  branching by itself does not remove the runtime's recursion guard.
+  Distinguish tuples from loops explicitly. Recursion was a separate decision
+  from branching; it is now implemented against `12.00-recursion.yml`.
 - Implemented loop specifications (committed as `6974ead`):
   `10.00-collection-loops.yml` covers sources, traversal, scope, private working
   values, and carry/return contracts; `10.01-loop-tests.yml` covers pre-, post-,
@@ -572,6 +635,34 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   invocation supplies fresh locals when desired. Existing snapshot capture and
   live lexical parent/root rules apply without loop-specific capture tricks.
   Isolating unread input from results does not introduce a lexical scope.
+- Batched collection input is implemented as `(<N ... )` or `|(<N ... )`.
+  The attached nonzero count supplies up to |N| raw values per iteration,
+  leaving the final short batch unpadded. Positive counts preserve normal source
+  traversal; negative counts reverse the whole source before batching: arrays
+  become right-to-left and segments bottom-to-top. The sign never reverses
+  initialization or carried values. An omitted count means one; both zero and
+  negative zero are syntax errors. Initialization and carry
+  rules are unchanged and apply per batch. Negative indexing is the canonical
+  way to retrieve initial/carried values below batches of varying lengths;
+  there are no implicit count bindings, batch arrays, or carry separators.
+  `10.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
+  reverse traversal, and invalid counts. `Samples/batch-five.sigils` collects
+  forward/reverse batches using an array accumulator reached with `@-1`.
+  Experiment with more algorithms before adding
+  further syntax. Function variable-arity inputs are not part of this change;
+  existing `<N` stays exact and `<|` remains available for collection inputs.
+- Named loop widths use attached identifiers, including normal parent/root
+  prefixes. Resolve and validate once per loop entry, before consuming input or
+  executing initialization; later binding changes affect only a later entry.
+  Values must be nonzero whole numbers exactly representable as integer counts;
+  invalid values are `type-error`, absent names are `undefined-variable`, and
+  neither runs initialization or transfers the source. Captured snapshots and
+  explicit live lookup behave normally. `10.05-loop-named-widths.yml` covers
+  the factory, signed values, lookup, timing, validation, and unchanged function
+  declarations. `Samples/batcher-factory.sigils` creates independent batchers
+  over one stored array. No header expressions or dynamic function counts are
+  introduced. The factory uses `<1` to preserve the array for loop selection,
+  `)>1` for the accumulator, and `}>1` to return that array without a wrapper.
 - Loop working-stack and return direction: keep unread input separate. Push each
   next element above retained working values, execute the body, then `)>N` retains
   only the top N values and discards the rest. `)>|` retains everything. These are
@@ -594,10 +685,35 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   No separator preserves unseeded behavior, including empty fixed-return shortfall.
   Repetition-loop initialization, labeled restarts, and multiple separators
   remain outside this first initialization case set.
-- `~` is a strong candidate for defaulting, with exact semantics deferred.
-  Discuss empty-stack versus null replacement, whether `name~default` can handle
-  undefined names without first raising a lookup error, and how defaults apply
-  to future struct construction. No `~` syntax or expectations are established.
+- `~` defaulting is implemented for empty current segments and explicit nulls.
+  Other values, including zero/false, empty strings/arrays, and stored errors,
+  remain present. Boundaries survive, and only the top explicit null is replaced.
+  Fallback scalar literals, scoped variable reads, bracketed expressions, and
+  named/anonymous function calls are lazy. `value~otherVar` equals `value ~otherVar`; undefined left-hand
+  names remain lookup errors and no implicit rebinding is introduced.
+  Calls run on isolated empty stacks. Unannotated named/anonymous calls select
+  their top ordinary value and discard private leftovers, effectively `<0 ... }>1`.
+  Explicit declarations must yield exactly one value; explicit multi-result
+  outputs are `type-error` in fallback position. Empty result segments are
+  `stack-underflow`, including when the private stack ends at a boundary.
+  Failures preserve caller values while prior output and explicit writes survive.
+  Existing function annotations remain unchanged: use `~!{<0 7 }>1`, or shared
+  `~!{ 7 }` without an output annotation. Stored functions can be chosen as values
+  without invocation. `11.00-defaults.yml` and `Samples/defaults.sigils` cover
+  these rules. Bracketed fallbacks reuse existing expression grammar, scope lookup,
+  and boolean coercion without consuming caller values; malformed expressions
+  still fail even when unused. Function calls inside brackets remain unsupported.
+  Conditional-call forms, optional variable lookup, and future struct-default
+  integration remain separate decisions.
+  Computed fallbacks cannot start at 16 or more active function calls; a stress
+  test exposed native stack exhaustion before the existing 128-call guard.
+  Boundary-depth and recovery tests enforce this safety limit. Reuse existing
+  call-depth tracking rather than adding a second execution-context counter.
+  Resumable execution frames remain the longer-term route to deeper execution
+  and interruptibility. Defaults do not bypass required function inputs or cause
+  empty loops to execute; loop initialization still supplies explicit seeds.
+  An initializer's bare ~0 is equivalent to 0 because it starts empty; reading a
+  nullable binding first, as in seed~0, makes defaulting conditional.
 - Implemented loop tests and medium-confidence repetition labels:
   `?[test]:label` jumps to the labeled loop to run again when true; when false,
   it does nothing and execution continues with the next instruction.
@@ -658,7 +774,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   prevent the loop from reading its own results if the body pushes onto that copy.
   Each iteration receives its current element above the retained values from the
   preceding step. Carry counts prune working state; collection carry can retain
-  mapped results. Multi-item iteration remains open; explicit initial state
+  mapped results. Multi-item iteration now uses `<N`; explicit initial state
   is described by the `;` review cases.
 - Variable-length input does not imply variable-length output: existing `}>1`
   can still return one computed result from a bounded-input function. Returning

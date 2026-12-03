@@ -293,8 +293,49 @@ Body diagnostics retain the original definition's line and column.
 
 Calling an absent name is `unknown-function`; calling a non-callable binding is
 `type-error`. Built-in `!print` takes precedence over a local binding of that name.
-Recursion is unsupported, and calls are limited to 128 active frames. Async
+Calls are limited to 128 active frames, with an additional recursive re-entry
+limit described below. Async
 execution, mutable-object copy rules, and function-aware stepping remain deferred.
+
+#### Recursion
+
+`!!` invokes the **currently executing function by identity**, without looking up
+a name. It works for named and anonymous functions, including escaped closures
+and aliases whose original name has since been rebound. Each invocation gets
+fresh locals and uses the function's normal input/output and failure contracts.
+It is an ordinary nested call: execution resumes after it returns, not at a loop
+restart point.
+
+```text
+{:sum<1
+  ->n
+  n
+  (? [n > 0] n 1 - !! +)
+}>1
+4 !sum
+```
+
+This leaves `10`. Direct conditionals and loops do not change which function
+`!!` targets. Inside an invoked helper, however, `!!` targets that helper.
+An explicitly invoked conditional branch closure is also a function; unbraced
+gates do not introduce one.
+`|!!` uses the ordinary segment-input rules, and `~!!` uses the isolated, empty
+working stack of a computed fallback. `!!` outside a function raises `invalid-context`;
+an unused fallback such as `5 ~!!` does not require an active function.
+
+Ordinary lookup is unchanged: no implicit local self-name is installed.
+Named direct or mutual recursion can use live defining-scope references such as
+`!:other`. A lexical parent is a scope, not an implicit containing-function
+binding: if root-bound `outer` defines `inner`, `!:outer` inside `inner` searches
+the invocation locals of `outer`, not root. Use `!::outer` for the root binding,
+or explicitly place a callable alias in the parent's locals before defining the
+helper and use `!:alias`.
+
+For native-stack safety, an already-active function cannot be re-entered when
+**16 or more function frames** are active. This includes helper frames and applies
+equally to `!!`, aliases, and named mutual calls; the check happens before input
+transfer. The general 128-frame ceiling still applies to non-recursive calls.
+Exceeding either limit raises `type-error`. There is no tail-call optimization.
 
 ### Booleans and bracketed expressions
 
@@ -626,7 +667,8 @@ Existing bracket rules still apply, including nested expressions and `[value]`
 boolean coercion; function calls inside brackets remain unsupported.
 
 Use `~!makeDefault` or `~!{<0 7 }>1` to compute a value only when needed.
-Named/scoped calls and immediate anonymous calls are supported. Each runs on an
+Named/scoped calls, immediate anonymous calls, and `~!!` self calls inside a
+function are supported. Each runs on an
 **isolated, initially empty working stack**. Unannotated calls select the top
 ordinary result and discard private leftovers, effectively applying `<0 ... }>1`
 for this use. Thus `~!{ 7 8 }` supplies `8`, and named unannotated functions follow
@@ -659,7 +701,7 @@ as in `(seed~0; +)>1`.
 General conditional-call forms remain outside default syntax; a function call
 can wrap more involved computation.
 For native-stack safety, a computed fallback cannot start when 16 or more function
-calls are already active. Recursion support remains deferred.
+calls are already active. Recursive fallbacks also obey the recursion limit above.
 
 ### Peeking
 
@@ -766,6 +808,13 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   repetition loops. The zero-input cases return `0` and `1` respectively,
   without entering the computation body. Change the driver's upper bound to
   print more terms; these examples do not validate inputs outside their domain.
+- [Recursive Fibonacci](Samples/fibonacci-recursive.sigils) and
+  [recursive factorial](Samples/factorial-recursive.sigils) print the same
+  sequences using `!!` and fresh locals on each call. Their drivers still use
+  loops. Recursive Fibonacci deliberately uses the simple two-branch algorithm,
+  which repeats work exponentially; use the loop version for larger inputs.
+  Both examples accept nonnegative integers without validating other inputs
+  and remain subject to the recursive re-entry limit.
 - [Defaults](Samples/defaults.sigils) exercises empty/null defaults, preserved
   zero and false values, variable fallbacks, lazy named and anonymous calls,
   and boundary isolation. It prints `8`, `fallback`, `0`, `.false`, `7`, `kept`,
@@ -815,8 +864,8 @@ is reusable, not a list of hardcoded answers: add calls to produce more terms or
 call the factory again to create an independent sequence.
 
 The original driver calls remain explicitly repeated to illustrate closures;
-the separate loop examples instead compute each requested term from scratch,
-without retained state between calls. Recursion is still unsupported. Values use
+the separate loop and recursive examples instead compute each requested term from
+scratch, without retained state between calls. Values use
 `Double`; sufficiently large terms lose integer precision or overflow.
 The collection examples intentionally use exactly three numeric elements per
 vector, reading group, or seed window; they are not general-length algorithms.
@@ -896,6 +945,8 @@ and data stack state at failure, before the REPL-only error value would be appen
 An unexpected, absent, or different error fails the case. Error categories currently
 include `undefined-variable`, `missing-attached-destination`, `invalid-destination`,
 `stack-underflow`, `type-error`, `syntax-error`, `numeric-overflow`, and `unknown-function`.
+`invalid-context` means an operation requires an execution context that is absent,
+currently self invocation outside a function.
 Index failures use `invalid-stack-index` or `stack-index-out-of-bounds`.
 Unknown dot values use `name-lookup-error`, distinct from malformed syntax.
 The structured error's line/column are tested in Swift; YAML location assertions

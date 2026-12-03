@@ -44,7 +44,7 @@ internal struct LexicalScope: Sendable {
 internal struct FunctionContext: Sendable {
     var scopes: [Int: LexicalScope] = [0: LexicalScope(bindings: [:], parent: nil)]
     var nextScope = 1
-    var activeCalls: [UUID] = []
+    var activeCalls: [FunctionValue] = []
 
     mutating func makeScope(bindings: [String: Value], parent: Int) -> Int {
         let id = nextScope

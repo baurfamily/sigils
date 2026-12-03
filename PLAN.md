@@ -35,7 +35,10 @@ specs without explicit permission, and stop feature work whenever existing cases
   covered by 13 more medium-confidence cases.
   Lazy `~` defaults replace null or fill empty segments using values, bracketed
   expressions, or isolated function calls, covered by 43 medium-confidence cases.
-  Full suite: 432 enforced cases and 11 non-blocking low-confidence cases.
+  Recursive invocation uses `!!` for the current function, with `|!!` and `~!!`
+  following normal marked-input and fallback rules. Direct/mutual calls preserve
+  ordinary lookup and fresh locals, covered by 25 medium-confidence cases.
+  Full suite: 457 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -215,11 +218,41 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
   anonymous naming sugar. The Studio displays callable values with an orange
   function type label. Its debugger steps over each whole function call and
   highlights the original body location on failure; Step Into/Out is still pending.
-  Recursion is rejected; the first pass limits active call depth to 128.
-  Recursion, arrays/maps as arguments, and threaded execution remain
-  separate discussions. Add behavior cases only with designer permission.
+  Recursion is implemented with `!!` and ordinary named calls; active recursive
+  re-entry is bounded as described below. General call depth remains 128.
+  Threaded execution and future mutable-object semantics remain separate
+  discussions. Add behavior cases only with designer permission.
+- Recursive invocation decisions: `!!` calls the innermost active callable by
+  identity, including anonymous functions and rebound aliases. `|!!` and `~!!`
+  reuse existing call contracts; loops/direct gates do not change the target.
+  No implicit self-name or containing-function binding is added. Named mutual
+  calls retain ordinary live parent/root lookup.
+  Self invocation without an active function is `invalid-context`, a distinct
+  category from malformed syntax, missing named bindings, and value type errors.
+  Recursive re-entry is rejected before input transfer at 16 or more active
+  function frames, including helpers; non-recursive calls retain the 128 ceiling.
+  This conservative native-stack limit is checked at the exact boundary for
+  self, named direct, mutual, loop-body, and segment calls, including recovery
+  after failure. Input selection, call resolution, and value construction use
+  separate helpers so their temporaries do not inflate recurring dispatch frames;
+  boundary stress tests exposed native stack exhaustion without that separation.
+  Existing 32-loop and 16-computed-default guarantees remain covered.
+  Tail-call optimization, explicit resumable frames, and deeper recursion are
+  deferred rather than relying on native stack growth.
 
 ## Suggested next order
+
+### Immediate branch priorities
+
+- Recursion is the final feature in the current small-additions branch.
+  Approved `12.00-recursion.yml` cases cover `!!`, direct/mutual calls, identity,
+  lexical lookup, contracts, and failures. Recursive Fibonacci/factorial samples
+  now complement the unchanged original closure and loop examples.
+- Defer collection and string ergonomics until import semantics and libraries
+  can be designed in a separate PR. Prefer library implementations where
+  practical, identifying any necessary core primitives during that work.
+
+### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.
    Resolve failures before changing language behavior.
@@ -250,11 +283,11 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
    and `Samples/factorial-loop.sigils` demonstrate nonnegative-integer functions
    and guarded repetition for both computation and printing, with no retained
    state between calls.
-   Follow up explicitly on recursion: discuss direct and mutual calls, self-name
-   lookup, fresh call-frame bindings, depth limits and failure-state ownership,
-   and whether tail-call optimization belongs in the first pass. Add
-   designer-approved specs before changing the current recursion guard, then
-   add third Fibonacci/factorial samples alongside the closure and loop versions.
+   Recursive calls now use approved `!!` self invocation or ordinary named calls,
+   with fresh locals, unchanged failure ownership, and bounded re-entry.
+   `Samples/fibonacci-recursive.sigils` and `Samples/factorial-recursive.sigils`
+   provide the third versions without replacing either earlier approach.
+   Tail-call optimization and deeper execution remain deferred.
 7. Settle the lexical/delimiter decisions introduced in `Spec/collection_ideas.md`
    and `Spec/flow_control.md`: symbol token boundaries, booleans without traditional
    keywords, parentheses, pipes, bracketed expressions, and attached call options.
@@ -410,7 +443,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   truth tables, nested comparisons, lazy lookup, strict types, underflow, and
   malformed expression syntax. User-defined infix calls remain deferred.
   Expression/direct conditional nesting is capped at 128; calls retain the
-  existing recursion/depth guard. No loop, array, or boundary implementation is
+  function-call depth guards. No loop, array, or boundary implementation is
   bundled into this pass.
 - Bracket implementation proposal: parse a valid binary expression and lower its
   operands and operation to the same execution primitives as postfix instructions,
@@ -553,8 +586,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Element order and the default count still need agreement before creating cases.
 - Once segment/collection consumption is clear, revisit the historical stack and
   array loops, accumulator returns, predicates, stop markers, and collection returns.
-  Distinguish tuples from loops explicitly. Recursion remains a separate decision;
-  branching by itself does not remove the runtime's recursion guard.
+  Distinguish tuples from loops explicitly. Recursion was a separate decision
+  from branching; it is now implemented against `12.00-recursion.yml`.
 - Implemented loop specifications (committed as `6974ead`):
   `10.00-collection-loops.yml` covers sources, traversal, scope, private working
   values, and carry/return contracts; `10.01-loop-tests.yml` covers pre-, post-,

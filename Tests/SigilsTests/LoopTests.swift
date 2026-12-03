@@ -211,12 +211,14 @@ func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int, batchSize:
     ])
 }
 
-@Test(arguments: ["fibonacci", "factorial"])
-func numericLoopSamplesPrintSequencesAndSupportIndependentCalls(name: String) throws {
+@Test(arguments: ["fibonacci", "factorial"], ["loop", "recursive"])
+func numericStatelessSamplesPrintSequencesAndSupportIndependentCalls(
+    name: String, style: String
+) throws {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(
-        contentsOf: root.appendingPathComponent("Samples/\(name)-loop.sigils"), encoding: .utf8
+        contentsOf: root.appendingPathComponent("Samples/\(name)-\(style).sigils"), encoding: .utf8
     )
     let sequence = name == "fibonacci"
         ? [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]

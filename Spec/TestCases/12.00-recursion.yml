@@ -1,0 +1,308 @@
+# !! invokes the innermost active function by identity with fresh locals.
+# Ordinary names retain snapshot/local and explicit live parent/root lookup.
+# Self calls reuse normal input/output contracts; |!! selects segment inputs.
+# ~!! uses isolated lazy fallback rules and does not inherit caller inputs.
+# Re-entry is bounded before input transfer; existing failure ownership remains.
+---
+name: self invocation outside a function fails without consuming values
+confidence: medium
+code: |
+  99 !!
+error: invalid-context
+stack: [99]
+---
+name: marked self invocation outside a function preserves caller inputs
+confidence: medium
+code: |
+  99 1 2 |!!
+error: invalid-context
+stack: [99, 1, 2]
+---
+name: a needed self fallback outside a function preserves caller values
+confidence: medium
+code: |
+  99 .null ~!!
+error: invalid-context
+stack: [99, null]
+---
+name: an unused self fallback needs no active function
+confidence: medium
+code: |
+  5 ~!!
+output:
+stack: [5]
+---
+name: named self invocation computes factorial with private inputs
+confidence: medium
+code: |
+  {:factorial<1
+    ->n
+    (? [n <= 1] 1)
+    (? [n > 1] n n 1 - !! *)
+  }>1
+  99 0 !factorial 5 !factorial
+output:
+stack: [99, 1, 120]
+---
+name: anonymous self invocation needs no binding for the function
+confidence: medium
+code: |
+  99 4 !{<1
+    ->n
+    n
+    (? [n > 0] n 1 - !! +)
+  }>1
+output:
+stack: [99, 10]
+---
+name: shared self invocation follows ordinary shared stack rules
+confidence: medium
+code: |
+  {:sum
+    ->n
+    n
+    (? [n > 0] n 1 - !! +)
+  }
+  99 4 !sum
+output:
+stack: [99, 10]
+---
+name: ordinary parent calls can also recurse without changing lookup
+confidence: medium
+code: |
+  {:sum<1
+    ->n
+    n
+    (? [n > 0] n 1 - !:sum +)
+  }>1
+  99 4 !sum
+output:
+stack: [99, 10]
+---
+name: mutual recursion resolves live siblings through their defining scope
+confidence: medium
+code: |
+  {:even<1
+    ->n
+    (? [n == 0] .true)
+    (? [n > 0] n 1 - !:odd)
+  }>1
+  {:odd<1
+    ->n
+    (? [n == 0] .false)
+    (? [n > 0] n 1 - !:even)
+  }>1
+  6 !even 7 !even 6 !odd 7 !odd
+output:
+stack: [true, false, false, true]
+---
+name: self invocation retains identity after the declared name is rebound
+confidence: medium
+commentary: |
+  The replacement is just an unrelated callable that consumes one input and
+  returns 99; its particular implementation is not important. alias still holds
+  the original function, whose base case returns 7. Its !! calls must continue
+  invoking that original identity, not look up the rebound name original.
+code: |
+  {:original<1
+    ->n
+    (? [n == 0] 7)
+    (? [n > 0] n 1 - !!)
+  }>1
+  original ->alias
+  {<1 ->ignored 99 }>1 ->original
+  3 !alias
+output:
+stack: [7]
+---
+name: self invocation in a helper targets the helper rather than its container
+confidence: medium
+code: |
+  {:outer<1
+    ->n
+    {:inner<1
+      ->remaining
+      remaining
+      (? [remaining > 0] remaining 1 - !! +)
+    }>1
+    n !inner 100 +
+  }>1
+  3 !outer
+output:
+stack: [106]
+---
+name: a named function receives no implicit local binding of its own name
+confidence: medium
+code: |
+  {:self<0 !self }>0
+  99 !self
+error: unknown-function
+stack: [99]
+---
+name: a containing function name is not implicitly bound in its invocation scope
+confidence: medium
+commentary: |
+  outer is bound at root, while inner is bound in an invocation scope of outer.
+  From inner, :outer reads that invocation scope, not root or an implicit self.
+code: |
+  {:outer<0
+    {:inner<0 !:outer }>0
+    !inner
+  }>0
+  99 !outer
+error: unknown-function
+stack: [99]
+---
+name: a nested helper can call its root bound container explicitly
+confidence: medium
+code: |
+  {:outer<1
+    ->n
+    {:inner<1 1 - !::outer }>1
+    (? [n == 0] 7)
+    (? [n > 0] n !inner)
+  }>1
+  99 3 !outer
+output:
+stack: [99, 7]
+---
+name: a helper can call a container alias explicitly bound in its parent scope
+confidence: medium
+code: |
+  {:outer<1
+    ->n
+    :outer ->container
+    {:inner<1 1 - !:container }>1
+    (? [n == 0] 7)
+    (? [n > 0] n !inner)
+  }>1
+  99 3 !outer
+output:
+stack: [99, 7]
+---
+name: self invocation preserves copied input contracts
+confidence: medium
+code: |
+  {:sum?<1
+    ->n
+    (? [n == 0] 0)
+    (? [n > 0]
+      n 1 - !! ->subtotal ->copiedInput
+      n subtotal +
+    )
+  }>1
+  99 3 !sum
+output:
+stack: [99, 3, 6]
+---
+name: bounded self invocation preserves array and collection contracts
+confidence: medium
+code: |
+  {:countdown<|
+    ->n
+    n
+    (? [n > 0] n 1 - !!)
+  }>|
+  | 3 |< !countdown
+output:
+stack: [[3, [2, [1, [0]]]]]
+---
+name: marked self invocation consumes the selected input segment
+confidence: medium
+code: |
+  {:sum<|
+    ->n
+    n
+    (? [n > 0]
+      | n 1 - |!!
+      +
+    )
+  }>1
+  99 | 3 |!sum
+output:
+stack: [99, 6]
+---
+name: marked self invocation still rejects shared input functions
+confidence: medium
+code: |
+  {:shared |!! }
+  99 !shared
+error: type-error
+stack: [99]
+---
+name: a self fallback computes lazily using the current function
+confidence: medium
+code: |
+  0 ->calls
+  {:choose<0
+    :calls 1 + ->:calls
+    :calls ->iteration
+    (? [iteration == 1] .null ~!!)
+    (? [iteration > 1] 7)
+  }>1
+  99 .null ~!choose calls
+output:
+stack: [99, 7, 2]
+---
+name: a self fallback cannot borrow required inputs from its caller
+confidence: medium
+code: |
+  {:needs<1 .null ~!! }>1
+  99 1 !needs
+error: stack-underflow
+stack: [99]
+---
+name: unbounded recursion fails with a language error and no partial private return
+confidence: medium
+code: |
+  {:forever<0 !! }>0
+  99 !forever
+error: type-error
+stack: [99]
+---
+name: recursive private failures retain output and consume transferred inputs
+confidence: medium
+code: |
+  {:fail<1
+    ->n
+    n !print
+    (? [n > 0] n 1 - !!)
+    (? [n == 0] !missing)
+  }>0
+  99 2 !fail
+error: unknown-function
+output: |
+  2
+  1
+  0
+stack: [99]
+---
+name: recursive shared failures preserve the failing working stack
+confidence: medium
+code: |
+  {:fail
+    ->n
+    n
+    (? [n > 0] n 1 - !!)
+    (? [n == 0] !missing)
+  }
+  99 2 !fail
+error: unknown-function
+stack: [99, 2, 1, 0]
+---
+name: loops do not change the current function for self invocation
+confidence: medium
+code: |
+  {:sum<1
+    ->n
+    0
+    (? [n > 0]
+      | n |< (
+        ->item
+        item 1 - !! item +
+      )>1
+    )
+  }>1
+  99 3 !sum
+output:
+stack: [99, 6]

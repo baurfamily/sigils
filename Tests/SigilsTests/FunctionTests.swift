@@ -104,11 +104,95 @@ func invalidDefinitionsDoNotInstallBindingsOrChangeTheStack(code: String) throws
     #expect(interpreter.stack == [.number(99)])
 }
 
-@Test func explicitRecursiveCallFailsWithoutNativeRecursion() {
+@Test func explicitRecursiveCallIsBoundedWithoutNativeStackExhaustion() {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("{:recursive<0 !:recursive }>0 !recursive")
     #expect(result.error?.code == .typeError)
-    #expect(result.error?.message.contains("Recursive calls") == true)
+    #expect(result.error?.message.contains("16 or more active function frames") == true)
+}
+
+@Test(arguments: ["!!", "!:descend", "!:other", "loop", "segment"])
+func recursiveDepthLimitsIncludeNamedAndMutualCallsAndRecover(call: String) throws {
+    for depth in [16, 17, 160] {
+        var interpreter = Interpreter()
+        let inputs = call == "segment" ? "|" : "1"
+        let recursiveStep: String
+        switch call {
+        case "loop": recursiveStep = "| n 1 - |< (!!)>1 +"
+        case "segment": recursiveStep = "| n 1 - |!! +"
+        default: recursiveStep = "n 1 - \(call) +"
+        }
+        _ = try interpreter.execute("""
+        {:descend<\(inputs)
+          ->n
+          n
+          (? [n > 0] \(recursiveStep))
+        }>1
+        {:other<1
+          ->n
+          n
+          (? [n > 0] n 1 - !:descend +)
+        }>1
+        """)
+        let result = interpreter.evaluate("99 \(depth - 1) !descend")
+        if depth == 16 {
+            #expect(result.error == nil)
+            #expect(interpreter.stack == [.number(99), .number(120)])
+        } else {
+            #expect(result.error?.code == .typeError)
+            #expect(result.error?.message.contains("16 or more active function frames") == true)
+            #expect(interpreter.stack == [.number(99)])
+        }
+        let before = interpreter.stack
+        #expect(interpreter.evaluate("!!").error?.code == .invalidContext)
+        #expect(interpreter.stack == before)
+        _ = try interpreter.execute("3 !descend")
+        #expect(interpreter.stack == before + [.number(6)])
+    }
+}
+
+@Test func escapedAnonymousRecursiveFunctionsRetainTheirEnvironmentAcrossSubmissions() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {<0
+      10 ->base
+      {<1
+        ->n
+        base
+        (? [n > 0] n 1 - !! +)
+      }>1
+    }>1 ->factory
+    !factory ->sum
+    """)
+    _ = try interpreter.execute("3 !sum")
+    _ = try interpreter.execute("2 !sum")
+    #expect(interpreter.stack == [.number(40), .number(30)])
+}
+
+@Test func recursiveFailuresPreserveEffectsAndOriginalBodyLocations() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    0 ->calls
+    {:fail<1
+      ->n
+      :calls 1 + ->:calls
+      n !print
+      (? [n > 0] n 1 - !!)
+      (? [n == 0]
+        !missing
+      )
+    }>0
+    """)
+    let result = interpreter.evaluate("99 2 !fail")
+    #expect(result.error?.code == .unknownFunction)
+    #expect(result.error?.line == 8)
+    #expect(result.error?.column == 5)
+    #expect(result.output == "2\n1\n0\n")
+    #expect(interpreter.variables["calls"] == .number(3))
+    #expect(interpreter.stack == [.number(99)])
+    #expect(interpreter.evaluate("!!").error?.code == .invalidContext)
+    _ = try interpreter.execute("1 !{<1 7 }>1")
+    #expect(interpreter.stack == [.number(99), .number(7)])
 }
 
 @Test func immediateAnonymousCallsUseTheSameInputAndReturnRules() throws {

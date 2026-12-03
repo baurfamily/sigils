@@ -31,7 +31,9 @@ specs without explicit permission, and stop feature work whenever existing cases
   restarts. All 69 medium-confidence loop cases pass without expectation changes.
   Collection loops also accept `<N` for batches of up to |N| raw source values;
   negative widths reverse source traversal. These have 30 medium-confidence cases.
-  Full suite: 376 enforced cases and 11 non-blocking low-confidence cases.
+  Named widths resolve once per loop entry using ordinary lexical lookup,
+  covered by 13 more medium-confidence cases.
+  Full suite: 389 enforced cases and 11 non-blocking low-confidence cases.
 - No broader brainstorming features implemented.
 
 The package, unit tests, current YAML cases, and REPL/file/STDIN modes have been
@@ -591,6 +593,18 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Experiment with more algorithms before adding
   further syntax. Function variable-arity inputs are not part of this change;
   existing `<N` stays exact and `<|` remains available for collection inputs.
+- Named loop widths use attached identifiers, including normal parent/root
+  prefixes. Resolve and validate once per loop entry, before consuming input or
+  executing initialization; later binding changes affect only a later entry.
+  Values must be nonzero whole numbers exactly representable as integer counts;
+  invalid values are `type-error`, absent names are `undefined-variable`, and
+  neither runs initialization or transfers the source. Captured snapshots and
+  explicit live lookup behave normally. `10.05-loop-named-widths.yml` covers
+  the factory, signed values, lookup, timing, validation, and unchanged function
+  declarations. `Samples/batcher-factory.sigils` creates independent batchers
+  over one stored array. No header expressions or dynamic function counts are
+  introduced. The factory uses `<1` to preserve the array for loop selection,
+  `)>1` for the accumulator, and `}>1` to return that array without a wrapper.
 - Loop working-stack and return direction: keep unread input separate. Push each
   next element above retained working values, execute the body, then `)>N` retains
   only the top N values and discards the rest. `)>|` retains everything. These are

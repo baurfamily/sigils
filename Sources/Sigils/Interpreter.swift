@@ -842,6 +842,15 @@ fileprivate struct Parser: Sendable {
         guard position < end, characters[position] == "<" else { return 1 }
         guard !repeating else { throw error("Repetition loops do not accept a batch size") }
         position += 1
+        if position < end, isIdentifierStart(characters[position]) || characters[position] == ":" {
+            let reference = try scopedName()
+            let value = try variable(named: reference.name, in: reference.scope)
+            guard case .number(let number) = value, let size = Int(exactly: number), size != 0 else {
+                throw error("Loop batch sizes must be nonzero whole numbers representable as integers",
+                            code: .typeError)
+            }
+            return size
+        }
         let size = try functionCount(allowNegative: true)
         guard size != 0 else { throw error("Loop batch sizes must be nonzero integers") }
         return size

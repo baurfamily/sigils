@@ -478,6 +478,19 @@ N must be a nonzero integer; `<0` and `<-0` are syntax errors. Omitting the widt
 `<1`. This syntax is for collection loops only, not repetition loops or optional
 function arguments; function `<N` still requires exactly N inputs.
 
+Widths can also be attached variable names: `(<batch_size ...)` or
+`|(<batch_size ...)`. Ordinary lexical lookup applies, including captured values
+and explicit parent/root forms `<:width` and `<::width`. Resolve and validate the
+value **once per loop entry**, before consuming the source or running initialization.
+Rebinding it during initialization or the body does not resize the current loop;
+a later loop entry resolves it again using the usual lexical rules.
+
+A named width must contain a nonzero whole number exactly representable as an
+integer count. Negative values reverse traversal just like negative literal
+widths. Invalid values produce `type-error`, and missing names produce
+`undefined-variable`, without consuming the selected source or running initialization.
+This does not add header expressions or named counts to function declarations.
+
 Seven elements with `<5` execute the body twice, with five values then two.
 The last batch is not padded. Empty sources execute no body iterations, but
 still run an initializer. Traversal order is unchanged: array batches arrive
@@ -517,6 +530,28 @@ The usual carry contract applies once per batch; unretained values are discarded
 Early exit and failure still consume the entire selected source, not just the
 current batch. The [batch-five sample](Samples/batch-five.sigils) uses the same
 negative-index technique with an array accumulator.
+
+The [batcher factory](Samples/batcher-factory.sigils) captures a different width
+in each returned function:
+
+```text
+{:makeBatcher<1
+  ->batch_size
+  {<1
+    (<batch_size
+      | |<;
+      @-1 ->batches
+      |< ->batch
+      batches !{<| batch }>|
+    )>1
+  }>1
+}>1
+```
+
+`2 !makeBatcher ->batch2` and `5 !makeBatcher ->batch5` create independent
+batchers. Each consumes one array and returns an array of batches. `<1` keeps
+that source array intact until the loop selects it; `)>1` carries the accumulator,
+and `}>1` returns it directly rather than adding another array wrapper.
 
 #### Scope and control flow
 
@@ -683,8 +718,11 @@ swift run --package-path Apps/SigilsStudio --build-system native sigils-studio S
   The first two results are `[[1, 2, 3, 4, 5], [6, 7]]` for an array source
   and `[[7, 6, 5, 4, 3], [2, 1]]` for a segment source. The next two reverse
   those traversals using `<-5`; the fifth result is `[]` for an empty source.
+- [Batcher factory](Samples/batcher-factory.sigils) captures named widths `2` and
+  `5`, then applies both functions to the same stored source array. It leaves
+  `[[1, 2], [3, 4], [5, 6], [7]]` and `[[1, 2, 3, 4, 5], [6, 7]]`.
 
-These last three samples leave arrays on the stack rather than printing them,
+These last four samples leave arrays on the stack rather than printing them,
 because array printing is not implemented. Inspect them in Studio, for example:
 
 ```sh

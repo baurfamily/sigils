@@ -1,0 +1,160 @@
+# Loop widths may be attached variable names, using ordinary lexical lookup.
+# Resolve and validate once per loop entry, before source transfer/initialization.
+# The value must be a nonzero whole number representable as an integer count.
+# Names do not add expressions, implicit bindings, or variable function arity.
+---
+name: batcher factories capture independent widths and reuse a stored source array
+confidence: medium
+commentary: |
+  <1 leaves the input array intact for the loop. The loop's >1 carries and
+  returns the accumulated batches; the function's >1 returns that array directly.
+  The source binding remains unchanged after both consuming calls.
+code: |
+  {:makeBatcher<1
+    ->batch_size
+    {<1
+      (<batch_size
+        | |<;
+        @-1 ->batches
+        |< ->batch
+        batches !{<| batch }>|
+      )>1
+    }>1
+  }>1
+
+  2 !makeBatcher ->batch2
+  5 !makeBatcher ->batch5
+  | 1 2 3 4 5 6 7 |>source_array
+  source_array !batch2
+  source_array !batch5
+  source_array
+output:
+stack: [[[1, 2], [3, 4], [5, 6], [7]], [[1, 2, 3, 4, 5], [6, 7]], [1, 2, 3, 4, 5, 6, 7]]
+---
+name: negative named widths reverse array traversal
+confidence: medium
+code: |
+  -2 ->width
+  | 1 2 3 4 5 |< (<width |< ->last)
+  last
+output:
+stack: [[1]]
+---
+name: negative named widths reverse segment traversal
+confidence: medium
+code: |
+  -2 ->width
+  99 | 1 2 3 |(<width !print)
+output: |
+  2
+  3
+stack: [99]
+---
+name: changing a named width in the body affects only later loop entries
+confidence: medium
+commentary: |
+  The first loop keeps width two even after rebinding width to one. The second
+  loop resolves the updated value and supplies one element per iteration.
+code: |
+  2 ->width
+  | 1 2 3 4 5 |< (<width 1 ->width !print)
+  | 6 7 |< (<width !print)
+output: |
+  2
+  4
+  5
+  6
+  7
+stack: []
+---
+name: width resolution precedes initialization effects
+confidence: medium
+code: |
+  2 ->width
+  | 1 2 3 4 5 |< (<width 1 ->width; !print)
+  width
+output: |
+  2
+  4
+  5
+stack: [1]
+---
+name: captured and parent-scoped names retain ordinary snapshot and live lookup
+confidence: medium
+code: |
+  {:make<1
+    ->width
+    {<1 (<width !print) }>0
+    {<1 (<:width !print) }>0
+    1 ->width
+  }>2
+  2 !make ->live ->snapshot
+  | 1 2 3 |< !snapshot
+  | 1 2 3 |< !live
+output: |
+  2
+  3
+  1
+  2
+  3
+stack: []
+---
+name: root-scoped names resolve the current root value
+confidence: medium
+code: |
+  2 ->width
+  {:walk<1 (<::width !print) }>0
+  3 ->width
+  | 1 2 3 4 |< !walk
+output: |
+  3
+  4
+stack: []
+---
+name: missing width bindings fail before source transfer
+confidence: medium
+code: |
+  99 | 1 2 3 |< (<missing !print)
+error: undefined-variable
+stack: [99, [1, 2, 3]]
+---
+name: zero-valued named widths fail before even empty source initialization
+confidence: medium
+code: |
+  0 ->width
+  99 | |< (<width "must not print" !print; !missing)
+error: type-error
+output:
+stack: [99, []]
+---
+name: fractional named widths are rejected without rounding
+confidence: medium
+code: |
+  1.5 ->width
+  99 7 (<width)
+error: type-error
+stack: [99, 7]
+---
+name: nonnumeric named widths are rejected without coercion
+confidence: medium
+code: |
+  "2" ->width
+  99 7 (<width)
+error: type-error
+stack: [99, 7]
+---
+name: out-of-range named widths fail without integer conversion traps
+confidence: medium
+code: |
+  100000000000000000000 ->width
+  99 7 (<width)
+error: type-error
+stack: [99, 7]
+---
+name: function input declarations still require literal counts
+confidence: medium
+code: |
+  2 ->width
+  99 7 !{<width }>0
+error: syntax-error
+stack: [99, 7]

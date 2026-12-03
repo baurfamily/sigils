@@ -21,9 +21,13 @@ func writeOutput(_ message: String) {
     FileHandle.standardOutput.write(Data(message.utf8))
 }
 
-func runSource(_ source: String) throws {
+func runSource(_ source: String, importRoot: URL? = nil) throws {
     var interpreter = Interpreter()
+    interpreter.importRoot = importRoot
     let result = interpreter.evaluate(source)
+    if !result.diagnostics.isEmpty {
+        FileHandle.standardError.write(Data(result.diagnostics.utf8))
+    }
     writeOutput(result.output)
     if let error = result.error { throw error }
 }
@@ -46,6 +50,9 @@ func runREPL() {
             return
         }
         let result = interpreter.executeInteractive(line)
+        if !result.diagnostics.isEmpty {
+            FileHandle.standardError.write(Data(result.diagnostics.utf8))
+        }
         writeOutput(result.output)
         let values = interpreter.stack.map { value in
             if case .string(let text) = value { return String(reflecting: text) }
@@ -113,7 +120,13 @@ func main() throws -> Bool {
 
 func runFile(_ path: String) throws {
     if path == "-" { try runSource(readStandardInput()) }
-    else { try runSource(String(contentsOfFile: path, encoding: .utf8)) }
+    else {
+        let file = URL(fileURLWithPath: path)
+        try runSource(
+            String(contentsOf: file, encoding: .utf8),
+            importRoot: file.deletingLastPathComponent()
+        )
+    }
 }
 
 do {

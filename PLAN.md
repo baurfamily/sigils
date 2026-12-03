@@ -277,9 +277,12 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 Finish this branch with the current bounded implementation, then pursue imports
 and libraries before expanding collection/string ergonomics.
 
-### Imports and libraries: settled design direction
+### Imports and libraries: implemented design
 
-`Spec/imports.md` records the full design discussion; the designer settled:
+`Spec/imports.md` records the full design discussion; the designer settled
+the rules below, and the implementation now passes all 22 cases in
+`Spec/TestCases/13.00-imports.yml`. Those cases retain their draft
+confidence levels pending designer review and promotion.
 
 - `&` is the import sigil: `&name` and `&path/to/name` resolve `.rune`
   files relative to the importing file, `&:name` resolves a system library
@@ -312,15 +315,17 @@ and libraries before expanding collection/string ergonomics.
   table is a record-in-waiting: spill-into-scope and selective import are
   deferred until record destructuring exists, so one mechanism serves both.
 - Name collisions follow normal rebinding: the latest import wins.
-- Draft executable cases live in `Spec/TestCases/13.00-imports.yml`
-  (low confidence, non-blocking), including fixture-dependent cases using
-  the spec runner's `files:` mapping, which materializes `.rune` fixtures
-  into a per-case temporary directory and points the interpreter's inert
-  `importRoot` seam at it.
-- When implementing bare-name definitions, migrate `Samples/` and most spec
-  cases to the bare form — it is the expected day-to-day default — while
-  keeping deliberate `{:name}` coverage for the export marker itself.
-- System libraries live in a repository `Grimoire/` directory and are
+- Executable cases live in `Spec/TestCases/13.00-imports.yml`, including
+  fixture-dependent cases using the spec runner's `files:` mapping, which
+  materializes `.rune` fixtures into a per-case temporary directory and
+  points the interpreter's `importRoot` at it. The CLI sets `importRoot`
+  to the executed file's directory; REPL and STDIN resolve against the
+  working directory.
+- Samples and most spec cases use bare-name definitions — the expected
+  day-to-day default — with deliberate `{:name}` coverage retained for the
+  export marker itself in `07-functions.yml` and `13.00-imports.yml`.
+- System libraries resolve from a `SIGILS_GRIMOIRE` environment override,
+  then `Grimoire/` beside the importing file. They are
   written in sigils (a collection of runes is a grimoire); `!print` stays
   the only interpreter-defined call. When a library
   function needs a missing capability, discuss a language primitive versus a
@@ -331,11 +336,12 @@ and libraries before expanding collection/string ergonomics.
   always sigils source.
 - Follow-ups for a future non-fatal warnings channel: discarded library
   stack values, shadowed import bindings, and running a `.rune` file
-  directly. Import-time library output also diverts to that diagnostics
-  channel (stderr in the CLI) rather than program output; `ExecutionResult`
-  grows a `diagnostics` field and the spec schema a `diagnostics:`
-  expectation with the implementation. The Studio UI should eventually
-  provide a bindings inspector (modules render as records).
+  directly. Import-time library output already diverts to the diagnostics
+  channel — `ExecutionResult.diagnostics`, written to stderr by the CLI —
+  rather than program output; the spec schema still needs a `diagnostics:`
+  expectation so load-once cases can assert on it. The Studio UI should
+  eventually provide a bindings inspector (modules render as records) and
+  surface `ExecutionSession.diagnostics`.
 
 ### Broader roadmap
 

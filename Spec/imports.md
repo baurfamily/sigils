@@ -1,11 +1,11 @@
 # Imports and libraries
 
-Status: design settled in discussion, awaiting executable specification.
-This document records designer decisions; it is a proposal document in the
-same spirit as `collection_ideas.md` and `flow_control.md`, not an executable
-spec. Draft cases live in `TestCases/13.00-imports.yml` as low-confidence
-experiments, including fixture-file cases using the spec runner's `files:`
-mapping.
+Status: implemented. The design below is settled and executable; the cases
+in `TestCases/13.00-imports.yml` pass, including fixture-file cases using
+the spec runner's `files:` mapping. The cases retain their original draft
+confidence levels pending designer review. This document stays in the same
+spirit as `collection_ideas.md` and `flow_control.md`: the YAML cases, not
+this prose, are the specification.
 
 ## The sigil
 
@@ -40,9 +40,10 @@ Attachment disambiguates, as it does everywhere else in the language:
   other characters are deferred until needed.
 - The `:` prefix on system libraries deliberately echoes the scope prefixes
   (`:x` parent, `::x` root): it reaches outside the program entirely.
-- System libraries resolve from a search path: the repository `Grimoire/`
-  directory during development, later an executable-relative directory
-  and/or an environment override. A collection of runes is, of course, a
+- System libraries resolve from a search path: a `SIGILS_GRIMOIRE`
+  environment override first, then a `Grimoire/` directory beside the
+  importing file (or in the working directory for REPL/STDIN programs).
+  A collection of runes is, of course, a
   grimoire; the directory name is deliberate. All system libraries are
   written in sigils; `!print` remains the only interpreter-defined call.
   When a library function cannot be expressed in the language, the designer
@@ -89,9 +90,9 @@ A name that does not resolve to a `.rune` file may resolve to a folder:
   exists.
 - Output printed while a library loads never reaches the program's output:
   a library shouting on import is rude. It diverts to the diagnostics
-  channel instead — the CLI will write it to stderr, `ExecutionResult`
-  grows a `diagnostics` field with the implementation, and the spec schema
-  gains a `diagnostics:` expectation so load-once behavior stays testable.
+  channel instead — the CLI writes it to stderr via the
+  `ExecutionResult.diagnostics` field. The spec schema still needs a
+  `diagnostics:` expectation so load-once behavior becomes fully testable.
   Running a `.rune` directly still prints normally; that is the
   troubleshooting path.
 - Errors raised while executing a library propagate to the importer.
@@ -201,8 +202,6 @@ always sigils source.
 
 The spec runner supports a `files:` mapping on a case (relative path to
 source text). Fixtures are materialized into a fresh temporary directory
-for the case, and the interpreter's `importRoot` points there — the seam
-import resolution will use. Paths must be relative, without `.` or `..`
-segments. The fixture-dependent draft cases live in
-`TestCases/13.00-imports.yml` as low-confidence experiments until imports
-are implemented.
+for the case, and the interpreter's `importRoot` points there, so the
+case's code resolves relative and system imports against the fixtures.
+Paths must be relative, without `.` or `..` segments.

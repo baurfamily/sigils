@@ -84,6 +84,11 @@ source supplies them:
 }>1
 ```
 
+This example uses a collection loop for the actual addition. The loop starts
+with `0`, visits each private input, and carries the running sum; see
+[loops and transformations](06-loops.md) for that mechanism. This section is
+about how those values enter and leave the function.
+
 With a plain call, the top caller value is the source:
 
 ```sigils
@@ -187,6 +192,11 @@ Bare names use a definition-time snapshot. `:name` reads the immediate
 defining parent, and `::name` reads the lexical root. Corresponding writes use
 `->:name` and `->::name`.
 
+Functions are values, so a function can return another function. A useful
+pattern is a factory: one call creates some private state, then returns a
+callable that can update and read that state on later calls. This is why the
+`makeCounter` example is worth studying:
+
 ```sigils
 {:makeCounter<1
   ->count
@@ -194,13 +204,31 @@ defining parent, and `::name` reads the lexical root. Corresponding writes use
 }>1
 ```
 
+Calling `10 !makeCounter` returns a zero-input counter function. Store that
+returned callable, then invoke it later:
+
+```sigils
+10 !makeCounter ->counter
+!counter
+!counter
+```
+
+The two later calls produce `11` and `12`. The returned function retains the
+factory call's live `count` binding through the explicit parent writes.
+
 This escaping closure retains live state through its explicit parent accesses.
 Read it only after the simpler named/private contracts above; its compact
 combination of closure creation and parent writes is intentionally denser.
 
 ## `%` attaches a callback
 
-The percent sign reads visually as “per item” or “with this operation”:
+Some functions need another function in addition to ordinary data. A map needs
+the operation to apply per item; a filter needs a predicate; a sort may need a
+comparison function. This is a callable parameter, not another data value on
+the input stack.
+
+The `%` spelling visually reads as “per item” or “with this operation.” It
+attaches a callable to a call:
 
 ```sigils
 items !collections:map%{<1 2 * }>1
@@ -221,9 +249,10 @@ The call-site `%` stays attached:
 5 !apply%{<1 3 * }>1
 ```
 
-Callbacks are not stack values at the call site. Missing, extra, non-callable,
-or signature-incompatible callbacks fail before ordinary private inputs
-transfer.
+Callbacks are not ordinary stack inputs at the call site. The declaration
+`%operation<1>1` says `apply` requires a callback named `operation` whose
+contract is one input and one output. Missing, extra, non-callable, or
+signature-incompatible callbacks fail before ordinary private inputs transfer.
 
 ## Try it
 

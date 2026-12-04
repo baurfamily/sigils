@@ -35,11 +35,58 @@ The closing annotation tells the loop what to keep:
 
 Each iteration pushes its new source element above retained working state.
 
+The earlier mapping loop creates its own two operands by reading the current
+element twice with `x x *`. That is not a reduction: it does not need a value
+from a previous iteration.
+
+## Initialization and seeded reduction
+
+Reduction is different. Consider trying to sum an array:
+
+```sigils
+| 1 2 3 4 |< (+)>1
+```
+
+Each iteration supplies one new source element. On the first iteration, the
+working stack contains only `1`, so `+` has no second operand and reports a
+stack underflow. The operator needs an accumulated value as well as the new
+element.
+
+The text before a top-level semicolon is a once-only initializer. It creates
+initial carried state before the first source element is supplied:
+
 ```sigils
 | 1 2 3 4 |< (0; +)>1
 ```
 
-The `0;` is a once-only initializer. This leaves `10`.
+Read `0;` as: “seed the loop's private working stack with zero once, then
+begin repeating everything after the semicolon.”
+
+The iterations then proceed as:
+
+```text
+initial state   new element   operation
+0               1             0 1 + -> 1
+1               2             1 2 + -> 3
+3               3             3 3 + -> 6
+6               4             6 4 + -> 10
+```
+
+The closing `>1` carries the top value into the next iteration and returns it
+at completion. The result is `10`.
+
+Initialization runs even when the selected source is empty. Thus:
+
+```sigils
+| |< (0; +)>1
+```
+
+returns the seed `0`. Without `0;`, an empty source cannot satisfy the final
+`>1` output contract.
+
+Multiple seeds are allowed when an algorithm needs more than one carried
+value. The loop treats the complete initializer stack as its starting working
+state.
 
 ## Batches
 

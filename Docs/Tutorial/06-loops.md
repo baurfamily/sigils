@@ -326,63 +326,83 @@ underlying mechanism is the same loop, carry, and function machinery covered
 in this tutorial. Project-specific transformations are reasonable to write
 directly when a named standard operation would hide important logic.
 
-## Challenge: unwrap `map`
+## Challenge: predict fixed carry
 
-Start with this library call:
-
-```sigils
-| 1 2 3 |< !collections:map%{<1
-  ->x
-  x x *
-}>1
-```
-
-Can you write the same operation directly as a collection loop? It should
-return `[1, 4, 9]`.
-
-<details>
-<summary>Reveal one answer</summary>
+Predict the two values returned here:
 
 ```sigils
 | 1 2 3 |< (
   ->x
-  x x *
-)>|
+  x
+  x 10 *
+)>2
 ```
 
-The callback call contract in `map` is the callable part; the loop body and
-`>|` package are already the transformation itself. The library version is
-usually clearer when the transformation is reusable or already has a name.
+<details>
+<summary>Reveal the result and trace</summary>
+
+The result is `3 30`.
+
+Each iteration appends two values. `>2` discards older carry and retains only
+the top pair for the next step:
+
+```text
+iteration 1: [1, 10]
+iteration 2: [2, 20]     # the previous pair was pruned
+iteration 3: [3, 30]
+```
+
+At completion, `>2` returns both retained values directly, so they are not
+packaged into an array.
 
 </details>
 
-## Challenge: unwrap `filter`
+## Challenge: repair a reduction
 
-This library call keeps values in an inclusive range:
+Why does this fail, and what is the smallest change that makes it sum the
+array?
 
 ```sigils
-| -3 2 5 9 14 |< !collections:filter%{<1
-  ->value
-  [[value >= 2] && [value <= 9]]
-}>1
+| 1 2 3 |< (+)>1
 ```
-
-It returns `[2, 5, 9]`. Can you write the same operation as a direct collection
-loop using the condition syntax from chapter 5?
 
 <details>
 <summary>Reveal one answer</summary>
 
+The first iteration contains only `1`, so `+` cannot find two operands. Add
+an initializer that seeds the accumulator:
+
 ```sigils
-| -3 2 5 9 14 |< (
-  ->value
-  (? [[value >= 2] && [value <= 9]] value)
+| 1 2 3 |< (0; +)>1
+```
+
+The `0` exists before the first element arrives and is carried forward by
+`>1`. The completed result is `6`.
+
+</details>
+
+## Challenge: reverse before batching
+
+Predict the nested result:
+
+```sigils
+| 1 2 3 4 5 |< (<-2
+  |<
 )>|
 ```
 
-The loop runs the decision directly. A false condition produces no value for
-that iteration, so `>|` carries only accepted entries. `filter` wraps the same
-pattern with a required one-input/one-output predicate callback.
+<details>
+<summary>Reveal the traversal</summary>
+
+The result is:
+
+```sigils
+[[5, 4], [3, 2], [1]]
+```
+
+`-2` reverses the source traversal before grouping. It does not reverse each
+batch after the batch has formed, which is why the first batch remains
+`[5, 4]`, not `[4, 5]`.
 
 </details>
 

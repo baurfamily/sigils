@@ -1,0 +1,39 @@
+&:collections
+&:strings
+
+| "level" "Sigils" "élan" "👋" |>words
+
+"word count" !print
+words !collections:length !print
+
+"first-letter matches" !print
+words !collections:filter%{<1
+  ->word
+  word "S" !strings:startsWith
+  word "s" !strings:startsWith
+  ||
+}>1 !collections:length !print
+
+"words containing a grapheme" !print
+words !collections:filter%{<1
+  ->word
+  word "é" !strings:contains
+}>1 !collections:length !print
+
+"reversed words" !print
+words !collections:map%{<1 !strings:reverse }>1 " | " !strings:join !print
+
+"palindromes" !print
+words !collections:filter%{<1
+  ?->word
+  word !strings:reverse
+  ==
+}>1 !collections:length !print
+
+"all words end in an emoji" !print
+words !collections:all%{<1
+  ->word
+  word "👋" !strings:endsWith
+  word^ !collections:length 1 ==
+  &&
+}>1 !print

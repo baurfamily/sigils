@@ -289,6 +289,8 @@ fileprivate struct Parser: Sendable {
             }
         case "@":
             try accessStack(consuming: true)
+        case "^":
+            try accessSequence()
         case "-" where position + 1 < characters.count && characters[position + 1] == ">":
             try store(consuming: true)
         case "-" where position + 1 < characters.count && isDigit(characters[position + 1]):
@@ -631,6 +633,41 @@ fileprivate struct Parser: Sendable {
         let value = stack[position]
         if consuming { stack.remove(at: position) }
         stack.append(value)
+    }
+
+    mutating func accessSequence() throws(LanguageError) {
+        position += 1
+        let index: Double?
+        if position < characters.count, characters[position] == "@" {
+            index = try stackIndex()
+        } else {
+            index = nil
+        }
+        guard let source = stack.last else {
+            throw error("Sequence access needs a value on the stack", code: .stackUnderflow)
+        }
+
+        let elements: [Value]
+        switch source {
+        case .array(let array):
+            elements = array
+        case .string(let string):
+            elements = string.map { .string(String($0)) }
+        default:
+            throw error("Sequence access requires a string or array", code: .typeError)
+        }
+
+        let result: Value
+        if let index {
+            guard let position = Int(exactly: index), elements.indices.contains(position) else {
+                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            result = elements[position]
+        } else {
+            result = .array(elements)
+        }
+        _ = stack.removeLast()
+        stack.append(result)
     }
 
     mutating func stackIndex() throws(LanguageError) -> Double {

@@ -262,9 +262,16 @@ public enum SpecRunner {
                     }
                 }
                 if let error = enumerationError { throw error }
-            } else {
-                guard isYAML(url) else { throw invalid("Not a YAML file: \(path)") }
+            } else if isYAML(url) {
                 files.insert(url.path)
+            } else if url.pathExtension.lowercased() == "rune" {
+                let sibling = url.deletingPathExtension().appendingPathExtension("spec.yml")
+                guard manager.isReadableFile(atPath: sibling.path) else {
+                    throw invalid("No sibling spec file for \(path); expected \(sibling.path)")
+                }
+                files.insert(sibling.standardizedFileURL.path)
+            } else {
+                throw invalid("Not a YAML or rune file: \(path)")
             }
         }
         return files.sorted()

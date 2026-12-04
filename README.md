@@ -139,6 +139,8 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
+| `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
+| `"hello"^@1` | Select sequence element 1 from the left; arrays use the same syntax. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
 Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
@@ -504,6 +506,15 @@ printing, equality, boolean coercion, and element indexing are not implemented.
 Unsupported array printing/operators report `type-error` without consuming their
 operands. Collection and bounded calls use the same runtime in the REPL,
 file/STDIN execution, YAML cases, and the step-over debugger.
+
+Postfix `^` provides sequence access for strings and arrays. Bare `^` consumes
+one sequence and pushes its components as an array; `^@index` consumes the
+source and pushes one selected component. Sequence indexes start at zero from
+the left, unlike live-stack `@index`, which starts at the stack top. Strings
+decompose into ordinary one-grapheme strings using extended grapheme clusters,
+so combining marks and multi-scalar emoji remain together. Arrays retain their
+element order. Invalid indexes and non-sequence operands leave the source
+unchanged.
 
 ### Loops and carried state
 
@@ -918,7 +929,12 @@ Studio to inspect the arrays; array printing remains unsupported.
 swift run sigils spec                         # recursively reads Spec/TestCases
 swift run sigils spec Spec/TestCases/01-scalars-on-the-stack.yml
 swift run sigils spec path/to/cases another/case.yaml
+swift run sigils spec Sources/Sigils/Resources/Grimoire/strings.rune
 ```
+
+Explicit rune paths resolve to a sibling `name.spec.yml` file. Directories are
+searched recursively for `.yml` and `.yaml` files, so a Grimoire directory can
+be passed directly to run all of its library specifications.
 
 Each nonempty YAML document is an independent case with an empty starting stack
 and variable bindings:

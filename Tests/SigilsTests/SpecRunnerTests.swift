@@ -435,3 +435,58 @@ func fixturePathsMustBeRelativeAndContained(entry: String) throws {
     #expect(discovered.first { $0.url.lastPathComponent == "sample.rune" }?
         .metadata.description == "Nested sample")
 }
+
+@Test func specRunnerMapsRunePathsToSiblingSpecsAndDeduplicatesThem() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-rune-spec-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let rune = root.appendingPathComponent("sample.rune")
+    let spec = root.appendingPathComponent("sample.spec.yml")
+    try "{:value<0 1 }>1".write(to: rune, atomically: true, encoding: .utf8)
+    try """
+    name: sample
+    code: "1"
+    output:
+    stack: [1]
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [rune.path, spec.path])
+    #expect(report.passed == 1)
+    #expect(report.failed == 0)
+}
+
+@Test func specRunnerDiscoversLibrarySpecFilesRecursively() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-library-specs-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let nested = root.appendingPathComponent("nested", isDirectory: true)
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try """
+    name: nested sample
+    code: "2"
+    output:
+    stack: [2]
+    """.write(to: nested.appendingPathComponent("nested.spec.yml"),
+               atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [root.path])
+    #expect(report.passed == 1)
+    #expect(report.failed == 0)
+}
+
+@Test func specRunnerNamesMissingSiblingForRunePath() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-missing-spec-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let rune = root.appendingPathComponent("sample.rune")
+    try "{:value<0 1 }>1".write(to: rune, atomically: true, encoding: .utf8)
+
+    do {
+        _ = try SpecRunner.run(paths: [rune.path])
+        Issue.record("Expected a missing sibling spec error")
+    } catch let error as SpecError {
+        #expect(error.description.contains("sample.spec.yml"))
+    }
+}

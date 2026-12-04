@@ -16,9 +16,15 @@
   [score >= 50]
 }>1
 
-| 48 67 72 81 94 39 88 |>scores
+| 67 72 81 94 88 |>morningScores
+| 48 39 75 83 |>afternoonScores
 
-"student count" !print
+// Extend each class independently before combining the rosters.
+morningScores 55 !collections:prepend ->morningScores
+afternoonScores 91 !collections:append ->afternoonScores
+morningScores afternoonScores !collections:concat ->scores
+
+"combined student count" !print
 scores !collections:length !print
 
 scores !collections:map%curveScore ->curved
@@ -29,7 +35,7 @@ curved !math:mean !print
 "passing scores" !print
 curved !collections:filter%isPassing !collections:length !print
 
-"all at least 50" !print
+"all combined scores at least 50" !print
 curved !collections:all%isStrong !print
 
 "at least one perfect score" !print

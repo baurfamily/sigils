@@ -342,6 +342,40 @@ the rules below, and the implementation passes all 22 cases in
   eventually provide a bindings inspector (modules render as records) and
   surface `ExecutionSession.diagnostics`.
 
+### Higher-order-function follow-up
+
+The first required callback slice is implemented: declarations use
+`%name<inputs>outputs`, call sites attach one callable with `%callback`, and
+the runtime validates callable input/output signatures before transferring the
+callee's ordinary data inputs. Result types remain runtime checks at use sites;
+the current signature language does not encode types.
+
+Keep these higher-order follow-ups together in a later focused branch:
+
+- Add multiple required callbacks in declaration order, then define the exact
+  attached call syntax and validate arity for every clause.
+- Add optional callbacks, tentatively `%name?` with the declared signature.
+  Omission should bind `.null`; a supplied callback must still satisfy its
+  signature. Required clauses should precede optional clauses so positional
+  resolution remains unambiguous.
+- Explore expression callback sugar such as `%[...]`. Keep it low confidence
+  until implicit argument spelling, inferred callback signature, and modulo
+  support are settled.
+- Consider callback type/value contracts only when the language has enough
+  signature or pattern infrastructure to express them. Do not hide filter,
+  comparator, or predicate result-type failures behind silent coercion.
+
+The next implementation priority is string processing, not this follow-up.
+Design only the smallest general string boundary needed for grapheme
+decomposition and reconstruction, then build higher-level string runes in Sigils
+and add regex separately once the boundary is proven.
+
+Library-spec discovery is a drive-by prerequisite for that work: allow
+`sigils spec` to discover sibling `*.spec.yml` files when given a Grimoire
+directory or library path. Keep core language cases in `Spec/TestCases`, retain
+the existing YAML document schema, and defer inline rune specs until the file
+discovery behavior is stable.
+
 ### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.

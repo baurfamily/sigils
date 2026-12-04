@@ -1,0 +1,107 @@
+name: length handles arrays and segments
+code: |
+  &:collections
+  | 1 2 3 |< !collections:length
+  99 | 4 5 |!collections:length
+output:
+stack: [3, 99, 2]
+---
+name: isEmpty reports collection state
+code: |
+  &:collections
+  | |< !collections:isEmpty
+  | 1 |< !collections:isEmpty
+output:
+stack: [true, false]
+---
+name: reverse traverses array elements in reverse
+code: |
+  &:collections
+  | 1 2 3 4 |< !collections:reverse
+output:
+stack: [[4, 3, 2, 1]]
+---
+name: arithmetic reductions define empty values
+code: |
+  &:collections
+  | 1 2 3 4 |< !collections:sum
+  | 1 2 3 4 |< !collections:product
+  | |< !collections:sum
+  | |< !collections:product
+output:
+stack: [10, 24, 0, 1]
+---
+name: min and max reduce numeric elements
+code: |
+  &:collections
+  | 4 -2 9 1 |< !collections:min
+  | 4 -2 9 1 |< !collections:max
+output:
+stack: [-2, 9]
+---
+name: empty min and max return null
+code: |
+  &:collections
+  | |< !collections:min
+  | |< !collections:max
+output:
+stack: [null, null]
+---
+name: range generates a half-open ascending array
+code: |
+  &:collections
+  2 6 !collections:range
+  4 4 !collections:range
+output:
+stack: [[2, 3, 4, 5], []]
+---
+name: map returns a transformed array
+code: |
+  &:collections
+  | 1 2 3 |< !collections:map%{<1 2 * }>1
+output:
+stack: [[2, 4, 6]]
+---
+name: named map callback is resolved before input transfer
+code: |
+  {square<1 ->value value value * }>1
+  &:collections
+  | 2 3 |< !collections:map%square
+output:
+stack: [[4, 9]]
+---
+name: filter retains values whose predicate is true
+code: |
+  &:collections
+  | 1 2 3 4 |< !collections:filter%{<1 ->value [value > 2] }>1
+output:
+stack: [[3, 4]]
+---
+name: all and any combine boolean callback results
+code: |
+  &:collections
+  | 2 4 6 |< !collections:all%{<1 ->value [value > 0] }>1
+  | 1 0 3 |< !collections:any%{<1 ->value [value > 2] }>1
+output:
+stack: [true, true]
+---
+name: filter rejects non-boolean callback results at use time
+code: |
+  &:collections
+  | 1 2 |< !collections:filter%{<1 "not boolean" }>1
+error: type-error
+stack: []
+---
+name: numeric reductions reject inappropriate values
+code: |
+  &:collections
+  | 1 "two" |< !collections:sum
+error: type-error
+stack: []
+---
+name: map validates callback signatures before consuming input
+code: |
+  &:collections
+  99 | 1 2 |< !collections:map%{<0 1 }>1
+error: type-error
+stack: [99, [1, 2]]

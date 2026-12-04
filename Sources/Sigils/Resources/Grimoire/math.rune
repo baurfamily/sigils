@@ -1,0 +1,103 @@
+---
+author: Sigils
+description: Standard numeric constants and algorithms implemented in Sigils.
+usage:
+  - "!math:pi"
+  - "-4 !math:abs"
+  - "9 !math:sqrt"
+---
+
+&collections
+
+{:pi<0 3.141592653589793 }>1
+
+{:e<0 2.718281828459045 }>1
+
+{:abs<1
+  ->value
+  (? [value < 0] 0 value -)
+  (? [value >= 0] value)
+}>1
+
+{:sign<1
+  ->value
+  (? [value < 0] -1)
+  (? [value == 0] 0)
+  (? [value > 0] 1)
+}>1
+
+{:square<1
+  ->value
+  value value *
+}>1
+
+{:cube<1
+  ->value
+  value value * value *
+}>1
+
+{:min2<2
+  ->right ->left
+  (? [left <= right] left)
+  (? [right < left] right)
+}>1
+
+{:max2<2
+  ->right ->left
+  (? [left >= right] left)
+  (? [right > left] right)
+}>1
+
+{:clamp<3
+  ->upper ->lower ->value
+  (? [value < lower] lower)
+  (? [[value >= lower] && [value <= upper]] value)
+  (? [value > upper] upper)
+}>1
+
+{:sum<1 !collections:sum }>1
+
+{:product<1 !collections:product }>1
+
+{:mean<1
+  ->values
+  values !collections:sum
+  values !collections:length
+  /
+}>1
+
+{:factorial<1
+  ->n
+  (? [n <= 1] 1)
+  (? [n > 1] n n 1 - !! *)
+}>1
+
+{:sqrt<1
+  ->target
+  (? [target < 0] .null)
+  (? [target == 0] 0)
+  (? [target > 0]
+    1 ->guess
+    guess guess * target - !abs ->difference
+    (*
+      ?[difference > 0.00000001]
+      target guess / guess + 2 / ->guess
+      guess guess * target - !abs ->difference
+    )
+    guess
+  )
+}>1
+
+{:hypot<2
+  ->y ->x
+  x x * y y * + !sqrt
+}>1
+
+{:dot3<2
+  ->right ->left
+  left !{<| }>3 ->lz ->ly ->lx
+  right !{<| }>3 ->rz ->ry ->rx
+  lx rx *
+  ly ry * +
+  lz rz * +
+}>1

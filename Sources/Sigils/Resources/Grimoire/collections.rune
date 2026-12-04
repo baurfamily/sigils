@@ -1,0 +1,97 @@
+---
+author: Sigils
+description: In-language collection reductions and transformations.
+usage:
+  - "| 1 2 3 |< !collections:sum"
+  - "| 1 2 3 |< !collections:map%{<1 2 * }>1"
+---
+
+{:length<|
+  |< (0; ->element 1 +)>1
+}>1
+
+{:isEmpty<1
+  ->collection
+  collection !length 0 ==
+}>1
+
+{:reverse<|
+  |< (<-1)>|
+}>1
+
+{:sum<|
+  |< (0; +)>1
+}>1
+
+{:product<|
+  |< (1; *)>1
+}>1
+
+{:min<|
+  .true ->first
+  .null ->best
+  |< (
+    ->element
+    (? first
+      element ->best
+      .false ->first
+    )
+    (? [element < best] element ->best)
+  )
+  best
+}>1
+
+{:max<|
+  .true ->first
+  .null ->best
+  |< (
+    ->element
+    (? first
+      element ->best
+      .false ->first
+    )
+    (? [first == .false]
+      (? [element > best] element ->best)
+    )
+  )
+  best
+}>1
+
+{:range<2
+  ->end ->start
+  start ->current
+  (* ?[current < end] current current 1 + ->current)>|
+}>1
+
+{:map<| %transform<1>1
+  |< (
+    ->element
+    element !transform
+  )>|
+}>1
+
+{:filter<| %predicate<1>1
+  |< (
+    ->element
+    element !predicate ->keep
+    (? keep element)
+  )>|
+}>1
+
+{:all<| %predicate<1>1
+  |< (
+    .true;
+    ->element
+    element !predicate
+    &&
+  )>1
+}>1
+
+{:any<| %predicate<1>1
+  |< (
+    .false;
+    ->element
+    element !predicate
+    ||
+  )>1
+}>1

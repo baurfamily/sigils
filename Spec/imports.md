@@ -41,7 +41,8 @@ Attachment disambiguates, as it does everywhere else in the language:
   (`:x` parent, `::x` root): it reaches outside the program entirely.
 - System libraries resolve from a search path: a `SIGILS_GRIMOIRE`
   environment override first, then a `Grimoire/` directory beside the
-  importing file (or in the working directory for REPL/STDIN programs).
+  importing file (or in the working directory for REPL/STDIN programs),
+  followed by the Grimoire bundled with the Sigils package.
   A collection of runes is, of course, a
   grimoire; the directory name is deliberate. All system libraries are
   written in sigils; `!print` remains the only interpreter-defined call.

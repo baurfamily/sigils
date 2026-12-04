@@ -1,0 +1,124 @@
+name: string length counts extended grapheme clusters
+code: |
+  &:strings
+  "hello" !strings:length
+  "é" !strings:length
+  "👨‍👩‍👧‍👦" !strings:length
+output:
+stack: [5, 1, 1]
+---
+name: isEmpty distinguishes empty and nonempty strings
+code: |
+  &:strings
+  "" !strings:isEmpty
+  "0" !strings:isEmpty
+  " " !strings:isEmpty
+output:
+stack: [true, false, false]
+---
+name: reverse preserves extended grapheme clusters
+code: |
+  &:strings
+  "abc" !strings:reverse
+  "éx" !strings:reverse
+  "👨‍👩‍👧‍👦!" !strings:reverse
+output:
+stack: ["cba", "xé", "!👨‍👩‍👧‍👦"]
+---
+name: reverse accepts empty strings
+code: |
+  &:strings
+  "" !strings:reverse
+output:
+stack: [""]
+---
+name: join combines string arrays with a separator
+code: |
+  &:strings
+  | "one" "two" "three" |< "-" !strings:join
+  | "a" "b" |< "" !strings:join
+  | |< ", " !strings:join
+output:
+stack: ["one-two-three", "ab", ""]
+---
+name: join preserves grapheme strings without decomposing their internal content
+code: |
+  &:strings
+  | "é" "👨‍👩‍👧‍👦" |< "/" !strings:join
+output:
+stack: ["é/👨‍👩‍👧‍👦"]
+---
+name: startsWith compares a complete grapheme prefix
+code: |
+  &:strings
+  "hello" "he" !strings:startsWith
+  "hello" "hello" !strings:startsWith
+  "hello" "ell" !strings:startsWith
+  "hello" "" !strings:startsWith
+output:
+stack: [true, true, false, true]
+---
+name: endsWith compares a complete grapheme suffix
+code: |
+  &:strings
+  "hello" "lo" !strings:endsWith
+  "hello" "hello" !strings:endsWith
+  "hello" "ell" !strings:endsWith
+  "hello" "" !strings:endsWith
+output:
+stack: [true, true, false, true]
+---
+name: contains finds exact case-sensitive grapheme sequences
+code: |
+  &:strings
+  "hello" "ell" !strings:contains
+  "hello" "hello" !strings:contains
+  "hello" "Ella" !strings:contains
+  "hello" "world" !strings:contains
+  "hello" "" !strings:contains
+  "" "x" !strings:contains
+  "" "" !strings:contains
+output:
+stack: [true, true, false, false, true, false, true]
+---
+name: prefix and suffix matching uses grapheme boundaries
+commentary: |
+  A combining sequence is one matching unit. Matching a combining sequence
+  succeeds as the full grapheme but cannot split through its internal Unicode
+  scalars.
+code: |
+  &:strings
+  "éx" "é" !strings:startsWith
+  "éx" "́" !strings:startsWith
+  "xé" "é" !strings:endsWith
+  "xé" "́" !strings:endsWith
+output:
+stack: [true, false, true, false]
+---
+name: non-string unary inputs fail at runtime
+code: |
+  &:strings
+  | 1 2 |< !strings:length
+error: type-error
+stack: []
+---
+name: join requires an array of strings
+code: |
+  &:strings
+  | "one" 2 |< "-" !strings:join
+error: type-error
+stack: []
+---
+name: join requires a string separator
+code: |
+  &:strings
+  | "one" "two" |< 1 !strings:join
+error: type-error
+stack: []
+---
+name: matching functions require two strings
+code: |
+  &:strings
+  "hello" 1 !strings:contains
+error: type-error
+stack: []

@@ -1,0 +1,186 @@
+# Quick reference
+
+Sigils is an experimental, symbol-oriented, stack-based language. Instructions
+are evaluated left to right. Arithmetic and calls are postfix. Values are
+stored in lexical bindings or held on the stack.
+
+```sigils
+10 3 ->right ->left
+left right -
+!print
+```
+
+Result: `7`.
+
+## Value model
+
+- `5`, `12.2`, `-8` — `Double`-backed numbers
+- `"text"` — single-line UTF-8 string
+- `.true`, `.false`, `.null` — boolean/null values
+- `| 1 2 |<` — array
+- `{ ... }` — closure/function value
+- imported modules are opaque namespaced values
+- `|` is structural stack data, not a storable language value
+
+Strings are opaque scalar values until sequence access with `^`. `^` decomposes
+a string into extended-grapheme-cluster strings; there is no separate character
+type.
+
+## Execution model
+
+- New script, REPL submission, function, and spec execution starts from the
+  applicable empty or captured state.
+- A script stops at its first error.
+- Successful prefix output/state remains.
+- Failed primitive instructions preserve their operands.
+- Private function failures discard private working values; transferred inputs
+  are not restored.
+- Calls are synchronous.
+- `!print` consumes one scalar and appends a newline unless the value is null.
+
+## Core operators
+
+| Syntax | Meaning |
+| --- | --- |
+| `+ - * /` | postfix arithmetic; `+` also concatenates strings |
+| `< <= > >= == <>` | numeric ordering or same-type scalar equality |
+| `&& \|\|` | strict boolean operators |
+| `[left op right]` | isolated infix expression |
+| `[value]` | explicit boolean coercion |
+| `->name` | consume/store |
+| `?->name` | copy/store |
+| `@index` | move stack entry to top; `0` is the top |
+| `?@index` | copy stack entry to top |
+| `^` | materialize string/array as a sequence array |
+| `^@index` | select sequence element left-to-right; `0` is first |
+
+## Collections and sequences
+
+```sigils
+99 | 1 2 3 |<       # 99 [1, 2, 3]
+| 1 2 3 |>items     # stores [1, 2, 3]
+items^@1            # 2
+"é"^                # ["é"]
+```
+
+Arrays contain mixed `Value`s, retain value snapshots, and remain single stack
+entries. Nested arrays are explicit. Array values cannot be passed to `!print`;
+indexing a sequence first still produces an ordinary printable scalar.
+
+## Functions
+
+```sigils
+{:square<1
+  ->x
+  x x *
+}>1
+
+5 !square
+```
+
+- `{body}` — anonymous closure; pushes a value.
+- `{name body}` — private named function.
+- `{:name body}` — exported only when defined at a rune's root.
+- `<N` — consume N private inputs.
+- `?<N` — copy N private inputs.
+- `>M` — return M values from a private stack.
+- `<|` — receive an array/scalar or selected segment into the private stack.
+- `>|` — package all remaining private values.
+- `%callback<I>O` — require an attached callable with that signature.
+- `!!` — invoke the active function by identity.
+
+```sigils
+{:apply<1 %operation<1>1
+  !operation
+}>1
+
+5 !apply%{<1 2 * }>1
+```
+
+Functions capture defining-scope values. `:name` and `::name` explicitly access
+the defining parent and lexical root; `->:name` and `->::name` write there.
+
+## Control flow
+
+```sigils
+!(?
+  [value < 0] { "negative" !print }
+  [value == 0] { "zero" !print }
+  { "positive" !print }
+)
+```
+
+Conditions are strict booleans. Bracketed logical expressions short-circuit.
+Unchosen conditional bodies are not executed.
+
+```sigils
+| 1 2 3 |< (->x x x *)>|       # array [1, 4, 9]
+(* ?[counter < limit] ...)        # repetition
+```
+
+Loops use isolated working state. `>N` carries and finally returns top N values;
+`>|` retains/package the complete working state. Initialization before `;`
+runs once, including for empty sources.
+
+## Defaults
+
+```sigils
+.null ~7
+value ~[expression]
+```
+
+`~` replaces explicit null or fills an empty current segment. Zero, false,
+empty strings, and empty arrays are present values. Computed calls on the right
+run only when needed and on an isolated empty stack.
+
+## Imports
+
+```sigils
+&local                 # relative local.rune
+&lib/helpers           # relative path
+&:collections          # system Grimoire
+&:math =>m             # alias
+
+5 !collections:length
+```
+
+Libraries execute once per canonical path in fresh scope. Only `{:exported}`
+bindings are visible. Folder imports create nested module tables.
+
+## Standard libraries
+
+See [Standard libraries](libraries.md).
+
+## Errors and invariants
+
+Important categories:
+
+- `syntax-error`
+- `stack-underflow`
+- `stack-index-out-of-bounds`
+- `invalid-stack-index`
+- `type-error`
+- `undefined-variable`
+- `unknown-function`
+- `name-lookup-error`
+- `invalid-context`
+- `numeric-overflow`
+
+Preserve first-error behavior and operand ownership when writing new library
+functions. A private function with `<N` must not consume caller inputs until all
+preconditions, including callbacks, validate.
+
+## Deferred surfaces
+
+- ordinary string escapes
+- broader `repeat`/`split`/`slice` APIs
+- regex and interpolation
+- tuples, records, and structs
+- structured named call arguments
+- multiple/optional callbacks
+- module spill/selective imports
+- tail-call optimization and arbitrary recursion depth
+
+## Full glyph index
+
+See [Sigil glossary](sigils.md).

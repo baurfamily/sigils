@@ -165,7 +165,7 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 
 ## Basic functions: implemented first pass
 
-- Review cases are in `Spec/TestCases/07-functions.yml`, all medium confidence.
+- Review cases are in `Spec/TestCases/04.00-functions.yml`, all medium confidence.
   They include nested named definitions, lexical parent/root access, and now
   designer-authorized successful examples of stored/returned anonymous functions.
   These cover copied captures, live retained bindings, independent factory calls,
@@ -245,7 +245,7 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 ### Immediate branch priorities
 
 - Recursion is the final feature in the current small-additions branch.
-  Approved `12.00-recursion.yml` cases cover `!!`, direct/mutual calls, identity,
+  Approved `07.00-recursion.yml` cases cover `!!`, direct/mutual calls, identity,
   lexical lookup, contracts, and failures. Recursive Fibonacci/factorial samples
   now complement the unchanged original closure and loop examples.
 - Defer collection and string ergonomics until import semantics and libraries
@@ -281,7 +281,7 @@ and libraries before expanding collection/string ergonomics.
 
 `Spec/imports.md` records the full design discussion; the designer settled
 the rules below, and the implementation passes all 22 cases in
-`Spec/TestCases/13.00-imports.yml` at medium confidence.
+`Spec/TestCases/08.00-imports.yml` at medium confidence.
 
 - `&` is the import sigil: `&name` and `&path/to/name` resolve `.rune`
   files relative to the importing file, `&:name` resolves a system library
@@ -314,7 +314,7 @@ the rules below, and the implementation passes all 22 cases in
   table is a record-in-waiting: spill-into-scope and selective import are
   deferred until record destructuring exists, so one mechanism serves both.
 - Name collisions follow normal rebinding: the latest import wins.
-- Executable cases live in `Spec/TestCases/13.00-imports.yml`, including
+- Executable cases live in `Spec/TestCases/08.00-imports.yml`, including
   fixture-dependent cases using the spec runner's `files:` mapping, which
   materializes `.rune` fixtures into a per-case temporary directory and
   points the interpreter's `importRoot` at it. The CLI sets `importRoot`
@@ -322,7 +322,7 @@ the rules below, and the implementation passes all 22 cases in
   working directory.
 - Samples and most spec cases use bare-name definitions — the expected
   day-to-day default — with deliberate `{:name}` coverage retained for the
-  export marker itself in `07-functions.yml` and `13.00-imports.yml`.
+  export marker itself in `04.00-functions.yml` and `08.00-imports.yml`.
 - System libraries resolve from a `SIGILS_GRIMOIRE` environment override,
   then `Grimoire/` beside the importing file. They are
   written in sigils (a collection of runes is a grimoire); `!print` stays
@@ -430,7 +430,7 @@ than requiring unrelated library code to be rewritten.
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.
    Resolve failures before changing language behavior.
-2. Review the now-implemented basic variable rules in `Spec/TestCases/04-variable-storage.yml`
+2. Review the now-implemented basic variable rules in `Spec/TestCases/02.00-variable-storage.yml`
    as new cases arise. `5 ->x` consumes the top value; bare `x` pushes its current
    value rather than a reference. Undefined reads, bare `->`, and detached `-> x`
    are errors. All variable cases and category assertions now pass.
@@ -445,9 +445,9 @@ than requiring unrelated library code to be rewritten.
    comments are implemented; run the shared lexical trivia pass through these
    future literal additions as they arrive.
 5. Discuss random stack access and possible inspection modifiers separately from
-   functions. Move/copy and replacement cases in `06.00-stack-reading.yml` and
-   `06.01-stack-replacement.yml` now pass. Try the low-confidence insertion syntax
-   from `06.02-stack-insertion.yml` in the REPL before finalizing the mnemonic and
+   functions. Move/copy and replacement cases in `02.02-stack-reading.yml` and
+   `02.03-stack-replacement.yml` now pass. Try the low-confidence insertion syntax
+   from `02.04-stack-insertion.yml` in the REPL before finalizing the mnemonic and
    gap indexing. Its cases execute as non-blocking experiments, not skipped tests.
 6. Exercise the implemented function rules with larger scripts and add only
    designer-approved cases. Use `<count` for consuming private inputs, `?<count`
@@ -564,7 +564,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   while `{ ... }` constructs and pushes a closure without running its body. Normal
   function stack/capture rules remain unchanged; `->:x` writes the lexical parent.
   Unbraced single-branch gates execute directly in the surrounding scope.
-- `Spec/TestCases/08.00-booleans.yml` and `08.01-flow-control.yml` contain 64
+- `Spec/TestCases/05.00-booleans.yml` and `05.01-flow-control.yml` contain 64
   medium-confidence review cases split by boolean/expression and conditional behavior
   for the first pass. All 64 cases pass with designer-approved expectations;
   the complete suite has 193 enforced passes and 11 low-confidence passes.
@@ -658,8 +658,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   plain `!method` supplies a top value. For a `<|` input declaration, an array
   supplies its elements to the private stack, while any non-array data value
   supplies one element. Unpacking is one level only, preserving nested arrays.
-  `09.01-bounded-function-inputs.yml` now uses `|!method` for segment calls.
-  `09.02-collection-function-calls.yml` describes the revised model with
+  `03.01-bounded-function-inputs.yml` now uses `|!method` for segment calls.
+  `03.02-collection-function-calls.yml` describes the revised model with
   detailed examples, including multi-segment calls.
   `|!` with `<N` packages N segments into N array arguments in original stack
   order. Each marker supplies a segment plus one implicit bottom segment;
@@ -705,8 +705,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   analogous to `->name`; `|<` collects into one array left on the stack.
   `| 1 2 3 |>items` and `| 1 2 3 |< ->items` are equivalent.
   Bare `|>` is missing a storage destination, not an array push.
-- `Spec/TestCases/09.00-boundaries-and-arrays.yml` and
-  `09.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
+- `Spec/TestCases/03.00-boundaries-and-arrays.yml` and
+  `03.01-bounded-function-inputs.yml` contain designer-review cases for these rules.
   Collection runtime and nested-array YAML decoding are implemented.
   Segment-call cases now use the authorized `|!` form and pass with the revised
   runtime. The dual-source file adds scalar/array inputs, input packaging,
@@ -764,13 +764,13 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Once segment/collection consumption is clear, revisit the historical stack and
   array loops, accumulator returns, predicates, stop markers, and collection returns.
   Distinguish tuples from loops explicitly. Recursion was a separate decision
-  from branching; it is now implemented against `12.00-recursion.yml`.
+  from branching; it is now implemented against `07.00-recursion.yml`.
 - Implemented loop specifications (committed as `6974ead`):
-  `10.00-collection-loops.yml` covers sources, traversal, scope, private working
-  values, and carry/return contracts; `10.01-loop-tests.yml` covers pre-, post-,
+  `06.00-collection-loops.yml` covers sources, traversal, scope, private working
+  values, and carry/return contracts; `06.01-loop-tests.yml` covers pre-, post-,
   and mid-body tests plus exhaustion and early termination.
-  `10.02-loop-labels.yml` records approved labeled jumps as medium-confidence
-  examples. `10.03-loop-initial-state.yml` adds once-only initialization with
+  `06.02-loop-labels.yml` records approved labeled jumps as medium-confidence
+  examples. `06.03-loop-initial-state.yml` adds once-only initialization with
   `;`, including empty-input defaults and multiple carried values.
   Do not implement further features while enforced loop cases fail.
 - Designer loop-order direction: arrays iterate left-to-right, while
@@ -799,7 +799,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   rules are unchanged and apply per batch. Negative indexing is the canonical
   way to retrieve initial/carried values below batches of varying lengths;
   there are no implicit count bindings, batch arrays, or carry separators.
-  `10.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
+  `06.04-loop-batches.yml` covers batches, shortfalls, ordering, state, ownership,
   reverse traversal, and invalid counts. `Samples/Batching/batch-five.sigils` collects
   forward/reverse batches using an array accumulator reached with `@-1`.
   Experiment with more algorithms before adding
@@ -811,7 +811,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Values must be nonzero whole numbers exactly representable as integer counts;
   invalid values are `type-error`, absent names are `undefined-variable`, and
   neither runs initialization or transfers the source. Captured snapshots and
-  explicit live lookup behave normally. `10.05-loop-named-widths.yml` covers
+  explicit live lookup behave normally. `06.05-loop-named-widths.yml` covers
   the factory, signed values, lookup, timing, validation, and unchanged function
   declarations. `Samples/Batching/batcher-factory.sigils` creates independent batchers
   over one stored array. No header expressions or dynamic function counts are
@@ -853,7 +853,7 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Failures preserve caller values while prior output and explicit writes survive.
   Existing function annotations remain unchanged: use `~!{<0 7 }>1`, or shared
   `~!{ 7 }` without an output annotation. Stored functions can be chosen as values
-  without invocation. `11.00-defaults.yml` and `Samples/FeaturePlaygrounds/defaults.sigils` cover
+  without invocation. `05.02-defaults.yml` and `Samples/FeaturePlaygrounds/defaults.sigils` cover
   these rules. Bracketed fallbacks reuse existing expression grammar, scope lookup,
   and boolean coercion without consuming caller values; malformed expressions
   still fail even when unused. Function calls inside brackets remain unsupported.

@@ -1,0 +1,220 @@
+# 5. Decisions and defaults
+
+## Overview
+
+This chapter covers boolean literals, postfix comparisons, bracketed
+expressions, first-match conditionals, short-circuit logic, and lazy defaults.
+
+## Dot values
+
+`.true`, `.false`, and `.null` are literal values. The dot keeps them visually
+separate from ordinary variable names such as `true`.
+
+## Comparisons are postfix
+
+Like arithmetic, comparisons act on the two existing top values:
+
+```sigils
+3 1 <
+```
+
+The stack begins with `3 1`, the `<` consumes both values, and the result is
+the boolean `.false`. The available postfix comparisons are:
+
+```sigils
+<  <=  >  >=  ==  <>
+```
+
+Ordering comparisons require numbers. Equality supports matching number,
+string, boolean, or null values. `<>` is inequality:
+
+```sigils
+99 10 20 <=
+```
+
+leaves `99 .true`.
+
+This form is useful when the operands are already on the stack or when the
+comparison result itself should remain there for later use.
+
+## `[]` isolates an expression
+
+Brackets express the same comparison in a self-contained, infix form:
+
+```sigils
+[age >= 18]
+[[x <> 0] && [y > 10]]
+```
+
+The comparison consumes no values from the caller stack: operands are
+evaluated inside the brackets, and exactly one result is pushed. This is useful
+for conditions and compound expressions because intermediate values do not
+leak into surrounding stack data.
+
+The two forms therefore answer different layout needs:
+
+- `3 1 <` operates on values already present on the stack;
+- `[3 < 1]` describes an expression whose operands and result remain isolated
+  from it.
+
+A single operand explicitly coerces:
+
+```sigils
+[0]       # false
+[7]       # true
+["text"]  # true
+```
+
+Nested brackets replace precedence. They are not general instruction blocks,
+and calls are not yet allowed inside them.
+
+## `(? ... )` selects a branch
+
+The question opener selects one branch. Braced branches are callable values,
+not implicit statement blocks:
+
+```sigils
+(?
+  [score < 0] { "invalid" !print }
+  [score < 70] { "retry" !print }
+  { "pass" !print }
+ )
+```
+
+The first true branch produces its closure on the stack. Later conditions and
+bodies remain unevaluated. Nothing inside the selected closure has run yet.
+
+The result can be stored and invoked explicitly:
+
+```sigils
+(? [score >= 70] { "pass" } { "retry" }) ->message
+!message !print
+```
+
+Or each branch can invoke its closure as part of that selected branch:
+
+```sigils
+(?
+  [score < 0] !{ "invalid" !print }
+  [score < 70] !{ "retry" !print }
+  !{ "pass" !print }
+)
+```
+
+That leading `!` belongs to each branch call. It is not part of the `(?`
+opener.
+
+## `!(? ... )` is an invocation shortcut
+
+If a selected branch produces exactly one callable and the intended next step
+is always to invoke it, `!(? ... )` combines selection and invocation:
+
+```sigils
+!(?
+  [score < 0] { "invalid" !print }
+  [score < 70] { "retry" !print }
+  { "pass" !print }
+)
+```
+
+Here the leading `!` is the ordinary invocation sigil applied to the callable
+returned by the conditional. It is not a separate conditional token, and the
+selected value must be callable.
+
+### Direct gates execute without a closure
+
+A conditional with one unbraced branch executes its remaining instructions
+directly in the surrounding scope:
+
+```sigils
+0 ->answer
+(? [.true]
+  5 ->answer
+  answer !print
+)
+```
+
+This is not a statement block disguised as a closure. There is no newly
+invoked function and no private scope: the `->answer` write replaces the
+surrounding binding, and execution then continues normally. A false
+single-branch gate executes none of its body.
+
+Because an unbraced gate runs all remaining instructions through the closing
+`)`, it is for this direct one-condition/one-body form. For then/else behavior,
+use braced callable branches as shown above.
+
+## `~` fills what is missing
+
+Programs often need a fallback when an operation yields `.null` or the current
+stack segment has no value: an optional setting, an absent collection element,
+or a failed numeric operation may need a useful default before execution can
+continue. `~` places that choice next to the value that may be missing.
+
+Think of `~` as a soft fallback rather than a replacement for every false value:
+
+```sigils
+.null ~7
+```
+
+It replaces null or fills an empty current segment. It does **not** replace
+zero, `.false`, `""`, or an empty array.
+
+Fallbacks are lazy:
+
+```sigils
+.null ~!makeDefault
+5 ~!{ "not called" !print 99 }
+```
+
+## Try it
+
+```sigils
+0 ->count
+(? [count == 0] { "empty" } { "nonempty" }) ->label
+!label !print
+```
+
+## Challenge: fix the result type
+
+This code looks like a reasonable string check, but fails:
+
+```sigils
+"hello" ->word
+(? word { "found" } { "missing" })
+```
+
+Why, and what is the smallest fix?
+
+<details>
+<summary>Reveal one answer</summary>
+
+Conditions require booleans. A bare string is not implicitly converted for a
+conditional. Use explicit coercion:
+
+```sigils
+(? [word] { "found" } { "missing" })
+```
+
+Then the empty string is false and a nonempty string is true.
+
+This fixes the condition's type, but the braced branch still produces a
+closure. If the apparent intent is to execute that message-producing branch
+immediately, invoke the conditional result:
+
+```sigils
+!(? [word] { "found" } { "missing" })
+```
+
+Without the leading `!`, store the closure with `->result` and invoke it later
+with `!result`. Both are valid; syntax does not infer that producing a closure
+meant to run it.
+
+</details>
+
+## Go deeper
+
+- [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)
+- [05.01 flow control](../../Spec/TestCases/05.01-flow-control.yml)
+- [05.02 defaults](../../Spec/TestCases/05.02-defaults.yml)
+
+Next: [loops and transformations](06-loops.md).

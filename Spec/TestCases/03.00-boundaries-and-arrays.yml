@@ -239,3 +239,93 @@ code: |
   99 |>1
 error: invalid-destination
 stack: [99]
+---
+# Proposed array expansion behavior. <| is the postfix inverse of collection:
+# a consumed array becomes multiple values on the surrounding stack, in the
+# array's existing left-to-right, bottom-to-top order.
+name: expanding an array distributes its elements onto the stack
+confidence: low
+code: |
+  99 | 1 2 3 |< <|
+output:
+stack: [99, 1, 2, 3]
+---
+name: expanding an array preserves heterogeneous element order
+confidence: low
+code: |
+  99 | 1 "two" .null .true .false |< <|
+output:
+stack: [99, 1, "two", null, true, false]
+---
+name: expanding an empty array consumes it without adding values
+confidence: low
+code: |
+  99 | |< <|
+output:
+stack: [99]
+---
+name: expanding an array is only one level deep
+confidence: low
+commentary: |
+  A nested array remains one value. Expansion does not recursively flatten
+  arbitrary arrays.
+code: |
+  99 | 1 | 2 3 |< 4 |< <|
+output:
+stack: [99, 1, [2, 3], 4]
+---
+name: expanding a stored array does not alter its binding
+confidence: low
+code: |
+  | 1 2 3 |>items
+  items <|
+  items
+output:
+stack: [1, 2, 3, [1, 2, 3]]
+---
+name: expansion stays within an enclosing live stack segment
+confidence: low
+commentary: |
+  Expansion places data into the current stack segment but does not recreate a
+  structural boundary formerly consumed by |<. A caller that needs a separate
+  segment introduces a fresh | before expanding.
+code: |
+  99 | | 1 2 |< <| |>items
+  items
+output:
+stack: [99, [1, 2]]
+---
+name: expansion into a newly opened segment does not restore a prior boundary
+confidence: low
+commentary: |
+  |>array consumes the original marker when storing the first array. Reopening
+  with | establishes a new segment, and <| only supplies its elements.
+code: |
+  99
+  | 1 2 3 |>array
+  | array <| |>restored
+  restored
+output:
+stack: [99, [1, 2, 3]]
+---
+name: expansion materializes decomposed string graphemes on the stack
+confidence: low
+code: |
+  99 "é👋"^ <|
+output:
+stack: [99, "é", "👋"]
+---
+name: expansion rejects scalar values without consuming them
+confidence: low
+code: |
+  99 42 <|
+error: type-error
+stack: [99, 42]
+---
+name: expansion requires a source value
+confidence: low
+code: |
+  99 ->value
+  <| value
+error: stack-underflow
+stack: []

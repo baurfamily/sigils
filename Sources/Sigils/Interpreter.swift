@@ -278,6 +278,8 @@ fileprivate struct Parser: Sendable {
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
+            } else if try looksLikeTupleLiteral() {
+                stack.append(try tupleLiteral(depth: 0))
             } else {
                 try loop(segmentInput: false, output: &output)
             }
@@ -313,6 +315,8 @@ fileprivate struct Parser: Sendable {
             try loop(segmentInput: true, output: &output)
         case "|":
             try collectSegment()
+        case ",":
+            try composeTuple()
         case "&" where position + 1 < characters.count
             && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
             try importLibrary()
@@ -601,6 +605,26 @@ fileprivate struct Parser: Sendable {
         stack.append(contentsOf: elements)
     }
 
+    mutating func composeTuple() throws(LanguageError) {
+        position += 1
+        let available = stack.segmentCount
+        if available >= 2 {
+            let right = stack.removeLast()
+            let left = stack.removeLast()
+            stack.append(.tuple(tupleElements(left) + tupleElements(right)))
+        } else if stack.segmentStart > 0 {
+            stack.append(.tuple(stack.takeSegment(consuming: true)))
+        } else {
+            throw error("Tuple construction needs two values or a stack boundary",
+                        code: .stackUnderflow)
+        }
+    }
+
+    func tupleElements(_ value: Value) -> [Value] {
+        if case .tuple(let elements) = value { return elements }
+        return [value]
+    }
+
     mutating func storageDestination() throws(LanguageError) -> (name: String, scope: Int) {
         guard position < characters.count,
               isIdentifierStart(characters[position]) || characters[position] == ":" else {
@@ -671,10 +695,12 @@ fileprivate struct Parser: Sendable {
         switch source {
         case .array(let array):
             elements = array
+        case .tuple(let tuple):
+            elements = tuple
         case .string(let string):
             elements = string.map { .string(String($0)) }
         default:
-            throw error("Sequence access requires a string or array", code: .typeError)
+            throw error("Sequence access requires a string, array, or tuple", code: .typeError)
         }
 
         let result: Value
@@ -986,6 +1012,51 @@ fileprivate struct Parser: Sendable {
     }
 
     func evaluateOperation(_ operation: BinaryOperation, left: Value, right: Value) throws(LanguageError) -> Value {
+        if case .tuple(let lhs) = left, case .tuple(let rhs) = right {
+            switch operation {
+            case .add:
+                guard lhs.count == rhs.count else {
+                    throw error("Tuple addition requires equal arity", code: .typeError)
+                }
+                var elements: [Value] = []
+                for index in lhs.indices {
+                    elements.append(try evaluateOperation(.add, left: lhs[index], right: rhs[index]))
+                }
+                return .tuple(elements)
+            case .multiply:
+                guard lhs.count == rhs.count else {
+                    throw error("Tuple dot product requires equal arity", code: .typeError)
+                }
+                var sum = Value.number(0)
+                for index in lhs.indices {
+                    if case .tuple = lhs[index] {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    if case .tuple = rhs[index] {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    let product = try evaluateOperation(.multiply, left: lhs[index], right: rhs[index])
+                    guard case .number = product else {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    sum = try evaluateOperation(.add, left: sum, right: product)
+                }
+                return sum
+            case .equal, .notEqual:
+                return .boolean(operation == .equal ? lhs == rhs : lhs != rhs)
+            default:
+                break
+            }
+        }
+        if operation == .multiply, case .tuple = left {
+            return try scaleTuple(left, by: right)
+        }
+        if operation == .multiply, case .tuple = right {
+            return try scaleTuple(right, by: left)
+        }
         switch operation {
         case .add: return try evaluate("+", left: left, right: right)
         case .subtract: return try evaluate("-", left: left, right: right)
@@ -1018,6 +1089,21 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func scaleTuple(_ tuple: Value, by scalar: Value) throws(LanguageError) -> Value {
+        guard case .tuple(let elements) = tuple else {
+            preconditionFailure("Tuple scaling requires a tuple")
+        }
+        var scaled: [Value] = []
+        for element in elements {
+            if case .tuple = element {
+                scaled.append(try scaleTuple(element, by: scalar))
+            } else {
+                scaled.append(try evaluateOperation(.multiply, left: element, right: scalar))
+            }
+        }
+        return .tuple(scaled)
+    }
+
     func booleanValue(_ value: Value) throws(LanguageError) -> Value {
         switch value {
         case .boolean: return value
@@ -1035,6 +1121,7 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         if characters[position] == "[" { return try bracketedExpression(depth: depth) }
+        if characters[position] == "(" { return .literal(try tupleLiteral(depth: depth), start) }
         if characters[position] == "." { return .dot(try dotName(), start) }
         if isIdentifierStart(characters[position]) || characters[position] == ":" {
             var scopeDepth = 0
@@ -1049,6 +1136,72 @@ fileprivate struct Parser: Sendable {
             return .reference(identifier(), scopeDepth, start)
         }
         return .literal(try scalar(), start)
+    }
+
+    mutating func looksLikeTupleLiteral() throws(LanguageError) -> Bool {
+        let end = try balancedEnd(from: position)
+        if end + 1 < characters.count, characters[end + 1] == ">" { return false }
+
+        var cursor = position + 1
+        while cursor < end, characters[cursor].isWhitespace { cursor += 1 }
+        if cursor == end { return true }
+
+        var delimiterDepth = 0
+        let loopCharacters: Set<Character> = [
+            "+", "-", "*", "/", "<", ">", "=", "&", "!", "?", "@", "^", "{", "|", ";",
+        ]
+        while cursor < end {
+            let character = characters[cursor]
+            if characterStartsWithQuote(character) {
+                cursor += 1
+                while cursor < end, characters[cursor] != "\"" { cursor += 1 }
+                cursor += 1
+                continue
+            }
+            if character == "(" || character == "[" {
+                delimiterDepth += 1
+            } else if character == ")" || character == "]" {
+                delimiterDepth -= 1
+            } else if delimiterDepth == 0 {
+                if character == "," { return true }
+                if character == "-", cursor + 1 < end,
+                   isDigit(characters[cursor + 1]) {
+                    cursor += 1
+                    continue
+                }
+                if loopCharacters.contains(character) { return false }
+            }
+            cursor += 1
+        }
+        return true
+    }
+
+    mutating func tupleLiteral(depth: Int) throws(LanguageError) -> Value {
+        guard depth < 128 else { throw error("Tuple nesting exceeds 128 levels") }
+        position += 1
+        skipWhitespace()
+        var elements: [Value] = []
+        if position < characters.count, characters[position] == ")" {
+            position += 1
+            return .tuple(elements)
+        }
+        while true {
+            let expression = try expressionOperand(depth: depth + 1)
+            elements.append(try evaluateExpression(expression))
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" {
+                position += 1
+                return .tuple(elements)
+            }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Tuple elements must be separated by commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing tuple comma requires a value")
+            }
+        }
     }
 
     mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {

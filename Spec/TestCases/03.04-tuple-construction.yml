@@ -3,14 +3,14 @@
 # The result is a new immutable tuple value.
 ---
 name: postfix comma constructs a tuple from two values
-confidence: low
+confidence: medium
 code: |
   1 "two" ,
 output:
 stack: [{tuple: [1, "two"]}]
 ---
 name: postfix comma appends by producing a new tuple
-confidence: low
+confidence: medium
 commentary: |
   The first comma constructs (1, 2). The next operation produces (1, 2, 3);
   an earlier read remains unchanged because tuple values are snapshots.
@@ -23,28 +23,28 @@ output:
 stack: [{tuple: [1, 2]}, {tuple: [1, 2, 3]}]
 ---
 name: postfix comma preserves deeper stack values
-confidence: low
+confidence: medium
 code: |
   99 1 2 ,
 output:
 stack: [99, {tuple: [1, 2]}]
 ---
 name: postfix comma splices a tuple on the right into the result
-confidence: low
+confidence: medium
 code: |
   1 (2, 3) ,
 output:
 stack: [{tuple: [1, 2, 3]}]
 ---
 name: postfix comma splices a tuple on the left into the result
-confidence: low
+confidence: medium
 code: |
   (1, 2) 3 ,
 output:
 stack: [{tuple: [1, 2, 3]}]
 ---
 name: postfix comma concatenates tuple operands one level deep
-confidence: low
+confidence: medium
 commentary: |
   Existing tuples are splice operands, while ordinary scalar values act as
   singleton tuple segments. Explicit tuple literals remain the way to create
@@ -55,35 +55,35 @@ output:
 stack: [{tuple: [1, 2, 3, 4]}]
 ---
 name: explicit tuple literals preserve nested tuple values
-confidence: low
+confidence: medium
 code: |
   ((1, 2), (3, 4))
 output:
 stack: [{tuple: [{tuple: [1, 2]}, {tuple: [3, 4]}]}]
 ---
 name: postfix comma needs a boundary or two stack values
-confidence: low
+confidence: medium
 code: |
-  99 1 ,
+  1 ,
 error: stack-underflow
-stack: [99, 1]
+stack: [1]
 ---
 name: postfix comma uses an empty boundary to construct an empty tuple
-confidence: low
+confidence: medium
 code: |
   99 | ,
 output:
 stack: [99, {tuple: []}]
 ---
 name: postfix comma uses a singleton boundary to construct a singleton tuple
-confidence: low
+confidence: medium
 code: |
   99 | 1 ,
 output:
 stack: [99, {tuple: [1]}]
 ---
 name: postfix comma leaves an unused boundary in place
-confidence: low
+confidence: medium
 commentary: |
   Two values are available in the current segment, so comma performs ordinary
   binary composition without reaching the boundary. The boundary remains.
@@ -93,7 +93,7 @@ output:
 stack: [99, [{tuple: [1, 2]}]]
 ---
 name: postfix comma leaves preceding segment values and its boundary in place
-confidence: low
+confidence: medium
 code: |
   99 | 1 2 3 , |<
 output:

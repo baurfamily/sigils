@@ -2,14 +2,14 @@
 # A lone parenthesized value is a one-element tuple; () is the empty tuple.
 ---
 name: an empty parenthesized value constructs an empty tuple
-confidence: low
+confidence: medium
 code: |
   ()
 output:
 stack: [{tuple: []}]
 ---
 name: a parenthesized singleton constructs a tuple without a trailing comma
-confidence: low
+confidence: medium
 commentary: |
   A closing parenthesis terminates a one-element tuple unambiguously. No
   trailing comma is required.
@@ -19,21 +19,21 @@ output:
 stack: [{tuple: [1]}]
 ---
 name: comma separated parenthesized values construct a tuple
-confidence: low
+confidence: medium
 code: |
   (1, "two", .null, .true, .false)
 output:
 stack: [{tuple: [1, "two", null, true, false]}]
 ---
 name: tuple literals can nest
-confidence: low
+confidence: medium
 code: |
   (1, (2, 3), ())
 output:
 stack: [{tuple: [1, {tuple: [2, 3]}, {tuple: []}]}]
 ---
 name: tuple elements may be existing expression values
-confidence: low
+confidence: medium
 commentary: |
   Tuple elements use ordinary value expressions: scalar literals, variable
   reads, bracketed expressions, and nested tuple literals. They do not execute
@@ -45,7 +45,7 @@ output:
 stack: [{tuple: [2, true, {tuple: [2]}]}]
 ---
 name: a stored tuple is an immutable value snapshot
-confidence: low
+confidence: medium
 code: |
   1 ->item
   (item, 2) ->tuple
@@ -55,7 +55,7 @@ output:
 stack: [{tuple: [1, 2]}]
 ---
 name: tuple equality is recursive and order sensitive
-confidence: low
+confidence: medium
 code: |
   (1, (2, "three"), .true) (1, (2, "three"), .true) ==
   (1, 2) (2, 1) ==
@@ -63,7 +63,7 @@ output:
 stack: [true, false]
 ---
 name: tuple printing displays its elements in order
-confidence: low
+confidence: medium
 code: |
   (1, "two", (3, .null)) !print
 output: |
@@ -71,14 +71,14 @@ output: |
 stack:
 ---
 name: tuples and arrays are distinct value types
-confidence: low
+confidence: medium
 code: |
   (1, 2) | 1 2 |< ==
 error: type-error
 stack: [{tuple: [1, 2]}, [1, 2]]
 ---
 name: tuple construction rejects unseparated values
-confidence: low
+confidence: medium
 code: |
   (1 2)
 error: syntax-error

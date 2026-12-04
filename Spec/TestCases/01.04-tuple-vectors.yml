@@ -3,49 +3,49 @@
 # scales recursively, and tuple multiplication is a flat dot product.
 ---
 name: tuple addition applies recursively element by element
-confidence: low
+confidence: medium
 code: |
   (1, 2) (3, 4) +
 output:
 stack: [{tuple: [4, 6]}]
 ---
 name: tuple addition uses each element's existing addition behavior
-confidence: low
+confidence: medium
 code: |
   ("a", "b") ("c", "d") +
 output:
 stack: [{tuple: ["ac", "bd"]}]
 ---
 name: tuple addition recurses into nested tuples
-confidence: low
+confidence: medium
 code: |
   (1, (2, 3)) (4, (5, 6)) +
 output:
 stack: [{tuple: [5, {tuple: [7, 9]}]}]
 ---
 name: tuple addition requires equal arity and preserves both operands on error
-confidence: low
+confidence: medium
 code: |
   99 (1, 2) (3) +
 error: type-error
 stack: [99, {tuple: [1, 2]}, {tuple: [3]}]
 ---
 name: tuple addition failures preserve both operands atomically
-confidence: low
+confidence: medium
 code: |
   99 (1, .true) (2, 3) +
 error: type-error
 stack: [99, {tuple: [1, true]}, {tuple: [2, 3]}]
 ---
 name: tuple addition does not broadcast a scalar
-confidence: low
+confidence: medium
 code: |
   99 2 (3, 4) +
 error: type-error
 stack: [99, 2, {tuple: [3, 4]}]
 ---
 name: multiplication scales tuple elements recursively by a scalar
-confidence: low
+confidence: medium
 code: |
   (1, 2) 3 *
   (1, (2, 3)) 4 *
@@ -53,35 +53,35 @@ output:
 stack: [{tuple: [3, 6]}, {tuple: [4, {tuple: [8, 12]}]}]
 ---
 name: scalar multiplication accepts the scalar on the left
-confidence: low
+confidence: medium
 code: |
   3 (1, 2) *
 output:
 stack: [{tuple: [3, 6]}]
 ---
 name: tuple multiplication computes a flat dot product
-confidence: low
+confidence: medium
 code: |
   (1, 2) (3, 4) *
 output:
 stack: [11]
 ---
 name: empty tuple dot product is the additive identity
-confidence: low
+confidence: medium
 code: |
   () () *
 output:
 stack: [0]
 ---
 name: tuple dot product requires equal arity and preserves operands on error
-confidence: low
+confidence: medium
 code: |
   99 (1, 2) (3) *
 error: type-error
 stack: [99, {tuple: [1, 2]}, {tuple: [3]}]
 ---
 name: tuple dot product requires scalar components
-confidence: low
+confidence: medium
 code: |
   99 (1, (2, 3)) (4, (5, 6)) *
 error: type-error

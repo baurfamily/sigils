@@ -143,6 +143,8 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
 | `items <|` | Consume the top array and expand its elements one level onto the stack. |
+| `(1, "two")` | Push one immutable tuple value. `()` and `(1)` are valid. |
+| `1 2 ,` | Consume and splice two values into a tuple. |
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
 | `"hello"^@1` | Select sequence element 1 from the left; arrays use the same syntax. |
@@ -807,6 +809,19 @@ reported separately and non-blocking.
 Invalid or out-of-bounds access leaves stack entries untouched. Reads from an empty
 stack are out of bounds; indexed writes without a source report stack underflow.
 
+Tuples are immutable, ordered value snapshots. Parentheses construct tuples
+directly; commas separate their expressions, and both `()` and `(1)` are valid.
+Postfix comma consumes two values and splices tuples one level while treating
+other values as singleton elements. At an empty or singleton boundary, comma uses
+the boundary position to construct `()` or `(1)`, respectively; otherwise an
+unused boundary remains in place.
+
+Tuple values support printing, recursive equality, and sequence access. `^`
+materializes their elements as an array, and `<|` remains array-only.
+Tuple arithmetic treats equal-arity `+` as recursive elementwise addition.
+Scalar `*` scales recursively, while tuple `*` tuple computes a flat numeric dot
+product. Shape and component failures are atomic `type-error`s.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.
@@ -821,9 +836,9 @@ bytes, including a newline. The REPL displays null stack entries as `null`; this
 a display label; use `.null` for an explicit null literal.
 
 Strings currently contain literal text only: escapes, interpolation, smart quotes,
-single quotes, and alternative delimiters are not implemented. Comments,
-tuples, records, and other arithmetic operators remain
-unimplemented pending confirmed cases and design decisions.
+single quotes, and alternative delimiters are not implemented. Records and other
+arithmetic operators remain unimplemented pending confirmed cases and design
+decisions.
 
 ## Samples
 

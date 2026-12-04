@@ -68,6 +68,37 @@ silently into caller data that it was not given.
 Invalid or out-of-range access preserves the existing stack. A failed
 instruction should not consume its source merely while reporting the mistake.
 
+## Challenge: move versus copy
+
+What remains on the stack here?
+
+```sigils
+10 20 30
+?@1
+@1
+```
+
+<details>
+<summary>Reveal the two steps</summary>
+
+After `?@1`, the stack is:
+
+```text
+[10, 20, 30, 20]
+```
+
+After `@1`, index 1 now selects the `30` immediately below the top `20`, and
+moves it:
+
+```text
+[10, 20, 20, 30]
+```
+
+The copy from the first operation becomes part of the stack and changes the
+coordinates observed by the second.
+
+</details>
+
 ## Go deeper
 
 - [02.00 variable storage](../../Spec/TestCases/02.00-variable-storage.yml)

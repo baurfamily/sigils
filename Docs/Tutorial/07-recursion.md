@@ -48,6 +48,40 @@ Tail-call optimization and explicit heap-backed frames are deferred.
 is the loop-oriented factorial/reduction pattern, while `!!` expresses the
 recursive definition.
 
+## Challenge: find the missing base case
+
+What happens with this function?
+
+```sigils
+{:countdown<1
+  ->n
+  n !print
+  n 1 - !!
+}>0
+```
+
+<details>
+<summary>Reveal the problem</summary>
+
+There is no branch that stops recursive re-entry. A positive input keeps
+producing another call until the recursion guard reports a `type-error`.
+
+One corrected form is:
+
+```sigils
+{:countdown<1
+  ->n
+  (? [n > 0]
+    n !print
+    n 1 - !!
+  )
+}>0
+```
+
+The direct gate supplies the base case by doing nothing at zero.
+
+</details>
+
 ## Go deeper
 
 - [07.00 recursion](../../Spec/TestCases/07.00-recursion.yml)

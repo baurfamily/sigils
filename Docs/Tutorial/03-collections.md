@@ -102,6 +102,27 @@ numbers !collections:reverse
 numbers^@1
 ```
 
+## Challenge: which zero?
+
+Predict the result of each expression:
+
+```sigils
+10 20 30 @0
+| 10 20 30 |<^@0
+"abc"^@0
+```
+
+<details>
+<summary>Reveal the coordinate systems</summary>
+
+- `@0` addresses the live stack top, so it selects `30`.
+- `^@0` after collection addresses sequence index zero, so it selects `10`.
+- `"abc"^@0` selects the first grapheme, `"a"`.
+
+The `^` is the context switch from stack coordinates to sequence coordinates.
+
+</details>
+
 ## Go deeper
 
 - [03.00 boundaries and arrays](../../Spec/TestCases/03.00-boundaries-and-arrays.yml)

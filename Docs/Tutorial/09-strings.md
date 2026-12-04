@@ -78,6 +78,31 @@ The next string chapter will cover the design of:
 - interpolation
 - escaping and raw strings
 
+## Challenge: preserve the grapheme
+
+Predict the results:
+
+```sigils
+"é"^
+"é" !strings:length
+"éx" "́" !strings:startsWith
+```
+
+<details>
+<summary>Reveal the Unicode boundary behavior</summary>
+
+```text
+["é"]
+1
+.false
+```
+
+The combining mark belongs to its base character as one extended grapheme.
+Matching cannot begin in the middle of that grapheme, even though the mark is
+a separate Unicode scalar.
+
+</details>
+
 ## Go deeper
 
 - [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)

@@ -74,6 +74,36 @@ See the [library reference](../Reference/libraries.md) for all current exports.
 words !collections:map%{<1 !strings:reverse }>1
 ```
 
+## Challenge: choose the module boundary
+
+This helper is useful to callers of a rune. What is wrong with this
+definition if it is meant to be public?
+
+```sigils
+{normalize<1
+  ->word
+  word !strings:reverse
+}>1
+```
+
+<details>
+<summary>Reveal the visibility issue</summary>
+
+The bare `normalize` definition is local to the rune. Exporting requires the
+root library form:
+
+```sigils
+{:normalize<1
+  ->word
+  word !strings:reverse
+}>1
+```
+
+The public caller can then use `!yourModule:normalize`; any private helpers
+used by it can remain bare.
+
+</details>
+
 ## Go deeper
 
 - [08.00 imports](../../Spec/TestCases/08.00-imports.yml)

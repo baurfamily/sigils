@@ -72,6 +72,37 @@ as, how braces escape, and how failure atomicity works.
 Async scheduling, promises, mutable objects, and value/reference-copy rules
 also remain outside the current language tutorial.
 
+## Challenge: spot the compatibility seam
+
+Imagine adding this call:
+
+```sigils
+source !strings:contains<<needle: "x">>
+```
+
+without removing:
+
+```sigils
+source "x" !strings:contains
+```
+
+What must the parser be able to distinguish?
+
+<details>
+<summary>Reveal the proposed channels</summary>
+
+It must distinguish:
+
+- the primary stack input `source`;
+- ordinary secondary stack values in the legacy form;
+- attached `<<...>>` named arguments;
+- attached `%...` callback values.
+
+Keeping those channels distinct is what could let new named-argument syntax
+coexist with current receiver-first calls.
+
+</details>
+
 ## Go deeper
 
 - [String design notes](../../Spec/strings.md)

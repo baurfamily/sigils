@@ -136,6 +136,29 @@ isolate stack state, and how `!name` invokes a function value.
 
 The product prints `12`; the string remains below on the stack.
 
+## Challenge: predict the stack
+
+Predict the stack after each instruction:
+
+```sigils
+10
+2 3 +
+4 *
+```
+
+<details>
+<summary>Reveal the trace</summary>
+
+```text
+10          -> [10]
+2 3 +       -> [10, 5]
+4 *         -> [10, 20]
+```
+
+Whitespace changes readability, not when the instructions run.
+
+</details>
+
 ## Go deeper
 
 - [01.00 scalars on the stack](../../Spec/TestCases/01.00-scalars-on-the-stack.yml)

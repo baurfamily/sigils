@@ -174,6 +174,43 @@ Fallbacks are lazy:
 !label !print
 ```
 
+## Challenge: fix the result type
+
+This code looks like a reasonable string check, but fails:
+
+```sigils
+"hello" ->word
+(? word { "found" } { "missing" })
+```
+
+Why, and what is the smallest fix?
+
+<details>
+<summary>Reveal one answer</summary>
+
+Conditions require booleans. A bare string is not implicitly converted for a
+conditional. Use explicit coercion:
+
+```sigils
+(? [word] { "found" } { "missing" })
+```
+
+Then the empty string is false and a nonempty string is true.
+
+This fixes the condition's type, but the braced branch still produces a
+closure. If the apparent intent is to execute that message-producing branch
+immediately, invoke the conditional result:
+
+```sigils
+!(? [word] { "found" } { "missing" })
+```
+
+Without the leading `!`, store the closure with `->result` and invoke it later
+with `!result`. Both are valid; syntax does not infer that producing a closure
+meant to run it.
+
+</details>
+
 ## Go deeper
 
 - [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)

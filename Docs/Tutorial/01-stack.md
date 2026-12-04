@@ -93,11 +93,38 @@ Newlines make this trace easier to see:
 but the one-line spelling executes identically.
 
 There is no infix precedence in stack expressions. If an expression becomes
-hard to read, write one postfix step per line or use bracketed expressions:
+hard to read, write one postfix step per line.
+
+## Restricted infix expressions
+
+Bracketed expressions provide a limited, isolated infix form:
 
 ```sigils
 [[3 * 3] / [1 + 2]]
 ```
+
+Bracket syntax is deliberately narrow. Each bracket pair contains exactly one
+binary arithmetic, comparison, or logical operation. Compound expressions use
+explicit nesting rather than precedence:
+
+```sigils
+[1 + 2 * 3]          # invalid: two operations in one bracket
+[[1 + 2] * 3]        # valid: each bracket has one operation
+```
+
+Operands may be literals, binding reads, or other bracketed expressions. Calls
+and stack access such as `@0` are not currently allowed inside brackets. A
+single operand has a special meaning: it explicitly coerces that value to a
+boolean.
+
+```sigils
+[0]       # .false
+["text"]  # .true
+[.null]   # .false
+```
+
+See [decisions and defaults](05-control.md) for comparison, coercion,
+short-circuit, and conditional use.
 
 ## The invocation mark
 

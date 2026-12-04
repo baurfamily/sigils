@@ -72,7 +72,91 @@ only the top two.
 
 leaves `10 20 30`.
 
-`<|` accepts collection input; `>|` packages the remaining private stack.
+## Collection inputs and outputs
+
+`<|` changes the function's input model from an exact count to a collection
+model. It receives values into a private stack, but the caller decides which
+source supplies them:
+
+```sigils
+{sumAll<|
+  |< (0; +)>1
+}>1
+```
+
+With a plain call, the top caller value is the source:
+
+```sigils
+| 1 2 3 |>values
+values !sumAll
+```
+
+The array is one caller value, but `<|` unpacks its elements into the
+function's private stack. A non-array scalar becomes a one-element private
+input. The unpacking is one level only, so nested arrays remain ordinary
+elements.
+
+The caller can instead select a live stack segment with `|!`:
+
+```sigils
+99 | 1 2 3 |!sumAll
+```
+
+Here `|!` consumes the values above the nearest boundary and gives those three
+values to the private function. The earlier `99` remains protected.
+
+So the same `<|` declaration accepts either:
+
+- an array/scalar selected by ordinary `!`;
+- a live stack segment selected by `|!`.
+
+The return side is separate. Fixed `>N` always returns N ordinary values:
+
+```sigils
+| 1 2 3 |< !{<| @0 }>1
+```
+
+returns the selected private value as a scalar.
+
+`>|` instead packages all remaining private values. The call form controls the
+shape of that package:
+
+```sigils
+| 1 2 3 |< !{<| }>|
+```
+
+uses an ordinary call and returns one array `[1, 2, 3]`.
+
+```sigils
+99 | 1 2 3 |!{<| }>|
+```
+
+uses a segment call and returns a bounded segment, `99 | 1 2 3`. The packaging
+is determined by the call form, not by whether the selected source happened
+to arrive from an array.
+
+The collection contracts therefore have two separate choices:
+
+- the declaration chooses exact `<N` inputs or collection `<|` input;
+- the call site chooses ordinary value input with `!` or segment input with
+  `|!`;
+- the declaration's `>N` or `>|` chooses fixed versus packaged output.
+
+An empty array is valid collection input. An absent ordinary top value is not.
+Segment calls may explicitly select an empty segment, including an empty
+whole stack.
+
+### Segment output checkpoint
+
+When a `>|` function is called with `|!`, its output includes a fresh boundary,
+even when empty. That boundary protects an empty result from merging with
+earlier caller values:
+
+```sigils
+99 | |!{<| }>|
+```
+
+leaves `99 |`, and collecting only that result produces `99 []`.
 
 ## Anonymous callables
 
@@ -94,8 +178,8 @@ An anonymous callable can also be invoked immediately:
 5 !{<1 2 * }>1
 ```
 
-Use `{:name ...}` rather than `{name ...}` to export a root function from a
-rune.
+When working with runes (libraries), naming also controls what leaves that
+library. See [imports and libraries](08-libraries.md) for the export rules.
 
 ## Scope
 
@@ -162,18 +246,15 @@ The earlier named function used a binding:
 Can you see why this yields the same result?
 
 ```sigils
-{square<1 @0 * }>1
-```
-
-It does **not** yield the same result. `<1` starts the private stack with one
-value, and `@0` only moves that existing entry to the top. `*` still has one
-operand. A correct compact version uses copied access:
-
-```sigils
 {square<1 ?@0 * }>1
 ```
 
-Now the private stack is `[x, x]` before `*`.
+`<1` starts the private stack with one value. `?@0` copies that top value, so
+the private stack is `[x, x]` before `*`.
+
+Why must this use `?@0` rather than `@0`? Because `@0` moves the selected
+entry to the top; it does not copy it. With only one entry, `@0` still leaves
+only one operand for `*`.
 
 A second equivalent form postpones naming until after construction:
 
@@ -182,9 +263,8 @@ A second equivalent form postpones naming until after construction:
 ```
 
 Here the body is an anonymous callable, then `->square` stores that callable in
-the binding. The function contract and result are the same; the difference is
-when and how the name becomes attached to the callable. Consider which form
-lets the program construct a callable before deciding where to store it.
+the binding. The function contract and result are the same as the named
+declaration; the difference is syntactic rather than behavioral.
 
 ## Go deeper
 

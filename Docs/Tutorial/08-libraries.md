@@ -7,7 +7,8 @@ library isolation, rune exports, comments, metadata, and the bundled Grimoire.
 
 ## `&` reaches for a library
 
-The ampersand visually joins the current program to another source:
+Read `&` as “and this file”: continue this program by bringing in another
+source:
 
 ```sigils
 &mathy

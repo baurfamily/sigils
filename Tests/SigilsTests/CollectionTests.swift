@@ -14,6 +14,14 @@ import Testing
     #expect(interpreter.stack == [.number(99), .array([.null, .number(1)])])
 }
 
+@Test func arrayExpansionAtBoundaryPreservesTheMarkerAndPrefix() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 |")
+    let result = interpreter.evaluate("<|")
+    #expect(result.error?.code == .stackUnderflow)
+    #expect(interpreter.stack == [.number(99), .boundary])
+}
+
 @Test func copiedBoundedFailurePreservesInputsMarkerOutputAndOuterWrites() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("""

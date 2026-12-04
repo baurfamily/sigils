@@ -142,6 +142,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `|` | Put a structural boundary on the stack. |
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
+| `items <|` | Consume the top array and expand its elements one level onto the stack. |
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
 | `"hello"^@1` | Select sequence element 1 from the left; arrays use the same syntax. |
@@ -479,6 +480,13 @@ variable scope. `|<` collects back to the nearest marker and pushes one array.
 `|>name` collects the same segment directly into a binding, equivalent to
 `|< ->name`. Destinations must be attached and accept the existing `:name` and
 `::name` lexical prefixes.
+
+`<|` expands one top array value onto the surrounding stack. Expansion preserves
+element order, is only one level deep, and does not recreate a structural
+boundary consumed by an earlier collection. Open a fresh boundary before
+expansion when a separate segment is required. Empty arrays are consumed without
+adding values; non-array values and missing operands produce errors without
+changing the current segment.
 
 Collection preserves bottom-to-top order and consumes its marker. Without a
 marker it collects the entire stack; an empty source produces an empty array.

@@ -310,6 +310,8 @@ fileprivate struct Parser: Sendable {
         case "&" where position + 1 < characters.count
             && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
             try importLibrary()
+        case "<" where position + 1 < characters.count && characters[position + 1] == "|":
+            try expandArray()
         case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
@@ -579,6 +581,18 @@ fileprivate struct Parser: Sendable {
         } else {
             stack.append(.array(stack.takeSegment(consuming: true)))
         }
+    }
+
+    mutating func expandArray() throws(LanguageError) {
+        position += 2
+        guard stack.segmentCount > 0 else {
+            throw error("Array expansion needs a value on the stack", code: .stackUnderflow)
+        }
+        guard case .array(let elements) = stack[stack.count - 1] else {
+            throw error("Array expansion requires an array", code: .typeError)
+        }
+        stack.removeLast()
+        stack.append(contentsOf: elements)
     }
 
     mutating func storageDestination() throws(LanguageError) -> (name: String, scope: Int) {

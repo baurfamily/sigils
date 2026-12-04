@@ -3,6 +3,11 @@
 This chapter reserves the next part of the tutorial without implying that any
 syntax below is confirmed.
 
+## Go deeper
+
+- [String design notes](../../Spec/strings.md)
+- [Implementation plan](../../PLAN.md)
+
 ## Tuples
 
 Tuples should eventually represent a fixed heterogeneous group without using

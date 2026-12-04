@@ -1,5 +1,10 @@
 # 4. Functions and callbacks
 
+## Go deeper
+
+- [04.00 functions](../../Spec/TestCases/04.00-functions.yml)
+- [04.01 callbacks](../../Spec/TestCases/04.01-callbacks.yml)
+
 ## Braces capture a callable
 
 `{ ... }` wraps code so it can be invoked later:

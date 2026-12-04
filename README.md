@@ -792,8 +792,8 @@ therefore leaves the original stack unchanged.
 
 Insertion syntax and gap rules remain low confidence but are available in the REPL.
 Combining source preservation and insertion (`?->?@index`) is not supported yet.
-The behavior files are `06.00-stack-reading.yml`, `06.01-stack-replacement.yml`,
-and `06.02-stack-insertion.yml`; all now execute, with low-confidence results
+The behavior files are `02.02-stack-reading.yml`, `02.03-stack-replacement.yml`,
+and `02.04-stack-insertion.yml`; all now execute, with low-confidence results
 reported separately and non-blocking.
 
 Invalid or out-of-bounds access leaves stack entries untouched. Reads from an empty
@@ -931,7 +931,7 @@ Studio to inspect the arrays; array printing remains unsupported.
 
 ```sh
 swift run sigils spec                         # recursively reads Spec/TestCases
-swift run sigils spec Spec/TestCases/01-scalars-on-the-stack.yml
+swift run sigils spec Spec/TestCases/01.00-scalars-on-the-stack.yml
 swift run sigils spec path/to/cases another/case.yaml
 swift run sigils spec Sources/Sigils/Resources/Grimoire/strings.rune
 ```

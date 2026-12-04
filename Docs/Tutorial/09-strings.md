@@ -1,5 +1,11 @@
 # 9. Working with strings
 
+## Go deeper
+
+- [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
+- [strings library specs](../../Sources/Sigils/Resources/Grimoire/strings.spec.yml)
+- [string design notes](../../Spec/strings.md)
+
 Strings remain ordinary values. Grapheme decomposition is provided by the
 sequence family:
 
@@ -72,8 +78,5 @@ The next string chapter will cover the design of:
 - regular expressions
 - interpolation
 - escaping and raw strings
-
-See [the string design notes](../../Spec/strings.md) for alternatives and open
-questions.
 
 Next: [upcoming composite forms](10-composite-values.md).

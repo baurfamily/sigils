@@ -1,7 +1,7 @@
 # String processing design
 
 This document records implemented behavior and open discussion. Confirmed
-behavior lives in `TestCases/09.03-sequence-access.yml` and library-local
+behavior lives in `TestCases/03.03-sequence-access.yml` and library-local
 `Grimoire/*.spec.yml` files; examples here do not become specifications until
 the designer reviews and approves cases.
 

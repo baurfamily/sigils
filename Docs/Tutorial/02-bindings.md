@@ -1,5 +1,13 @@
 # 2. Bindings and stack access
 
+## Go deeper
+
+- [02.00 variable storage](../../Spec/TestCases/02.00-variable-storage.yml)
+- [02.01 peeking](../../Spec/TestCases/02.01-peeking.yml)
+- [02.02 stack reading](../../Spec/TestCases/02.02-stack-reading.yml)
+- [02.03 stack replacement](../../Spec/TestCases/02.03-stack-replacement.yml)
+- [02.04 stack insertion](../../Spec/TestCases/02.04-stack-insertion.yml)
+
 ## `->` pushes into a name
 
 `->x` visually points the current top value into the binding:

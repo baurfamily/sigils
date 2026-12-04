@@ -1,5 +1,11 @@
 # 1. The stack and scalar values
 
+## Go deeper
+
+- [01.00 scalars on the stack](../../Spec/TestCases/01.00-scalars-on-the-stack.yml)
+- [01.01 arithmetic](../../Spec/TestCases/01.01-arithmetic.yml)
+- [01.02 string basics](../../Spec/TestCases/01.02-strings.yml)
+
 Imagine a stack drawn vertically, bottom first:
 
 ```text

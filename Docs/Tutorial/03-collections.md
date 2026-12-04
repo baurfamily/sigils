@@ -1,5 +1,12 @@
 # 3. Boundaries, arrays, and sequences
 
+## Go deeper
+
+- [03.00 boundaries and arrays](../../Spec/TestCases/03.00-boundaries-and-arrays.yml)
+- [03.01 bounded function inputs](../../Spec/TestCases/03.01-bounded-function-inputs.yml)
+- [03.02 collection function calls](../../Spec/TestCases/03.02-collection-function-calls.yml)
+- [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
+
 ## `|` is a wall
 
 A pipe marks a temporary wall on the stack:

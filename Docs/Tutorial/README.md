@@ -1,7 +1,7 @@
 # Learning Sigils
 
 Sigils is stack-based, postfix, and intentionally symbol-oriented. The
-tutorial follows a teaching order rather than the file numbering in `Spec`:
+tutorial chapters now match the numbered teaching groups in `Spec/TestCases`:
 
 1. [The stack and scalar values](01-stack.md)
 2. [Bindings and stack access](02-bindings.md)

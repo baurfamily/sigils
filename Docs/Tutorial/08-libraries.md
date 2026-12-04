@@ -1,5 +1,11 @@
 # 8. Imports and libraries
 
+## Go deeper
+
+- [08.00 imports](../../Spec/TestCases/08.00-imports.yml)
+- [08.01 comments](../../Spec/TestCases/08.01-comments.yml)
+- [08.02 rune metadata](../../Spec/TestCases/08.02-rune-metadata.yml)
+
 ## `&` reaches for a library
 
 The ampersand visually joins the current program to another source:

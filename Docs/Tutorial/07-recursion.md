@@ -1,5 +1,9 @@
 # 7. Recursion and carried state
 
+## Go deeper
+
+- [07.00 recursion](../../Spec/TestCases/07.00-recursion.yml)
+
 ## `!!` means “this function again”
 
 `!!` invokes the currently active callable by identity:

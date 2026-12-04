@@ -1,5 +1,11 @@
 # 5. Decisions and defaults
 
+## Go deeper
+
+- [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)
+- [05.01 flow control](../../Spec/TestCases/05.01-flow-control.yml)
+- [05.02 defaults](../../Spec/TestCases/05.02-defaults.yml)
+
 ## Dot values
 
 `.true`, `.false`, and `.null` are literal values. The dot keeps them visually

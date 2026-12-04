@@ -201,6 +201,64 @@ func recursiveDepthLimitsIncludeNamedAndMutualCallsAndRecover(call: String) thro
     #expect(interpreter.stack == [.number(99), .number(30)])
 }
 
+@Test func callbackClausesBindAnonymousAndNamedFunctionsLocally() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:apply<1 %operation<1>1 !operation }>1
+    {:double<1 2 * }>1
+    3 !apply%double
+    4 !apply%{<1 3 * }>1
+    """)
+    #expect(interpreter.stack == [.number(6), .number(12)])
+}
+
+@Test func callbacksRetainTheirDefiningLexicalEnvironment() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:apply<1 %operation<1>1 !operation }>1
+    10 ->amount
+    {<1 amount + }>1 ->addCaptured
+    20 ->amount
+    5 !apply%addCaptured
+    """)
+    #expect(interpreter.stack == [.number(15)])
+}
+
+@Test(arguments: [
+    "99 5 !apply",
+    "99 5 !plain%transform",
+    "99 5 !apply%notCallable",
+])
+func invalidCallbackClausesFailBeforeInputTransfer(code: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:apply<1 %operation<1>1 !operation }>1
+    {plain<1 }>1
+    {transform<1 1 + }>1
+    1 ->notCallable
+    """)
+    let result = interpreter.evaluate(code)
+    #expect(result.error != nil)
+    #expect(interpreter.stack == [.number(99), .number(5)])
+}
+
+@Test func callbackFailuresDiscardPrivateValuesButPreserveOuterEffects() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    0 ->calls
+    {:apply<1 %operation<1>1 !operation }>1
+    """)
+    let result = interpreter.evaluate("""
+    99 5 !apply%{<1
+      :calls 1 + ->:calls
+      !missing
+    }>1
+    """)
+    #expect(result.error?.code == .unknownFunction)
+    #expect(interpreter.variables["calls"] == .number(1))
+    #expect(interpreter.stack == [.number(99)])
+}
+
 @Test func steppedCallsMatchOrdinaryRunsWithoutRepeatingOutput() throws {
     let source = """
     1 ->x

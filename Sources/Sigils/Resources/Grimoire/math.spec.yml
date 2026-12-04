@@ -1,0 +1,94 @@
+name: constants are exported zero-input functions
+code: |
+  &:math
+  !math:pi
+  !math:e
+output:
+stack: [3.141592653589793, 2.718281828459045]
+---
+name: absolute value preserves nonnegative values
+code: |
+  &:math
+  -4 !math:abs
+  0 !math:abs
+  7 !math:abs
+output:
+stack: [4, 0, 7]
+---
+name: sign classifies negative zero and positive values
+code: |
+  &:math
+  -3 !math:sign
+  0 !math:sign
+  8 !math:sign
+output:
+stack: [-1, 0, 1]
+---
+name: powers min max and clamp compose arithmetically
+code: |
+  &:math
+  5 !math:square
+  3 !math:cube
+  4 9 !math:min2
+  4 9 !math:max2
+  -3 0 10 !math:clamp
+  4 0 10 !math:clamp
+  15 0 10 !math:clamp
+output:
+stack: [25, 27, 4, 9, 0, 4, 10]
+---
+name: math collection wrappers use the collections library
+code: |
+  &:math
+  | 2 4 6 |< !math:sum
+  | 2 4 6 |< !math:product
+  | 2 4 6 |< !math:mean
+output:
+stack: [12, 48, 4]
+---
+name: factorial supports the base case and recursion
+code: |
+  &:math
+  0 !math:factorial
+  1 !math:factorial
+  5 !math:factorial
+output:
+stack: [1, 1, 120]
+---
+name: square root refines to the documented tolerance
+code: |
+  &:math
+  0 !math:sqrt
+  4 !math:sqrt ->four
+  9 !math:sqrt ->nine
+  16 !math:sqrt ->sixteen
+  four 2 - !math:abs 0.000001 <
+  nine 3 - !math:abs 0.000001 <
+  sixteen 4 - !math:abs 0.000001 <
+output:
+stack: [0, true, true, true]
+---
+name: negative square root is null
+code: |
+  &:math
+  -1 !math:sqrt
+output:
+stack: [null]
+---
+name: hypot and fixed dot product compose other math operations
+code: |
+  &:math
+  3 4 !math:hypot ->hypotenuse
+  | 1 2 3 |>left
+  | 4 5 6 |>right
+  left right !math:dot3
+  hypotenuse 5 - !math:abs 0.000001 <
+output:
+stack: [32, true]
+---
+name: math still reports invalid collection element types
+code: |
+  &:math
+  | 1 "two" |< !math:mean
+error: type-error
+stack: []

@@ -29,9 +29,9 @@ STDIN start with an empty stack and bindings and emit only explicitly printed ou
 Errors go to STDERR; noninteractive execution stops and exits unsuccessfully.
 
 `sigils runes [paths ...]` discovers `.rune` files below the current
-directory, the local `Grimoire/`, and any `SIGILS_GRIMOIRE` path. Supplied
-paths add more roots. It prints file paths plus optional YAML-frontmatter
-metadata without executing any library.
+directory, the local `Grimoire/`, any `SIGILS_GRIMOIRE` path, and the
+package-bundled Grimoire. Supplied paths add more roots. It prints file paths
+plus optional YAML-frontmatter metadata without executing any library.
 
 Each submission stops at its first error. Successful instructions before it retain
 their state and output; failed primitive instructions leave their operands and
@@ -195,6 +195,7 @@ The first call prints `5`. The second leaves `99 5` on the stack.
 | --- | --- |
 | `{:name ...}` or `{ ... }` | Share the caller's stack. No output annotation. |
 | `{:name<N ...}>M` or `{<N ...}>M` | Consume N inputs into a private stack; return its top M values. Plain `!` takes N values, while `|!` packages N segments as N arrays. |
+| `{:name<N %callback<I>O ...}>M` | Require an attached callback with input/output signature `I`/`O`. |
 | `{:name?<N ...}>M` or `{?<N ...}>M` | Copy the same N inputs, preserving the caller's values or segments. |
 | `{:name<| ...}>M` or `{<| ...}>M` | Receive an array's elements or a scalar singleton with `!`; receive the nearest segment's elements with `|!`. |
 | `{:name?<| ...}>M` or `{?<| ...}>M` | Copy the same collection input, preserving the caller's top value or segment. |
@@ -205,6 +206,21 @@ returned values keep their bottom-to-top order. Returned values append to the
 caller stack; remaining private values are discarded. For example,
 `2 3 !{?<2 + }>1` leaves `2 3 5`. `!{ ... }` directly invokes an anonymous function.
 All calls are synchronous.
+
+Functions can require one callback with `%name<inputs>outputs` in the declaration:
+
+```text
+{:apply<1 %operation<1>1 !operation }>1
+5 !apply%{<1 2 * }>1
+```
+
+The call-site callback is not a stack input. It may be a named callable, a
+module-qualified export, or an anonymous function. It is bound in the invoked
+function's local scope and invoked normally as `!operation`. Required callbacks
+must be supplied, while callbacks passed to functions that do not declare one
+are errors. The attached callable's fixed or collection input/output signature
+must match the declaration. Callback validation happens before private inputs
+transfer. Result types remain ordinary runtime checks at their use sites.
 
 The call site chooses the input source. Plain `!` with `<|` consumes only the top
 value: an array is unpacked one level, while a non-array supplies one private

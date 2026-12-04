@@ -8,6 +8,7 @@ public struct FunctionValue: Equatable, Sendable {
     internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
     internal let outputs: FunctionOutputs
+    internal let callback: CallbackContract?
     internal let body: FunctionBody
     internal let captured: [String: Value]
     internal let parentScope: Int
@@ -16,16 +17,22 @@ public struct FunctionValue: Equatable, Sendable {
         lhs.identity == rhs.identity
     }
 
-    internal enum FunctionInputs: Sendable {
+    internal enum FunctionInputs: Equatable, Sendable {
         case shared
         case fixed(Int)
         case bounded
     }
 
-    internal enum FunctionOutputs: Sendable {
+    internal enum FunctionOutputs: Equatable, Sendable {
         case shared
         case fixed(Int)
         case collection
+    }
+
+    internal struct CallbackContract: Equatable, Sendable {
+        let name: String
+        let inputs: FunctionInputs
+        let outputs: FunctionOutputs
     }
 
     public var description: String {

@@ -11,3 +11,6 @@ bin/sigils <path/to/sample>.sigils
 - **FeaturePlaygrounds/** — tours of individual language features
 - **Fibonacci/** — closure, loop, and recursive versions, mirroring Factorial
 - **Math/** — small numeric algorithms
+- **StandardLibraries/** — compositions using the bundled collections and
+  math libraries, including transforms, filters, reductions, and captured
+  callback state

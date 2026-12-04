@@ -356,8 +356,70 @@ fileprivate struct Parser: Sendable {
         guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
             return .shared
         }
-        try invoke(function, segmentInput: segmentInput, output: &output)
+        let callback = try callbackClause()
+        if function.callback == nil, callback != nil {
+            throw error("Function \(function.name ?? "value") does not accept a callback", code: .typeError)
+        }
+        if let contract = function.callback {
+            guard let callback else {
+                throw error("Function \(function.name ?? "value") requires callback %\(contract.name)",
+                            code: .typeError)
+            }
+            guard callback.inputs == contract.inputs, callback.outputs == contract.outputs else {
+                throw error(
+                    "Callback \(contract.name) has incompatible input/output signature",
+                    code: .typeError
+                )
+            }
+        }
+        try invoke(function, callback: callback, segmentInput: segmentInput, output: &output)
         return function.outputs
+    }
+
+    mutating func callbackClause() throws(LanguageError) -> FunctionValue? {
+        guard position < characters.count, characters[position] == "%" else { return nil }
+        position += 1
+        guard position < characters.count else {
+            throw error("Attach a named or anonymous function to %")
+        }
+        if characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("A callback clause requires an anonymous function")
+            }
+            return function
+        }
+
+        let reference: (name: String, scope: Int)
+        if characters[position] == ":" {
+            reference = try scopedName()
+        } else if isIdentifierStart(characters[position]) {
+            reference = (identifier(), scopeID)
+        } else {
+            throw error("Attach a named or anonymous function to %")
+        }
+        guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
+            throw error("Unknown callback %\(reference.name)", code: .unknownFunction)
+        }
+        var current = value
+        var path = reference.name
+        while position + 1 < characters.count, characters[position] == ":",
+              isIdentifierStart(characters[position + 1]) {
+            guard case .module(let module) = current else {
+                throw error("%\(path) is not a module", code: .typeError)
+            }
+            position += 1
+            let segment = identifier()
+            guard let export = module.table[segment] else {
+                throw error("Module \(path) has no export \(segment)", code: .unknownFunction)
+            }
+            current = export
+            path += ":" + segment
+        }
+        guard case .function(let function) = current else {
+            throw error("%\(path) requires a function value", code: .typeError)
+        }
+        return function
     }
 
     mutating func resolveCall(
@@ -395,6 +457,9 @@ fileprivate struct Parser: Sendable {
             reference = (identifier(), scopeID)
         }
         if reference.name == "print", reference.scope == scopeID {
+            guard position >= characters.count || characters[position] != "%" else {
+                throw error("!print does not accept a callback", code: .typeError)
+            }
             guard !segmentInput else {
                 throw error("|!print does not declare private inputs", code: .typeError)
             }
@@ -699,6 +764,9 @@ fileprivate struct Parser: Sendable {
             roots.append(URL(fileURLWithPath: override))
         }
         roots.append(importBaseURL.appendingPathComponent("Grimoire"))
+        if let bundled = StandardLibrary.grimoireURL {
+            roots.append(bundled)
+        }
         for root in roots {
             if let module = try loadLibrary(at: root.appendingPathComponent(name)) {
                 return module
@@ -1313,6 +1381,43 @@ fileprivate struct Parser: Sendable {
                 inputs = .fixed(try functionCount())
             }
         }
+        var callback: FunctionValue.CallbackContract?
+        let beforeCallbackWhitespace = position
+        skipWhitespace()
+        if position < characters.count, characters[position] == "%" {
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach a callback name to % in a function definition")
+            }
+            let name = identifier()
+            guard position < characters.count, characters[position] == "<" else {
+                throw error("Attach an input signature to callback %\(name)")
+            }
+            position += 1
+            let callbackInputs: FunctionValue.FunctionInputs
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                callbackInputs = .bounded
+            } else {
+                callbackInputs = .fixed(try functionCount())
+            }
+            guard position < characters.count, characters[position] == ">" else {
+                throw error("Attach an output signature to callback %\(name)")
+            }
+            position += 1
+            let callbackOutputs: FunctionValue.FunctionOutputs
+            if position < characters.count, characters[position] == "|" {
+                position += 1
+                callbackOutputs = .collection
+            } else {
+                callbackOutputs = .fixed(try functionCount())
+            }
+            callback = FunctionValue.CallbackContract(
+                name: name, inputs: callbackInputs, outputs: callbackOutputs
+            )
+        } else {
+            position = beforeCallbackWhitespace
+        }
         let bodyStart = position
         let bodyEnd = try balancedEnd(from: opening)
         position = bodyEnd
@@ -1336,6 +1441,7 @@ fileprivate struct Parser: Sendable {
             identity: UUID(), name: name, exported: exported, inputs: inputs,
             copiesInputs: copiesInputs,
             outputs: outputs,
+            callback: callback,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd]),
                                base: importBase),
@@ -1359,7 +1465,8 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func invoke(
-        _ function: FunctionValue, segmentInput: Bool, output: inout String
+        _ function: FunctionValue, callback: FunctionValue?, segmentInput: Bool,
+        output: inout String
     ) throws(LanguageError) {
         guard context.activeCalls.count < 128 else {
             throw error("Call depth exceeds 128 active frames", code: .typeError)
@@ -1373,7 +1480,11 @@ fileprivate struct Parser: Sendable {
             throw error("The function's defining scope is unavailable", code: .undefinedVariable)
         }
         let childStack = try functionInputStack(function, segmentInput: segmentInput)
-        let childScope = context.makeScope(bindings: function.captured, parent: function.parentScope)
+        var bindings = function.captured
+        if let contract = function.callback, let callback {
+            bindings[contract.name] = .function(callback)
+        }
+        let childScope = context.makeScope(bindings: bindings, parent: function.parentScope)
         context.activeCalls.append(function)
         var child = Parser(body: function.body, stack: childStack, context: context, scopeID: childScope)
         defer {

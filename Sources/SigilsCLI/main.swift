@@ -139,6 +139,9 @@ func listRunes(extraPaths: [String]) throws {
         roots.append(URL(fileURLWithPath: environment))
     }
     roots.append(cwd.appendingPathComponent("Grimoire", isDirectory: true))
+    if let bundled = StandardLibrary.grimoireURL {
+        roots.append(bundled)
+    }
     roots += extraPaths.map { URL(fileURLWithPath: $0) }
     let runes = try RuneCatalog.discover(at: roots)
     guard !runes.isEmpty else {

@@ -1,5 +1,13 @@
+import Foundation
 import Testing
 @testable import Sigils
+
+@Test func bundledGrimoireResourceIsAvailable() throws {
+    let root = try #require(StandardLibrary.grimoireURL)
+    var isDirectory: ObjCBool = false
+    #expect(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory))
+    #expect(isDirectory.boolValue)
+}
 
 @Test func scalarsAndPrint() throws {
     var interpreter = Interpreter()

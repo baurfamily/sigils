@@ -1,0 +1,313 @@
+# Function declarations require callback signatures as %name<inputs>outputs.
+# Calls supply that callback explicitly with %name or an anonymous function.
+# Signatures check callable arity; result types remain runtime checks at use.
+---
+name: anonymous callback transforms a private input
+confidence: medium
+commentary: |
+  <1 consumes one ordinary stack value into apply's private stack.
+  %operation<1>1 separately requires a callable that consumes one value and
+  returns one value, then binds it locally as operation. !operation invokes it
+  against the private stack, and }>1 returns apply's result. The call keeps 99
+  on the caller stack and consumes 5 as apply's data input. The callback is
+  attached metadata, not another stack input.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{<1 2 * }>1
+output:
+stack: [99, 10]
+---
+name: named callback is a local callable binding
+confidence: medium
+commentary: |
+  A named callback follows the same lookup rules as an ordinary named function.
+  The private input 4 is transferred before the body invokes the attached
+  double function.
+code: |
+  {double<1 2 * }>1
+  {apply<1 %operation<1>1 !operation }>1
+  4 !apply%double
+output:
+stack: [8]
+---
+name: callback closure retains its definition-time capture
+confidence: medium
+commentary: |
+  The callback is a value with its own lexical environment. Supplying it
+  through % does not re-capture it in apply's scope: add observes the 10 that
+  existed when it was defined.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  10 ->amount
+  {<1 amount + }>1 ->add
+  20 ->amount
+  5 !apply%add
+output:
+stack: [15]
+---
+name: zero data inputs still require an attached callback
+confidence: medium
+commentary: |
+  <0 means the function consumes no stack values. %producer<0>1 is still a
+  required callable clause, and its zero-input closure creates the function's
+  result. The lack of data inputs describes only the stack-data contract, not
+  whether the attached operation does work. The caller's 99 remains untouched.
+code: |
+  {make<0 %producer<0>1 !producer }>1
+  99 !make%{<0 "created" }>1
+output:
+stack: [99, "created"]
+---
+name: two data inputs feed one callback
+confidence: medium
+commentary: |
+  <2 consumes the next two ordinary values into the private stack.
+  %operation<2>1 remains separate and does not count as either of those
+  inputs. Its 2-to-1 signature says it accepts those two data values and
+  returns one value, while the caller prefix remains untouched.
+code: |
+  {combine<2 %operation<2>1 !operation }>1
+  99 10 3 !combine%{<2 - }>1
+output:
+stack: [99, 7]
+---
+name: zero data inputs do not consume an existing stack value
+confidence: medium
+commentary: |
+  This contrasts <0 with missing input: the top caller value is protected
+  because zero ordinary inputs were declared. The callback can observe only
+  the empty private function stack unless it supplies its own values.
+code: |
+  {make<0 %producer<0>1 !producer }>1
+  42 !make%{<0 7 }>1
+output:
+stack: [42, 7]
+---
+name: module export can supply a callback
+confidence: medium
+commentary: |
+  Callback resolution accepts a qualified module export. The module value is
+  used for callable lookup and does not enter the data stack.
+code: |
+  &helpers
+  {apply<1 %operation<1>1 !operation }>1
+  7 !apply%helpers:double
+output:
+stack: [14]
+files:
+  helpers.rune: |
+    {:double<1 2 * }>1
+---
+name: missing required callback fails before consuming input
+confidence: medium
+commentary: |
+  The callback declaration is mandatory. apply cannot enter its body or
+  transfer its one data input when the call has no callback clause.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply
+output:
+error: type-error
+stack: [99, 5]
+---
+name: unexpected callback fails before consuming input
+confidence: medium
+commentary: |
+  A callable clause cannot be attached opportunistically to any function.
+  identity declares no callback, so its data input remains on the caller
+  stack when validation fails.
+code: |
+  {identity<1 }>1
+  99 5 !identity%{<1 }>1
+output:
+error: type-error
+stack: [99, 5]
+---
+name: non-callable callback fails before consuming input
+confidence: medium
+commentary: |
+  %number resolves the binding, then checks that it contains a function.
+  Because it is not callable, apply does not receive or consume 5.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  10 ->number
+  99 5 !apply%number
+output:
+error: type-error
+stack: [99, 5]
+---
+name: callback failure retains surrounding input but consumes transferred input
+confidence: medium
+commentary: |
+  Ordinary callback-dependency validation happens before transfer. Once the
+  callback has been accepted and apply starts, its private data input belongs
+  to apply; a body failure consumes 5 but cannot reach the protected 99.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{<1 !missing }>1
+error: unknown-function
+stack: [99]
+---
+name: malformed callback declaration is a syntax error
+confidence: medium
+commentary: |
+  A declaration clause must contain an attached callback identifier. Bare %
+  is not a wildcard or implicit callback binding.
+code: |
+  {apply<1 % !print }>0
+error: syntax-error
+stack: []
+---
+name: callback input signature mismatch fails before consuming data
+confidence: medium
+commentary: |
+  The declaration requires a one-input callback, but the attached closure has
+  zero inputs. Signature validation happens before apply transfers 5, so both
+  the caller prefix and selected data input remain unchanged.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{<0 10 }>1
+error: type-error
+stack: [99, 5]
+---
+name: callback output signature mismatch fails before consuming data
+confidence: medium
+commentary: |
+  The callback declares no outputs while apply requires one. This is detected
+  as a signature mismatch before invocation, rather than as an output shortfall
+  after the callback body has run.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{<1 }>0
+error: type-error
+stack: [99, 5]
+---
+name: collection callback signatures use the existing bounded forms
+confidence: medium
+commentary: |
+  <| and >| in a callback signature use the existing bounded private-input and
+  collection-output contracts. The callback receives the array's elements and
+  returns an array without either declaration becoming a stack input to apply.
+code: |
+  {apply<1 %operation<|>| !operation }>1
+  | 1 2 3 |< !apply%{<| }>|
+output:
+stack: [[1, 2, 3]]
+---
+name: callback result type remains a runtime check at its use site
+confidence: medium
+commentary: |
+  The callback signature verifies one returned value, but cannot yet express
+  that the value must be boolean. Code using the callback therefore still
+  produces an ordinary runtime type error when the result is used as a
+  condition.
+code: |
+  {requiresBool<1 %predicate<1>1
+    ->value
+    value !predicate
+    ->result
+    (? result { .true } { .false })
+  }>1
+  1 !requiresBool%{<1 "not boolean" }>1
+error: type-error
+stack: []
+---
+name: completion callback has no data inputs or outputs
+confidence: medium
+commentary: |
+  %done<0>0 documents a callback used only for side effects, such as
+  completion or notification. It is still checked as callable, even though no
+  data values transfer into or out of the callback. The surrounding stack
+  remains unchanged.
+code: |
+  {complete<0 %done<0>0 !done }>0
+  99 !complete%{<0 "finished" !print }>0
+output: finished
+stack: [99]
+---
+name: omitted optional callback binds null
+confidence: low
+commentary: |
+  Tentative design: a ? after the callback name makes the clause optional.
+  When omitted, the local callback binding is .null. The callee can then select
+  a default explicitly. Signature notation remains attached to the optional
+  name and is validated if a callback is supplied.
+code: |
+  {defaultCompare<0 "default comparator" }>1
+  {sort<1 %compare?<0>1
+    compare ~defaultCompare ->selected
+    !selected
+  }>1
+  "values" !sort
+output:
+stack: ["default comparator"]
+---
+name: supplied optional callback overrides the callee default
+confidence: low
+commentary: |
+  Tentative design: supplying an optional callback attaches a real function
+  with the declared signature. The callee observes that value instead of
+  .null, so the ordinary ~ default does not run.
+code: |
+  {defaultCompare<0 "default comparator" }>1
+  {sort<1 %compare?<0>1
+    compare ~defaultCompare ->selected
+    !selected
+  }>1
+  "values" !sort%{<0 "custom comparator" }>1
+output:
+stack: ["custom comparator"]
+---
+name: multiple callbacks bind in declaration order
+confidence: low
+commentary: |
+  Tentative design: a function may declare multiple required callback clauses.
+  Attached call-site clauses supply them in declaration order. %onTrue binds
+  the first attached callback and %onFalse binds the second.
+code: |
+  {choose<1 %onTrue<0>1 %onFalse<0>1
+    ->condition
+    !(? condition { !onTrue } { !onFalse })
+  }>1
+  .true !choose%{<0 "yes" }>1%{<0 "no" }>1
+  .false !choose%{<0 "yes" }>1%{<0 "no" }>1
+output:
+stack: ["yes", "no"]
+---
+name: required callbacks must precede optional callbacks
+confidence: low
+commentary: |
+  Tentative design: because attached clauses are positional, optional clauses
+  come after required clauses. This declaration is invalid because a required
+  %fallback follows optional %primary; otherwise the runtime cannot determine
+  which declaration a single attached clause supplies.
+code: |
+  {choose<1 %primary?<1>1 %fallback<1>1 }>1
+output:
+error: syntax-error
+stack: []
+---
+name: optional callback signature mismatch fails before data transfer
+confidence: low
+commentary: |
+  Tentative design: omitted optional callbacks bind .null, but a supplied
+  optional callback still has to satisfy its declared signature. The mismatch
+  fails before the function transfers its ordinary data input.
+code: |
+  {sort<1 %compare?<2>1 }>1
+  99 "values" !sort%{<1 "mismatch" }>1
+output:
+error: type-error
+stack: [99, "values"]
+---
+name: expression callback sugar is reserved
+confidence: low
+commentary: |
+  Tentative syntax only: %[...] may eventually create an implicitly one-input,
+  one-output predicate or transform around a bracketed expression. :0 is shown
+  as a possible callback-argument spelling; neither :0 nor expression callbacks
+  are settled.
+code: |
+  | 1 2 3 4 | !filter%[[:0 % 2] == 0]
+output:
+stack: [[2, 4]]

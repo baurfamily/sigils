@@ -1,0 +1,78 @@
+# 6. Loops and transformations
+
+## Parentheses repeat through values
+
+An ordinary collection loop selects the top array or scalar:
+
+```sigils
+| 1 2 3 |< (->x x x *)>|
+```
+
+This produces `[1, 4, 9]`.
+
+A `|(` form consumes the nearest stack segment instead:
+
+```sigils
+99 | 1 2 3 |(->x x x *)>| |<
+```
+
+The prefix 99 stays outside the selected segment.
+
+## Carry annotations
+
+The closing annotation tells the loop what to keep:
+
+- no annotation / `>0` — discard
+- `>1` — carry and return one ordinary value
+- `>N` — carry the top N values
+- `>|` — retain all working values as a collection result
+
+Each iteration pushes its new source element above retained working state.
+
+```sigils
+| 1 2 3 4 |< (0; +)>1
+```
+
+The `0;` is a once-only initializer. This leaves `10`.
+
+## Batches
+
+`<N` supplies up to N source values per iteration:
+
+```sigils
+| 1 2 3 4 5 |< (<2 ... )>|
+```
+
+Negative widths reverse traversal. Named widths resolve once when the loop
+begins.
+
+## Repetition
+
+`(* body)` repeats without selecting a collection. `?[test]` continues or
+stops:
+
+```sigils
+0 ->count
+(*
+  count 1 + ->count
+  ?[count < 5]
+)
+count
+```
+
+Read `*` as “repeat this body,” not collection multiplication.
+
+## Library transformations
+
+Most everyday transformations should use the library wrappers:
+
+```sigils
+items !collections:map%transform
+items !collections:filter%predicate
+items !collections:all%predicate
+```
+
+The wrappers give repeated operations a stable name while remaining
+implemented as Sigils loops.
+
+Next: [recursion and carried state](07-recursion.md).

@@ -1,0 +1,79 @@
+# 9. Working with strings
+
+Strings remain ordinary values. Grapheme decomposition is provided by the
+sequence family:
+
+```sigils
+"hello"^
+"hello"^@1
+```
+
+The first produces grapheme strings; the second selects one directly.
+
+## Inspect and transform
+
+```sigils
+&:strings
+
+"hello" !strings:length
+"hello" !strings:reverse
+"hello" "he" !strings:startsWith
+"hello" "lo" !strings:endsWith
+"hello" "ell" !strings:contains
+```
+
+The receiver is first on the stack. Additional positional inputs follow it.
+
+## Join a collection
+
+```sigils
+| "one" "two" "three" |>parts
+parts "-" !strings:join
+```
+
+`join` requires an array whose elements are strings. A type mismatch is an
+error rather than an ignored value.
+
+## Unicode boundaries
+
+All string indexing and matching is grapheme-based:
+
+```sigils
+"é" !strings:length
+```
+
+returns `1`. The base and combining mark remain together in matching and
+reversal.
+
+```sigils
+"👨‍👩‍👧‍👦" !strings:length
+```
+
+also returns `1`.
+
+## Compose with collections
+
+```sigils
+| "level" "Sigils" "élan" |>words
+
+words !collections:filter%{<1
+  ->word
+  word "S" !strings:startsWith
+}>1
+```
+
+## Not yet confirmed
+
+The next string chapter will cover the design of:
+
+- `repeat`
+- `split`
+- `slice`
+- regular expressions
+- interpolation
+- escaping and raw strings
+
+See [the string design notes](../../Spec/strings.md) for alternatives and open
+questions.
+
+Next: [upcoming composite forms](10-composite-values.md).

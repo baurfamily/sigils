@@ -1,0 +1,29 @@
+# Learning Sigils
+
+Sigils is stack-based, postfix, and intentionally symbol-oriented. The
+tutorial follows a teaching order rather than the file numbering in `Spec`:
+
+1. [The stack and scalar values](01-stack.md)
+2. [Bindings and stack access](02-bindings.md)
+3. [Boundaries, arrays, and sequences](03-collections.md)
+4. [Functions and callbacks](04-functions.md)
+5. [Decisions and defaults](05-control.md)
+6. [Loops and transformations](06-loops.md)
+7. [Recursion and carried state](07-recursion.md)
+8. [Imports and libraries](08-libraries.md)
+9. [Working with strings](09-strings.md)
+10. [Upcoming composite forms](10-composite-values.md)
+
+Each chapter introduces the visual idea behind its sigils. The goal is not
+to assign arbitrary mnemonics: the shapes are intended as cues for how data
+moves.
+
+Run examples with:
+
+```sh
+swift run sigils repl
+swift run sigils run path/to/example.sigils
+```
+
+When behavior must be authoritative, consult `Spec/TestCases` and the
+library-local `*.spec.yml` files.

@@ -4,6 +4,10 @@ An experimental, symbol-oriented language implemented in Swift. Confirmed behavi
 lives in `Spec/TestCases`; `Spec/brainstorming.md` is design discussion, not a finished
 language definition.
 
+For curated language documentation, use the
+[compact quick reference](Docs/Reference/README.md) or the
+[human-oriented tutorial](Docs/Tutorial/README.md).
+
 ## Running
 
 Requires Swift 6.0 or newer. Run these commands from the project directory:

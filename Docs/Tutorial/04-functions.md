@@ -148,6 +148,44 @@ transfer.
 | 1 2 3 |< !collections:map%offset
 ```
 
+## Challenge: what was hidden in `square`?
+
+The earlier named function used a binding:
+
+```sigils
+{square<1
+  ->x
+  x x *
+}>1
+```
+
+Can you see why this yields the same result?
+
+```sigils
+{square<1 @0 * }>1
+```
+
+It does **not** yield the same result. `<1` starts the private stack with one
+value, and `@0` only moves that existing entry to the top. `*` still has one
+operand. A correct compact version uses copied access:
+
+```sigils
+{square<1 ?@0 * }>1
+```
+
+Now the private stack is `[x, x]` before `*`.
+
+A second equivalent form postpones naming until after construction:
+
+```sigils
+{<1 ?@0 * }>1 ->square
+```
+
+Here the body is an anonymous callable, then `->square` stores that callable in
+the binding. The function contract and result are the same; the difference is
+when and how the name becomes attached to the callable. Consider which form
+lets the program construct a callable before deciding where to store it.
+
 ## Go deeper
 
 - [04.00 functions](../../Spec/TestCases/04.00-functions.yml)

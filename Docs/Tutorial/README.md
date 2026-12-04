@@ -18,6 +18,11 @@ Each chapter introduces the visual idea behind its sigils. The goal is not
 to assign arbitrary mnemonics: the shapes are intended as cues for how data
 moves.
 
+Chapters may end with a **Challenge**. These are optional deeper-reading
+prompts, not prerequisites. They ask you to predict stack movement, reduce
+an example to a smaller equivalent form, or notice where one language rule
+implies another. It is fine to skip them and continue through the tutorial.
+
 Run examples with:
 
 ```sh

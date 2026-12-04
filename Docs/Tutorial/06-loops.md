@@ -90,30 +90,196 @@ state.
 
 ## Batches
 
-`<N` supplies up to N source values per iteration:
+The default loop width is one source value per iteration. `<N` changes that:
+each body invocation receives up to N raw values instead.
 
 ```sigils
-| 1 2 3 4 5 |< (<2 ... )>|
+| 1 2 3 4 5 |< (<2
+  |<                # collect this iteration's raw batch
+)>|
 ```
 
-Negative widths reverse traversal. Named widths resolve once when the loop
-begins.
+Trace the iterations:
+
+```text
+iteration  private input       |< result
+1          1 2                [1, 2]
+2          3 4                [3, 4]
+3          5                  [5]
+```
+
+The final batch is shorter than two; it is not padded. With `>|`, those three
+iteration results become:
+
+```sigils
+[[1, 2], [3, 4], [5]]
+```
+
+### Width versus carry
+
+`<N` belongs to the **source side**: it controls how many values enter one
+iteration. `>N` belongs to the **result/carry side**: it controls what remains
+for the next iteration and what is finally returned.
+
+```sigils
+(<5 body)>2
+```
+
+means “receive as many as five source values, then carry two working values.”
+They are independent counts.
+
+### Reverse traversal
+
+A negative width reverses the whole source's normal traversal before batching:
+
+```sigils
+| 1 2 3 4 5 |< (<-2 |<)>|
+```
+
+Array input normally visits `1, 2, 3, 4, 5`; width `-2` produces:
+
+```text
+[5, 4], [3, 2], [1]
+```
+
+The sign changes source traversal before grouping: each batch therefore
+contains the resulting traversal order. It does not perform an additional
+per-batch reversal or change carried state.
+
+### Named widths
+
+The opening width may be an attached binding:
+
+```sigils
+2 ->batchSize
+items (<batchSize body)>|
+```
+
+The width is resolved and validated once per loop entry, before source transfer
+and initialization. Changing `batchSize` during one run of the loop does not
+resize that run; a later loop entry observes the new binding.
+
+Zero, fractional, undefined, and non-integer widths are errors. This keeps
+batch boundaries predictable and avoids partial execution with an invalid
+shape.
 
 ## Repetition
 
-`(* body)` repeats without selecting a collection. `?[test]` continues or
-stops:
+`(* body)` repeats without selecting a collection source. Read `*` as
+“repeat this body,” not collection multiplication.
+
+The test form is attached:
 
 ```sigils
-0 ->count
-(*
-  count 1 + ->count
-  ?[count < 5]
-)
-count
+?[boolean expression]
 ```
 
-Read `*` as “repeat this body,” not collection multiplication.
+For an unlabeled repetition loop, true continues with the next instruction or
+the next iteration as appropriate; false exits the current loop. The position
+of the test determines the familiar control-flow shape.
+
+### Pre-test repetition
+
+Place the test first to get `while`-style behavior:
+
+```sigils
+0 ->x
+(*?[x < 3]
+  x !print
+  x 1 + ->x
+)
+x
+```
+
+If the test is false on entry, the remaining body never runs. The example
+prints `0`, `1`, and `2`, then leaves `x` bound to `3`.
+
+### Post-test repetition
+
+Place the test last to get `do ... while`-style behavior:
+
+```sigils
+0 ->x
+(*
+  x !print
+  x 1 + ->x
+  ?[x < 3]
+)
+x
+```
+
+The body runs once before its first test. Even if the test is initially false,
+that first body iteration has already executed.
+
+### Mid-body checks
+
+A test can appear anywhere:
+
+```sigils
+0 ->x
+(*
+  x 1 + ->x
+  "before" !print
+  ?[x < 3]
+  "after" !print
+)
+x
+```
+
+When a test is false, work already performed remains, and the suffix of that
+body is skipped. Tests are control-flow points, not transactions: there is no
+rollback of output or binding writes.
+
+The test must produce a boolean, and the boolean itself is not pushed into the
+loop's carried working values.
+
+## Labels target an enclosing loop
+
+An attached label names a repetition loop:
+
+```sigils
+(*:again
+  body
+  ?[condition]:again
+)
+```
+
+`:name` after a loop test is the jump target. A true labeled test restarts that specific
+loop, skipping the rest of the current body. A false labeled test falls
+through; it does not exit the loop by itself.
+
+For comparison:
+
+```sigils
+?[condition]
+```
+
+with no label continues when true and exits the current loop when false.
+
+Labels matter most when loops are nested:
+
+```sigils
+0 ->outer
+(*:horizontal
+  outer 1 + ->outer
+  0 ->inner
+  (*:vertical
+    inner 1 + ->inner
+    ?[outer < 3]:horizontal
+    "inner done" !print
+    ?[.false]
+  )
+  "outer done" !print
+  ?[.false]
+)
+```
+
+While `outer` is below three, the labeled test abandons the inner body and
+restarts `horizontal` directly. It does not rewind increments or other
+completed effects.
+
+Labels identify loops, not lexical scopes. A labeled restart must target an
+enclosing repetition loop in the same function.
 
 ## Library transformations
 

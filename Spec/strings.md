@@ -36,6 +36,47 @@ The initial `strings` Grimoire is implemented in Sigils and supplies:
 Most higher-level behavior should continue to be implemented in Sigils using
 sequence access, loops, callbacks, and collection functions.
 
+## Search positions
+
+Sequence selection supports direct lookup by a known index:
+
+```sigils
+"hello"^@1
+// "e"
+```
+
+There is no inverse operation yet for finding the index of a grapheme sequence.
+The preferred future API is:
+
+```sigils
+"hello" "e" !strings:index
+// 1
+```
+
+Indexes are grapheme-based and zero-based from the left, matching `^@index`.
+`index` should return the first match. The proposed not-found result is `.null`,
+so ordinary default syntax remains useful:
+
+```sigils
+"hello" "x" !strings:index ~-1
+```
+
+Related forms remain open:
+
+```sigils
+"hello" "l" !strings:lastIndex  // 3
+"hello" "l" !strings:indexes    // [2, 3]
+```
+
+Spec work should settle:
+
+- whether an empty needle matches at index zero;
+- whether indexes may overlap (`"aaa" "aa"` gives `[0, 1]` or only `[0]`);
+- whether `indexes` reports every matching pattern start;
+- whether `lastIndex` reports the final whole-pattern start;
+- null versus an error for an absent match;
+- whether the search remains entirely in Sigils over `^` and collection loops.
+
 ## Generalized sequence selection
 
 `^` is intentionally a sequence operation rather than a string-specific split

@@ -9,17 +9,33 @@ Strings remain ordinary values. Grapheme decomposition is provided by the
 sequence family:
 
 ```sigils
-"hello"^
-"hello"^@1
+"hello"^       // ["h", "e", "l", "l", "o"]
+"hello"^@1     // "e"
 ```
 
-The first produces grapheme strings; the second selects one directly.
+The first consumes the string and pushes an array of grapheme strings. The
+second selects one grapheme directly without leaving the full array on the
+stack. The array elements are ordinary strings, each containing one extended
+grapheme cluster; Sigils has no separate character or grapheme runtime type:
 
-## Inspect and transform
+```text
+"hello"^@1
+  source: "hello"
+  index 1: "e"
+  result stack: "e"
+```
+
+## Library helpers
+
+Examples from this point use the standard string library:
 
 ```sigils
 &:strings
+```
 
+### Inspect and transform
+
+```sigils
 "hello" !strings:length
 "hello" !strings:reverse
 "hello" "he" !strings:startsWith
@@ -29,11 +45,11 @@ The first produces grapheme strings; the second selects one directly.
 
 The receiver is first on the stack. Additional positional inputs follow it.
 
-## Join a collection
+### Join a collection
 
 ```sigils
 | "one" "two" "three" |>parts
-parts "-" !strings:join
+parts "-" !strings:join    // "one-two-three"
 ```
 
 `join` requires an array whose elements are strings. A type mismatch is an

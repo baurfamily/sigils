@@ -83,9 +83,9 @@ Spec work should settle:
 operation. It may eventually support other sequence values such as arrays,
 ranges, tuples, and future iterable collections.
 
-### Slice proposal
+### Slice access
 
-An attached two-part sequence selector could extend the existing `@` family:
+A two-part tuple selector extends the existing `@` family:
 
 ```sigils
 "hello"^@(2, 2)  # ["l", "l"]
@@ -93,38 +93,16 @@ An attached two-part sequence selector could extend the existing `@` family:
 | 1 2 3 4 |<^@(1, 2)
 ```
 
-The currently preferred interpretation is a start index and signed width:
+The start and signed width interpretation is implemented:
 
 - the start index is sequence-local and zero-based from the left;
-- a positive width advances right;
-- a negative width advances left;
+- a positive width increases the sequence index;
+- a negative width decreases the sequence index;
 - zero width returns an empty array;
-- crossing a sequence boundary initially reports an error rather than
+- crossing a sequence boundary reports an error rather than
   clamping silently.
-
-Alternatives to retain for discussion:
-
-1. Start and exclusive-end indexes:
-
-   ```sigils
-   "hello"^@(1, 4)
-   ```
-
-   This resembles ranges in several languages but requires explicit rules for
-   descending ranges and endpoint inclusion.
-
-2. Start and inclusive-end indexes. This is readable for direct index notation
-   but makes empty ranges and reversal less regular.
-
-3. Width as the established loop convention, with selectors outside strings
-   sharing the same signed-direction model.
-
-4. Parenthesized arguments replaced by a future tuple value or structured
-   selection object if general tuple/group syntax lands first.
-
-The comma syntax in `@(start, width)` is not currently part of the language.
-Whether it becomes a special selector grammar or ordinary tuple construction
-is unresolved.
+- tuple selectors may be written inline or supplied from a binding;
+- `^@(start, width)` consumes the source sequence and pushes one array.
 
 ## Repetition and typed operator reuse
 

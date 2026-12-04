@@ -216,6 +216,11 @@ fileprivate enum LoopTransfer: Sendable {
     }
 }
 
+fileprivate enum IndexSelector {
+    case scalar(Double)
+    case slice(start: Double, width: Double)
+}
+
 fileprivate struct Parser: Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
@@ -672,20 +677,29 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func accessStack(consuming: Bool) throws(LanguageError) {
-        let index = try stackIndex()
-        let position = try stackPosition(index, count: stack.count)
-        let value = stack[position]
-        if consuming { stack.remove(at: position) }
-        stack.append(value)
+        switch try stackIndexSelector() {
+        case .scalar(let index):
+            let position = try stackPosition(index, count: stack.count)
+            let value = stack[position]
+            if consuming { stack.remove(at: position) }
+            stack.append(value)
+        case .slice(let start, let width):
+            let positions = try stackSlicePositions(start: start, width: width)
+            let values = positions.map { stack[$0] }
+            if consuming {
+                for position in positions.sorted(by: >) { stack.remove(at: position) }
+            }
+            stack.append(contentsOf: values)
+        }
     }
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
-        let index: Double?
+        let selector: IndexSelector?
         if position < characters.count, characters[position] == "@" {
-            index = try stackIndex()
+            selector = try stackIndexSelector()
         } else {
-            index = nil
+            selector = nil
         }
         guard let source = stack.last else {
             throw error("Sequence access needs a value on the stack", code: .stackUnderflow)
@@ -704,11 +718,19 @@ fileprivate struct Parser: Sendable {
         }
 
         let result: Value
-        if let index {
-            guard let position = Int(exactly: index), elements.indices.contains(position) else {
-                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+        if let selector {
+            switch selector {
+            case .scalar(let index):
+                guard let position = Int(exactly: index), elements.indices.contains(position) else {
+                    throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+                }
+                result = elements[position]
+            case .slice(let start, let width):
+                let indexes = try sequenceSliceIndexes(
+                    start: start, width: width, count: elements.count
+                )
+                result = .array(indexes.map { elements[$0] })
             }
-            result = elements[position]
         } else {
             result = .array(elements)
         }
@@ -717,6 +739,14 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func stackIndex() throws(LanguageError) -> Double {
+        let selector = try stackIndexSelector()
+        guard case .scalar(let index) = selector else {
+            throw error("This operation requires a scalar index", code: .typeError)
+        }
+        return index
+    }
+
+    mutating func stackIndexSelector() throws(LanguageError) -> IndexSelector {
         position += 1
         guard position < characters.count, !characters[position].isWhitespace else {
             throw error("Attach an index to @")
@@ -725,14 +755,89 @@ fileprivate struct Parser: Sendable {
         if isIdentifierStart(characters[position]) || characters[position] == ":" {
             let reference = try scopedName()
             value = try variable(named: reference.name, in: reference.scope)
+        } else if characters[position] == "(" {
+            value = try tupleLiteral(depth: 0)
         } else {
             value = try scalar()
         }
-        guard case .number(let number) = value, number.isFinite,
-              number.rounded(.towardZero) == number else {
+        switch value {
+        case .number(let number):
+            return .scalar(try wholeIndex(number))
+        case .tuple(let values):
+            guard values.count == 2 else {
+                throw error("Slice selectors require two elements", code: .typeError)
+            }
+            guard case .number(let start) = values[0],
+                  case .number(let width) = values[1] else {
+                throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+            }
+            return .slice(start: try wholeIndex(start), width: try wholeIndex(width))
+        default:
+            throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+    }
+
+    func wholeIndex(_ number: Double) throws(LanguageError) -> Double {
+        guard number.isFinite, number.rounded(.towardZero) == number else {
             throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
         }
         return number
+    }
+
+    func stackSlicePositions(start: Double, width: Double) throws(LanguageError) -> [Int] {
+        let startPosition = try stackPosition(start, count: stack.count)
+        let normalizedStart = stack.count - 1 - startPosition
+        guard let width = Int(exactly: width) else {
+            throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+        guard width.magnitude <= UInt(stack.segmentCount) else {
+            throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
+        }
+        let magnitude = Int(width.magnitude)
+        if magnitude == 0 { return [] }
+        let direction = width > 0 ? 1 : -1
+        var positions: [Int] = []
+        for offset in 0..<magnitude {
+            let normalized = normalizedStart + direction * offset
+            guard normalized >= 0, normalized < stack.segmentCount else {
+                throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            let position = stack.count - 1 - normalized
+            guard position >= stack.segmentStart else {
+                throw error("Indexed access across a boundary is not supported yet",
+                            code: .typeError)
+            }
+            positions.append(position)
+        }
+        return positions
+    }
+
+    func sequenceSliceIndexes(
+        start: Double, width: Double, count: Int
+    ) throws(LanguageError) -> [Int] {
+        guard let start = Int(exactly: start), let width = Int(exactly: width) else {
+            throw error("Sequence indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+        if width == 0 {
+            guard start >= 0, start <= count else {
+                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            return []
+        }
+        guard width.magnitude <= UInt(count) else {
+            throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+        }
+        let direction = width > 0 ? 1 : -1
+        let magnitude = Int(width.magnitude)
+        var indexes: [Int] = []
+        for offset in 0..<magnitude {
+            let index = start + direction * offset
+            guard index >= 0, index < count else {
+                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            indexes.append(index)
+        }
+        return indexes
     }
 
     func stackPosition(_ index: Double, count: Int) throws(LanguageError) -> Int {

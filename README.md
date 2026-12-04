@@ -139,6 +139,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `5 ->x` | Consume the top value and store it in variable `x`. |
 | `5 ?->x` | Inspect the top value and store it in `x` without removing it. |
 | `x` | Push the current stored value without consuming or modifying the binding. |
+| `@(1, 3)` | Consume an indexed stack slice in selector traversal order. |
 | `|` | Put a structural boundary on the stack. |
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
@@ -148,6 +149,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
 | `"hello"^@1` | Select sequence element 1 from the left; arrays use the same syntax. |
+| `"hello"^@(1, 3)` | Select a sequence slice as one array. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
 Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
@@ -808,6 +810,17 @@ reported separately and non-blocking.
 
 Invalid or out-of-bounds access leaves stack entries untouched. Reads from an empty
 stack are out of bounds; indexed writes without a source report stack underflow.
+
+Tuple selectors use `(start, width)` for stack and sequence access. Stack starts
+follow scalar `@` coordinates; positive widths move toward deeper indices and
+negative widths move toward shallower ones. All positions resolve against the
+original stack before any values move, and selected values append in traversal
+order. `?@(start, width)` copies instead of consuming. Zero width selects nothing.
+
+Sequence slices use the source's ordinary left-based indexes and `^@` returns one
+array. Width sign determines whether indexes increase or decrease, including for
+strings, arrays, and tuples. Crossing an edge reports `stack-index-out-of-bounds`
+atomically.
 
 Tuples are immutable, ordered value snapshots. Parentheses construct tuples
 directly; commas separate their expressions, and both `()` and `(1)` are valid.

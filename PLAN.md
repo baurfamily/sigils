@@ -376,6 +376,56 @@ directory or library path. Keep core language cases in `Spec/TestCases`, retain
 the existing YAML document schema, and defer inline rune specs until the file
 discovery behavior is stable.
 
+### Structured arguments and callable dispatch follow-up
+
+Keep primary values on the stack while allowing named secondary arguments after
+the call:
+
+```text
+"hello" "h" !strings:contains
+"hello" !strings:contains<<needle: "h">>
+```
+
+`<<...>>` is parser-distinguishable from ordinary stack inputs, so the
+structured form can be additive rather than replacing receiver-first calls.
+The eventual call model may have three channels: ordinary stack inputs,
+attached callbacks with `%`, and named secondary arguments with `<<...>>`.
+Keep ordinary data selection and structured options distinct; do not silently
+interpret an option record as another stack value.
+
+A possible longer-term declaration model would allow one binding to retain
+multiple callable clauses, analogous to a lookup table or pattern-matching
+dispatch in a language such as Elixir:
+
+```text
+!binding selects the callable clause whose accepted inputs and patterns match
+```
+
+The match could consider arity, attached option shape, callback contracts, and
+eventually value types. A call such as `!foo` could then select an implementation
+based on the top stack value's type, and matching clauses could come from
+different runes/modules. No clause matching is implemented, and rebinding
+currently remains ordinary replacement.
+
+Before designing dispatch, settle:
+
+- whether a binding holds one primary callable plus clauses or an ordered clause
+  collection;
+- whether clauses are added explicitly, by importing/spilling, or by declaration
+  syntax;
+- clause precedence and ambiguity behavior;
+- failure behavior when no clause matches;
+- whether type matching is closed to built-in values or extensible;
+- whether patterns can inspect values as well as types;
+- how overload identity, lexical capture, recursion, callbacks, and debugger
+  stepping interact with multiple callable clauses.
+
+Do not block the first string library on this direction. Its receiver-first
+positional contracts are stable enough for current Sigils and provide the exact
+compatibility seam to later support named secondary arguments. If the dispatch
+model lands, old positional forms can remain explicit clauses or adapters rather
+than requiring unrelated library code to be rewritten.
+
 ### Broader roadmap
 
 1. Re-read all current cases and this plan; run `swift test` and `swift run sigils spec`.

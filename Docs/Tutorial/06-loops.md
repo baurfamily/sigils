@@ -14,7 +14,41 @@ An ordinary collection loop selects the top array or scalar:
 | 1 2 3 |< (->x x x *)>|
 ```
 
-This produces `[1, 4, 9]`.
+Read the pieces in order:
+
+1. `| 1 2 3 |<` creates one array value, `[1, 2, 3]`, and leaves it on
+   top of the caller stack.
+2. `(` starts an ordinary collection loop and selects that top value as its
+   source.
+3. The loop consumes the source array before iteration begins. Arrays visit
+   their elements from left to right.
+4. For each element, the loop pushes that element onto a private working
+   stack. The first private stack therefore contains `1`.
+5. `->x` consumes that element into the loop's ordinary surrounding binding
+   `x`, leaving the private working stack empty.
+6. `x x *` computes a square and leaves it on the private working stack.
+7. `>|` carries all remaining working values from iteration to iteration.
+   Earlier squares remain below the next element supplied by the source.
+8. At completion, `>|` packages the carried values as one array.
+
+The iteration trace is:
+
+```text
+source element    body result    retained working state
+1                 1              [1]
+2                 4              [1, 4]
+3                 9              [1, 4, 9]
+```
+
+The final result is one array value:
+
+```sigils
+[1, 4, 9]
+```
+
+The loop's body uses the surrounding lexical scope for `x`; the loop provides
+stack isolation for its unread source and retained working values, not a new
+variable scope.
 
 A `|(` form consumes the nearest stack segment instead:
 
@@ -41,7 +75,7 @@ from a previous iteration.
 
 ## Initialization and seeded reduction
 
-Reduction is different. Consider trying to sum an array:
+Reduction is different. This attempted sum is intentionally broken:
 
 ```sigils
 | 1 2 3 4 |< (+)>1

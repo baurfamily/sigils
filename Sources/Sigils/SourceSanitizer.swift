@@ -38,7 +38,7 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
     var cursor = 0
     var lexicalError: LanguageError?
     while cursor < characters.count {
-        if characters[cursor] == "\"" {
+        if characterStartsWithQuote(characters[cursor]) {
             cursor += 1
             while cursor < characters.count, characters[cursor] != "\"" {
                 if characters[cursor].isNewline { break }
@@ -96,6 +96,10 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
 
     if locations.isEmpty { locations = [SourceLocation(line: 1, column: 1)] }
     return SanitizedSource(characters: characters, locations: locations, error: lexicalError)
+}
+
+internal func characterStartsWithQuote(_ character: Character) -> Bool {
+    character.unicodeScalars.first == "\""
 }
 
 private func frontmatterRange(

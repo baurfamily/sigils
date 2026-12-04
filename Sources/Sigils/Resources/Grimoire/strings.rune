@@ -1,0 +1,113 @@
+---
+author: Sigils
+description: Unicode grapheme-aware string operations implemented in Sigils.
+usage:
+  - '"hello" "ell" !strings:contains'
+  - '| "one" "two" |< "-" !strings:join'
+---
+
+&collections
+
+{joinParts<2
+  ->separator ->parts
+  separator "" + ->separator
+  parts (
+    "" .true;
+    ->part ->first ->joined
+    part "" + ->part
+    .false ->nextFirst
+    (? first part ->next)
+    (? [first == .false] joined separator + part + ->next)
+    next nextFirst
+  )>2
+  ->first ->joined
+  joined
+}>1
+
+{matchesAt<3
+  ->start ->needle ->source
+  source !collections:length ->sourceLength
+  needle !collections:length ->needleLength
+  start needleLength + ->after
+  (? [after > sourceLength] .false)
+  (? [after <= sourceLength]
+    .true ->matches
+    0 ->offset
+    (*
+      ?[offset < needleLength]
+      start offset + ->position
+      source^@position needle^@offset == ->same
+      (? [same == .false]
+        .false ->matches
+        ?[.false]
+      )
+      offset 1 + ->offset
+    )
+    matches
+  )
+}>1
+
+{:length<1
+  ->value
+  value "" + ->text
+  text^ !collections:length
+}>1
+
+{:isEmpty<1
+  ->value
+  value "" + !length 0 ==
+}>1
+
+{:reverse<1
+  ->value
+  value "" + ->text
+  text^ !collections:reverse "" !joinParts
+}>1
+
+{:join<2
+  !joinParts
+}>1
+
+{:startsWith<2
+  ->prefix ->source
+  source "" + ->text
+  prefix "" + ->prefix
+  text^ ->sourceParts
+  prefix^ ->prefixParts
+  sourceParts prefixParts 0 !matchesAt
+}>1
+
+{:endsWith<2
+  ->suffix ->source
+  source "" + ->text
+  suffix "" + ->suffix
+  text^ ->sourceParts
+  suffix^ ->suffixParts
+  sourceParts !collections:length
+  suffixParts !collections:length -
+  ->start
+  sourceParts suffixParts start !matchesAt
+}>1
+
+{:contains<2
+  ->needle ->source
+  source "" + ->text
+  needle "" + ->needle
+  text^ ->sourceParts
+  needle^ ->needleParts
+  sourceParts !collections:length ->sourceLength
+  needleParts !collections:length ->needleLength
+  sourceLength needleLength - ->lastStart
+  .false ->found
+  0 ->start
+  (*
+    ?[start <= lastStart]
+    sourceParts needleParts start !matchesAt ->matched
+    (? matched
+      .true ->found
+      ?[.false]
+    )
+    start 1 + ->start
+  )
+  found
+}>1

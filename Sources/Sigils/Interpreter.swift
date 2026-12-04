@@ -1101,7 +1101,7 @@ fileprivate struct Parser: Sendable {
         var cursor = start
         while cursor < characters.count {
             let character = characters[cursor]
-            if character == "\"" {
+            if characterStartsWithQuote(character) {
                 cursor += 1
                 while cursor < characters.count, characters[cursor] != "\"" {
                     guard !characters[cursor].isNewline else { throw error("Quoted strings must be on one line") }
@@ -1206,13 +1206,15 @@ fileprivate struct Parser: Sendable {
         var separator: Int?
         var cursor = start
         while cursor < end {
-            switch characters[cursor] {
-            case "{", "[", "(":
-                cursor = try balancedEnd(from: cursor) + 1
-            case "\"":
+            if characterStartsWithQuote(characters[cursor]) {
                 cursor += 1
                 while cursor < end, characters[cursor] != "\"" { cursor += 1 }
                 cursor += 1
+                continue
+            }
+            switch characters[cursor] {
+            case "{", "[", "(":
+                cursor = try balancedEnd(from: cursor) + 1
             case ";":
                 guard separator == nil, !repeating else {
                     throw error("Only one collection-loop initialization separator is supported")
@@ -1639,7 +1641,8 @@ fileprivate struct Parser: Sendable {
 
     mutating func scalar() throws(LanguageError) -> Value {
         guard position < characters.count else { throw error("Expected a value") }
-        if characters[position] == "\"" {
+        if characterStartsWithQuote(characters[position]) {
+            let opening = characters[position]
             position += 1
             let start = position
             while position < characters.count, characters[position] != "\"" {
@@ -1649,7 +1652,8 @@ fileprivate struct Parser: Sendable {
                 position += 1
             }
             guard position < characters.count else { throw error("Unterminated string") }
-            let value = String(characters[start..<position])
+            let initialScalars = opening.unicodeScalars.dropFirst()
+            let value = String(initialScalars) + String(characters[start..<position])
             position += 1
             return .string(value)
         }

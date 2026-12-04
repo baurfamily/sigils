@@ -21,6 +21,41 @@ code: |
 output:
 stack: [[4, 3, 2, 1]]
 ---
+name: prepend preserves array shape
+code: |
+  &:collections
+  | 2 3 |>items
+  items 1 !collections:prepend
+output:
+stack: [[1, 2, 3]]
+---
+name: append preserves array shape
+code: |
+  &:collections
+  | 1 2 |>items
+  items 3 !collections:append
+output:
+stack: [[1, 2, 3]]
+---
+name: concat joins arrays left to right
+code: |
+  &:collections
+  | 1 2 |>left
+  | 3 4 |>right
+  left right !collections:concat
+output:
+stack: [[1, 2, 3, 4]]
+---
+name: collection extension handles empty arrays
+code: |
+  &:collections
+  | |>empty
+  empty 1 !collections:prepend
+  empty 1 !collections:append
+  empty empty !collections:concat
+output:
+stack: [[1], [1], []]
+---
 name: arithmetic reductions define empty values
 code: |
   &:collections

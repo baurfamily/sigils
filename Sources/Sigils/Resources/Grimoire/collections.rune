@@ -19,6 +19,22 @@ usage:
   |< (<-1)>|
 }>1
 
+{:prepend<2
+  ->element ->collection
+  collection (element; ->current current)>|
+}>1
+
+{:append<2
+  ->element ->collection
+  collection (<-1 element; ->current current)>|
+  !reverse
+}>1
+
+{:concat<2
+  ->right ->left
+  right (left; !append)>1
+}>1
+
 {:sum<|
   |< (0; +)>1
 }>1

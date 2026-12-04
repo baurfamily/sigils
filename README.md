@@ -929,7 +929,12 @@ Studio to inspect the arrays; array printing remains unsupported.
 swift run sigils spec                         # recursively reads Spec/TestCases
 swift run sigils spec Spec/TestCases/01-scalars-on-the-stack.yml
 swift run sigils spec path/to/cases another/case.yaml
+swift run sigils spec Sources/Sigils/Resources/Grimoire/strings.rune
 ```
+
+Explicit rune paths resolve to a sibling `name.spec.yml` file. Directories are
+searched recursively for `.yml` and `.yaml` files, so a Grimoire directory can
+be passed directly to run all of its library specifications.
 
 Each nonempty YAML document is an independent case with an empty starting stack
 and variable bindings:

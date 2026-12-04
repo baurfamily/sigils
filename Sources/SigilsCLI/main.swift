@@ -95,7 +95,8 @@ Usage:
   sigils --help
 
 Without arguments, start a REPL on a terminal, otherwise execute STDIN.
-Spec paths may be files or directories; directories are searched recursively.
+Spec paths may be YAML files, rune files with sibling .spec.yml files, or
+directories; directories are searched recursively.
 """
 
 func main() throws -> Bool {

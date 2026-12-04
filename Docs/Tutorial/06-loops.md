@@ -233,20 +233,32 @@ rollback of output or binding writes.
 The test must produce a boolean, and the boolean itself is not pushed into the
 loop's carried working values.
 
-## Labels target an enclosing loop
+## Labels provide targeted `continue`/`next`
 
 An attached label names a repetition loop:
 
 ```sigils
+0 ->n
 (*:again
-  body
-  ?[condition]:again
+  n 1 + ->n
+  ?[n < 3]:again
+  n !print
+  ?[.false]
 )
 ```
 
-`:name` after a loop test is the jump target. A true labeled test restarts that specific
-loop, skipping the rest of the current body. A false labeled test falls
-through; it does not exit the loop by itself.
+While `n` is below three, the labeled test begins the next iteration and
+skips the two later instructions. On the third iteration it falls through,
+prints `3`, and the final unlabeled false test exits the loop.
+
+`:name` after a loop test is the restart target. This is the equivalent of a
+`continue` or `next` statement aimed at a particular enclosing loop. When the
+test is true, execution skips the remainder of the current body and begins the
+next iteration of that target loop.
+
+A false labeled test simply falls through and executes the following
+instruction; it does **not** exit or continue anything. This separation lets
+the true path continue while the false path follows ordinary body flow.
 
 For comparison:
 
@@ -255,6 +267,9 @@ For comparison:
 ```
 
 with no label continues when true and exits the current loop when false.
+
+That unlabeled form is useful as the loop's stopping test. A labeled form is
+useful for a positive continue condition, especially with nested loops.
 
 Labels matter most when loops are nested:
 
@@ -292,7 +307,84 @@ items !collections:all%predicate
 ```
 
 The wrappers give repeated operations a stable name while remaining
-implemented as Sigils loops.
+implemented as Sigils loops. They are conveniences, not special interpreter
+magic. Their `%` callables are the same callback parameters introduced in
+[functions and callbacks](04-functions.md): data enters the loop normally,
+while the operation or predicate is attached separately.
+
+For example, a basic map transformation is essentially:
+
+```sigils
+items (
+  ->item
+  item !transform
+)>|
+```
+
+The library supplies the named contract and callback validation, but the
+underlying mechanism is the same loop, carry, and function machinery covered
+in this tutorial. Project-specific transformations are reasonable to write
+directly when a named standard operation would hide important logic.
+
+## Challenge: unwrap `map`
+
+Start with this library call:
+
+```sigils
+| 1 2 3 |< !collections:map%{<1
+  ->x
+  x x *
+}>1
+```
+
+Can you write the same operation directly as a collection loop? It should
+return `[1, 4, 9]`.
+
+<details>
+<summary>Reveal one answer</summary>
+
+```sigils
+| 1 2 3 |< (
+  ->x
+  x x *
+)>|
+```
+
+The callback call contract in `map` is the callable part; the loop body and
+`>|` package are already the transformation itself. The library version is
+usually clearer when the transformation is reusable or already has a name.
+
+</details>
+
+## Challenge: unwrap `filter`
+
+This library call keeps values in an inclusive range:
+
+```sigils
+| -3 2 5 9 14 |< !collections:filter%{<1
+  ->value
+  [[value >= 2] && [value <= 9]]
+}>1
+```
+
+It returns `[2, 5, 9]`. Can you write the same operation as a direct collection
+loop using the condition syntax from chapter 5?
+
+<details>
+<summary>Reveal one answer</summary>
+
+```sigils
+| -3 2 5 9 14 |< (
+  ->value
+  (? [[value >= 2] && [value <= 9]] value)
+)>|
+```
+
+The loop runs the decision directly. A false condition produces no value for
+that iteration, so `>|` carries only accepted entries. `filter` wraps the same
+pattern with a required one-input/one-output predicate callback.
+
+</details>
 
 ## Go deeper
 

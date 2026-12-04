@@ -148,7 +148,7 @@ confidence: medium
 code: |
   99 "abc"^@
 error: syntax-error
-stack: [99]
+stack: [99, "abc"]
 ---
 name: bare sequence access rejects nonsequence values without consuming them
 confidence: medium

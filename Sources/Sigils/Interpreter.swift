@@ -9,6 +9,7 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case module(ModuleValue)
     case boolean(Bool)
     case array([Value])
+    case tuple([Value])
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -34,6 +35,11 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
                 if case .string(let text) = element { return String(reflecting: text) }
                 return element.description
             }.joined(separator: ", ") + "]"
+        case .tuple(let elements):
+            return "(" + elements.map { element in
+                if case .string(let text) = element { return String(reflecting: text) }
+                return element.description
+            }.joined(separator: ", ") + ")"
         case .boundary:
             return "|"
         }
@@ -1018,7 +1024,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .boundary, .module:
+        case .function, .error, .array, .tuple, .boundary, .module:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }

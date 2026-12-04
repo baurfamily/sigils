@@ -102,7 +102,7 @@ internal struct FunctionContext: Sendable {
                 }
             } else if let value = values.popLast() {
                 switch value {
-                case .array(let elements):
+                case .array(let elements), .tuple(let elements):
                     values.append(contentsOf: elements)
                 case .module(let module) where modules.insert(module.identity).inserted:
                     values.append(contentsOf: module.table.values)

@@ -975,6 +975,9 @@ A null entry *inside* a stack sequence is a null value: `stack: [null]` expects 
 entry, unlike `stack: []` or a null `stack` field, which expect no entries.
 Boolean expectations use YAML `true`/`false`, not `.true`/`.false`:
 `stack: [true, false, null, "true"]` distinguishes both booleans from the string.
+Tuples are distinguished from arrays with a one-field mapping. For example,
+`stack: [{tuple: [1, "two", {tuple: [3]}]}]` expects an outer tuple whose third
+element is another tuple.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare

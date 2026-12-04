@@ -109,6 +109,22 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results.last?.contains("stack expected") == true)
 }
 
+@Test func tupleExpectationsPreserveShapeAndTupleIdentity() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: nested tuple
+    code: '1'
+    output:
+    stack: [{tuple: [1, {tuple: ["two", null, true]}]}]
+    ---
+    name: tuple is not an array
+    code: '| 1 |<'
+    output:
+    stack: [{tuple: [1]}]
+    """)
+    #expect(report.failed == 2)
+    #expect(report.results.allSatisfy { $0.contains("stack expected") })
+}
+
 @Test(arguments: [
     "name: duplicate\ncode: \"\"\noutput:\nstack: []\nstack: [1]",
     "name: valid\ncode: \"\"\noutput:\nstack: []\n---\nstack: [",

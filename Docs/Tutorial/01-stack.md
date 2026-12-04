@@ -107,10 +107,26 @@ hard to read, write one postfix step per line or use bracketed expressions:
 "hello" !print
 ```
 
-The exclamation mark is the action cue: values accumulate quietly until `!`
-does something with one.
+Operators such as `+`, `*`, and `-` also act immediately; they transform the
+top stack values into a new stack value. `!` has a different role: it calls a
+function or another callable value.
 
-`!print` consumes the top scalar and prints a newline. Null prints nothing.
+```sigils
+3 4 +       # operator: transforms the stack to 7
+7 !print    # invocation: calls print with the top value
+```
+
+`!print` is a call whose effect is visible outside the stack: it consumes the
+top scalar and writes a line. Other calls may only compute and return values:
+
+```sigils
+&:math
+5 !math:square
+```
+
+The important idea is **invocation**, not output. [Chapter 4](04-functions.md)
+explains how callables declare their inputs and outputs, how they may share or
+isolate stack state, and how `!name` invokes a function value.
 
 ## Try it
 

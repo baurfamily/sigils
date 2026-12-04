@@ -1,10 +1,9 @@
 # 8. Imports and libraries
 
-## Go deeper
+## Overview
 
-- [08.00 imports](../../Spec/TestCases/08.00-imports.yml)
-- [08.01 comments](../../Spec/TestCases/08.01-comments.yml)
-- [08.02 rune metadata](../../Spec/TestCases/08.02-rune-metadata.yml)
+This chapter covers relative and system imports, aliases, module qualification,
+library isolation, rune exports, comments, metadata, and the bundled Grimoire.
 
 ## `&` reaches for a library
 
@@ -74,5 +73,11 @@ See the [library reference](../Reference/libraries.md) for all current exports.
 | "one" "two" "three" |>words
 words !collections:map%{<1 !strings:reverse }>1
 ```
+
+## Go deeper
+
+- [08.00 imports](../../Spec/TestCases/08.00-imports.yml)
+- [08.01 comments](../../Spec/TestCases/08.01-comments.yml)
+- [08.02 rune metadata](../../Spec/TestCases/08.02-rune-metadata.yml)
 
 Next: [working with strings](09-strings.md).

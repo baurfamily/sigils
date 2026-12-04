@@ -1,10 +1,9 @@
 # 5. Decisions and defaults
 
-## Go deeper
+## Overview
 
-- [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)
-- [05.01 flow control](../../Spec/TestCases/05.01-flow-control.yml)
-- [05.02 defaults](../../Spec/TestCases/05.02-defaults.yml)
+This chapter covers boolean literals, bracketed expressions, first-match
+conditionals, short-circuit logic, and lazy defaults.
 
 ## Dot values
 
@@ -75,5 +74,11 @@ Fallbacks are lazy:
 0 ->count
 !(? [count == 0] { "empty" } { "nonempty" }) !print
 ```
+
+## Go deeper
+
+- [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)
+- [05.01 flow control](../../Spec/TestCases/05.01-flow-control.yml)
+- [05.02 defaults](../../Spec/TestCases/05.02-defaults.yml)
 
 Next: [loops and transformations](06-loops.md).

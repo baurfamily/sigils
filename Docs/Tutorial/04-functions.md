@@ -1,9 +1,9 @@
 # 4. Functions and callbacks
 
-## Go deeper
+## Overview
 
-- [04.00 functions](../../Spec/TestCases/04.00-functions.yml)
-- [04.01 callbacks](../../Spec/TestCases/04.01-callbacks.yml)
+This chapter introduces closures, private inputs and outputs, lexical capture,
+export markers, callback attachment, and signature validation.
 
 ## Braces capture a callable
 
@@ -99,5 +99,10 @@ transfer.
 {offset<1 ->x x 10 + }>1
 | 1 2 3 |< !collections:map%offset
 ```
+
+## Go deeper
+
+- [04.00 functions](../../Spec/TestCases/04.00-functions.yml)
+- [04.01 callbacks](../../Spec/TestCases/04.01-callbacks.yml)
 
 Next: [decisions and defaults](05-control.md).

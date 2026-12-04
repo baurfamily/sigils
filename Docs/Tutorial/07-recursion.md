@@ -1,8 +1,10 @@
 # 7. Recursion and carried state
 
-## Go deeper
+## Overview
 
-- [07.00 recursion](../../Spec/TestCases/07.00-recursion.yml)
+This chapter covers self invocation by callable identity, fresh recursive
+locals, failure ownership, recursion limits, and choosing between loops and
+recursion.
 
 ## `!!` means “this function again”
 
@@ -45,5 +47,9 @@ Tail-call optimization and explicit heap-backed frames are deferred.
 
 is the loop-oriented factorial/reduction pattern, while `!!` expresses the
 recursive definition.
+
+## Go deeper
+
+- [07.00 recursion](../../Spec/TestCases/07.00-recursion.yml)
 
 Next: [imports and libraries](08-libraries.md).

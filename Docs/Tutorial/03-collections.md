@@ -1,11 +1,10 @@
 # 3. Boundaries, arrays, and sequences
 
-## Go deeper
+## Overview
 
-- [03.00 boundaries and arrays](../../Spec/TestCases/03.00-boundaries-and-arrays.yml)
-- [03.01 bounded function inputs](../../Spec/TestCases/03.01-bounded-function-inputs.yml)
-- [03.02 collection function calls](../../Spec/TestCases/03.02-collection-function-calls.yml)
-- [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
+This chapter explains stack boundaries, array construction, sequence
+decomposition, left-to-right sequence indexing, nesting, and Unicode grapheme
+preservation.
 
 ## `|` is a wall
 
@@ -102,5 +101,12 @@ the element is an ordinary string.
 numbers !collections:reverse
 numbers^@1
 ```
+
+## Go deeper
+
+- [03.00 boundaries and arrays](../../Spec/TestCases/03.00-boundaries-and-arrays.yml)
+- [03.01 bounded function inputs](../../Spec/TestCases/03.01-bounded-function-inputs.yml)
+- [03.02 collection function calls](../../Spec/TestCases/03.02-collection-function-calls.yml)
+- [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
 
 Next: [functions and callbacks](04-functions.md).

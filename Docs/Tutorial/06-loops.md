@@ -1,13 +1,10 @@
 # 6. Loops and transformations
 
-## Go deeper
+## Overview
 
-- [06.00 collection loops](../../Spec/TestCases/06.00-collection-loops.yml)
-- [06.01 loop tests](../../Spec/TestCases/06.01-loop-tests.yml)
-- [06.02 loop labels](../../Spec/TestCases/06.02-loop-labels.yml)
-- [06.03 loop initial state](../../Spec/TestCases/06.03-loop-initial-state.yml)
-- [06.04 loop batches](../../Spec/TestCases/06.04-loop-batches.yml)
-- [06.05 loop named widths](../../Spec/TestCases/06.05-loop-named-widths.yml)
+This chapter explains collection and segment loops, carried working state,
+initializers, batches, loop tests, labels, reversal, and reusable library
+transformations.
 
 ## Parentheses repeat through values
 
@@ -83,5 +80,14 @@ items !collections:all%predicate
 
 The wrappers give repeated operations a stable name while remaining
 implemented as Sigils loops.
+
+## Go deeper
+
+- [06.00 collection loops](../../Spec/TestCases/06.00-collection-loops.yml)
+- [06.01 loop tests](../../Spec/TestCases/06.01-loop-tests.yml)
+- [06.02 loop labels](../../Spec/TestCases/06.02-loop-labels.yml)
+- [06.03 loop initial state](../../Spec/TestCases/06.03-loop-initial-state.yml)
+- [06.04 loop batches](../../Spec/TestCases/06.04-loop-batches.yml)
+- [06.05 loop named widths](../../Spec/TestCases/06.05-loop-named-widths.yml)
 
 Next: [recursion and carried state](07-recursion.md).

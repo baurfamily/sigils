@@ -1,12 +1,9 @@
 # 2. Bindings and stack access
 
-## Go deeper
+## Overview
 
-- [02.00 variable storage](../../Spec/TestCases/02.00-variable-storage.yml)
-- [02.01 peeking](../../Spec/TestCases/02.01-peeking.yml)
-- [02.02 stack reading](../../Spec/TestCases/02.02-stack-reading.yml)
-- [02.03 stack replacement](../../Spec/TestCases/02.03-stack-replacement.yml)
-- [02.04 stack insertion](../../Spec/TestCases/02.04-stack-insertion.yml)
+This chapter covers named bindings, consuming versus copied storage, indexed
+stack access, value snapshots, and the boundary rules that protect caller data.
 
 ## `->` pushes into a name
 
@@ -70,5 +67,13 @@ silently into caller data that it was not given.
 
 Invalid or out-of-range access preserves the existing stack. A failed
 instruction should not consume its source merely while reporting the mistake.
+
+## Go deeper
+
+- [02.00 variable storage](../../Spec/TestCases/02.00-variable-storage.yml)
+- [02.01 peeking](../../Spec/TestCases/02.01-peeking.yml)
+- [02.02 stack reading](../../Spec/TestCases/02.02-stack-reading.yml)
+- [02.03 stack replacement](../../Spec/TestCases/02.03-stack-replacement.yml)
+- [02.04 stack insertion](../../Spec/TestCases/02.04-stack-insertion.yml)
 
 Next: [boundaries, arrays, and sequences](03-collections.md).

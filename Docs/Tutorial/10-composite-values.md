@@ -3,10 +3,11 @@
 This chapter reserves the next part of the tutorial without implying that any
 syntax below is confirmed.
 
-## Go deeper
+## Overview
 
-- [String design notes](../../Spec/strings.md)
-- [Implementation plan](../../PLAN.md)
+This chapter previews the planned design space for tuples, records, structured
+arguments, callable dispatch, interpolation, mutable values, and asynchronous
+execution.
 
 ## Tuples
 
@@ -70,6 +71,11 @@ as, how braces escape, and how failure atomicity works.
 
 Async scheduling, promises, mutable objects, and value/reference-copy rules
 also remain outside the current language tutorial.
+
+## Go deeper
+
+- [String design notes](../../Spec/strings.md)
+- [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the
 [quick reference](../Reference/README.md) while the next chapters are being

@@ -1,0 +1,36 @@
+&:collections
+&:math
+
+| 9.8 10.1 9.9 10.4 9.7 10.0 10.2 |>readings
+
+readings !math:mean ->mean
+
+readings !collections:map%{<1
+  ->reading
+  reading mean -
+  !math:square
+}>1 ->squaredDifferences
+
+squaredDifferences !math:mean !math:sqrt ->deviation
+
+mean 2 deviation * - ->lower
+mean 2 deviation * + ->upper
+
+readings !collections:filter%{<1
+  ->reading
+  [[reading >= lower] && [reading <= upper]]
+}>1 ->inRange
+
+"mean" !print
+mean !print
+
+"standard deviation" !print
+deviation !print
+
+"in-range samples" !print
+inRange !collections:length !print
+
+"range" !print
+readings !collections:max ->maximum
+readings !collections:min ->minimum
+maximum minimum - !print

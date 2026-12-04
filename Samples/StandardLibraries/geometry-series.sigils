@@ -1,0 +1,26 @@
+&:collections
+&:math
+
+1 11 !collections:range ->radii
+
+radii !collections:map%{<1
+  ->radius
+  radius !math:square !math:pi *
+}>1 ->areas
+
+areas !collections:map%{<1
+  ->area
+  area 0.1 * 0 1000 !math:clamp
+}>1 ->scaledAreas
+
+"largest circle area" !print
+areas !collections:max !print
+
+"average scaled area" !print
+scaledAreas !math:mean !print
+
+"sum of diameters" !print
+radii !collections:map%{<1 2 * }>1 !collections:sum !print
+
+"all radii positive" !print
+radii !collections:all%{<1 ->radius [radius > 0] }>1 !print

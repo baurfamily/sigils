@@ -44,7 +44,7 @@ type.
 | --- | --- |
 | `+ - * /` | postfix arithmetic; `+` also concatenates strings |
 | `< <= > >= == <>` | numeric ordering or same-type scalar equality |
-| `&& ||` | strict boolean operators |
+| `&& \|\|` | strict boolean operators |
 | `[left op right]` | isolated infix expression |
 | `[value]` | explicit boolean coercion |
 | `->name` | consume/store |

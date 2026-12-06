@@ -1042,6 +1042,8 @@ Tuples are distinguished from arrays with a one-field mapping. For example,
 element is another tuple.
 Records use a `record` mapping, such as `stack: [{record: {name: "Ada"}}]`;
 mapping order is ignored. YAML explicit keys support tuple and record keys.
+Draft struct expectations use `stack: [{"struct:Mammal": {sound: "Bark"}}]`.
+They cannot match runtime values until struct support is implemented.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare

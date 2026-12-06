@@ -92,6 +92,8 @@ public enum ErrorCode: String, Sendable {
     case syntaxError = "syntax-error"
     case stackUnderflow = "stack-underflow"
     case typeError = "type-error"
+    case argumentError = "argument-error"
+    case initializationError = "initialization-error"
     case invalidContext = "invalid-context"
     case numericOverflow = "numeric-overflow"
     case unknownFunction = "unknown-function"

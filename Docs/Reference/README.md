@@ -196,6 +196,9 @@ Important categories:
 - `invalid-context`
 - `numeric-overflow`
 
+The spec runner also recognizes the proposed `argument-error` and
+`initialization-error` categories; no current language operation emits them yet.
+
 Preserve first-error behavior and operand ownership when writing new library
 functions. A private function with `<N` must not consume caller inputs until all
 preconditions, including callbacks, validate.

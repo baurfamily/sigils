@@ -150,6 +150,52 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results.last?.contains("stack expected") == true)
 }
 
+@Test func structExpectationsAreDecodedButDoNotMatchRecords() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: struct is not a record
+    confidence: low
+    code: '#(sound: "Bark")'
+    output:
+    stack: [{"struct:Mammal": {sound: "Bark"}}]
+    ---
+    name: nested struct expectation
+    confidence: low
+    code: '| 1 |<'
+    output:
+    stack: [[{"struct:Mammal": {sound: "Bark"}}]]
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 2)
+    #expect(report.results.allSatisfy {
+        $0.contains("struct stack comparison requires runtime struct support")
+    })
+}
+
+@Test(arguments: [
+    "stack: [{\"struct:\": {}}]",
+    "stack: [{\"struct:Mammal\": []}]",
+    "stack: [{\"struct:Mammal\": {1: first, 1.0: second}}]",
+    """
+    stack:
+      - record:
+          ? {"struct:Point": {x: 1, y: 2}}
+          : first
+          ? {"struct:Point": {y: 2, x: 1}}
+          : second
+    """,
+])
+func invalidStructExpectationsRemainBlocking(fields: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid struct expectation
+    confidence: low
+    code: ""
+    output:
+    \(fields)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.lowFailed == 0)
+}
+
 @Test(arguments: [
     "stack: [{record: []}]",
     "stack: [{record: {1: first, 1.0: second}}]",
@@ -349,10 +395,12 @@ func invalidErrorCategoriesFail(error: String) throws {
     #expect(report.lowFailed == 2)
 }
 
-@Test(arguments: ["invalid-stack-index", "stack-index-out-of-bounds"])
-func proposedIndexErrorCategoriesAreRecognized(error: String) throws {
+@Test(arguments: [
+    "invalid-stack-index", "stack-index-out-of-bounds", "argument-error", "initialization-error",
+])
+func proposedErrorCategoriesAreRecognized(error: String) throws {
     let report = try SpecRunner.evaluate(yaml: """
-    name: proposed index error
+    name: proposed error
     confidence: medium
     code: missing
     error: \(error)

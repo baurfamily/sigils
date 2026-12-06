@@ -89,8 +89,10 @@ public enum SpecRunner {
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
+                    let unsupported = expectedStack.contains(where: \.containsStruct)
+                        ? " (struct stack comparison requires runtime struct support)" : ""
                     differences.append(
-                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))"
+                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))\(unsupported)"
                     )
                 }
                 if differences.isEmpty {
@@ -137,6 +139,7 @@ public enum SpecRunner {
         case array([ExpectedValue])
         case tuple([ExpectedValue])
         case record([ExpectedField])
+        case structure(String, [ExpectedField])
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
             switch (lhs, rhs) {
@@ -145,7 +148,21 @@ public enum SpecRunner {
                  (.tuple(let left), .tuple(let right)): return left == right
             case (.record(let left), .record(let right)):
                 return left.count == right.count && left.allSatisfy { right.contains($0) }
+            case (.structure(let leftName, let left), .structure(let rightName, let right)):
+                return leftName == rightName
+                    && left.count == right.count && left.allSatisfy { right.contains($0) }
             default: return false
+            }
+        }
+
+        var containsStruct: Bool {
+            switch self {
+            case .structure: return true
+            case .array(let values), .tuple(let values):
+                return values.contains(where: \.containsStruct)
+            case .record(let fields):
+                return fields.contains { $0.key.containsStruct || $0.value.containsStruct }
+            case .scalar: return false
             }
         }
 
@@ -175,6 +192,9 @@ public enum SpecRunner {
                 return "(" + values.map(\.description).joined(separator: ", ") + ")"
             case .record(let fields):
                 return "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
+                    .joined(separator: ", ") + ")"
+            case .structure(let name, let fields):
+                return name + "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
                     .joined(separator: ", ") + ")"
             }
         }
@@ -270,25 +290,29 @@ public enum SpecRunner {
             guard mapping.count == 1,
                   mapping[0].key.tag == Tag(.str),
                   let tag = mapping[0].key.string else {
-                throw invalid("Expected composite values require a single 'tuple' or 'record' field")
+                throw invalid("Expected composite values require a single 'tuple', 'record', or 'struct:Name' field")
             }
             if tag == "tuple", mapping[0].value.tag == Tag(.seq),
                let elements = mapping[0].value.sequence {
                 return .tuple(try elements.map(value))
             }
-            if tag == "record", mapping[0].value.tag == Tag(.map),
+            let structName = tag.hasPrefix("struct:") ? String(tag.dropFirst("struct:".count)) : nil
+            let isStruct = structName.map { !$0.isEmpty } ?? false
+            if (tag == "record" || isStruct),
+               mapping[0].value.tag == Tag(.map),
                let entries = mapping[0].value.mapping {
                 var fields: [ExpectedField] = []
                 for entry in entries {
                     let key = try value(entry.key)
                     guard !fields.contains(where: { $0.key == key }) else {
-                        throw invalid("Duplicate record key in expected stack")
+                        throw invalid("Duplicate \(isStruct ? "struct" : "record") key in expected stack")
                     }
                     fields.append(ExpectedField(key: key, value: try value(entry.value)))
                 }
+                if let structName { return .structure(structName, fields) }
                 return .record(fields)
             }
-            throw invalid("Expected composite values require a 'tuple' sequence or 'record' mapping")
+            throw invalid("Expected composite values require a 'tuple' sequence, 'record' mapping, or 'struct:Name' mapping")
         }
         if node.tag == Tag(.null) { return .scalar(.null) }
         if node.tag == Tag(.str), let text = node.string { return .scalar(.string(text)) }
@@ -298,7 +322,7 @@ public enum SpecRunner {
             return .scalar(.number(number))
         }
         throw invalid(
-            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, or records"
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, or structs"
         )
     }
 

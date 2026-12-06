@@ -1,0 +1,356 @@
+# Review draft: the spec runner cannot yet decode record expectations, so this
+# file stays outside TestCases until record support is implemented.
+#
+# A stack record is encoded as {record: {key: value}}. Keys and values use the
+# same YAML value encodings as other stack values; for example, a tuple key uses
+# {tuple: [...]}. The outer record tag distinguishes a record from other values.
+# YAML mappings do not specify key order, so stack expectations assert content,
+# not construction order. Field order is not guaranteed by the language either.
+# This YAML encoding is test infrastructure, not Sigils language syntax.
+#
+# Proposed behavior: records are immutable values. Identifier keys, including
+# shorthand fields, are string keys. Equality and hashing ignore field order.
+# Records can be keys, including when their values contain arrays or records.
+# Future reference values and their equality and hashing are not decided here.
+---
+name: an empty record is a value
+confidence: low
+code: |
+  #()
+output:
+stack: [{record: {}}]
+---
+name: explicit fields construct a record
+confidence: low
+code: |
+  99 #(name: "Ada", active: .true, score: 42)
+output:
+stack: [99, {record: {name: "Ada", active: true, score: 42}}]
+---
+name: a single-field record can be printed
+confidence: low
+commentary: |
+  A single field avoids asserting field order: implementations may respect
+  construction order, but it is not guaranteed.
+code: |
+  #(name: "Ada") !print
+output: |
+  #(name: "Ada")
+stack:
+---
+name: shorthand fields read matching bindings
+confidence: low
+code: |
+  "Ada" ->name
+  42 ->score
+  #(name, score)
+output:
+stack: [{record: {name: "Ada", score: 42}}]
+---
+name: shorthand and explicit fields can be mixed
+confidence: low
+code: |
+  "Ada" ->name
+  #(name, active: .true)
+output:
+stack: [{record: {name: "Ada", active: true}}]
+---
+name: field values use ordinary value expressions
+confidence: low
+commentary: |
+  A field accepts a scalar, binding reference, bracketed infix expression,
+  tuple, array, or nested record. Record construction does not execute an
+  arbitrary instruction sequence inside each field.
+code: |
+  7 ->base
+  | .true .false |>flags
+  #(sum: [1 + 2], source: base, point: (2, 3),
+    flags: flags, nested: #(kind: "example"))
+output:
+stack:
+  - record:
+      sum: 3
+      source: 7
+      point: {tuple: [2, 3]}
+      flags: [true, false]
+      nested: {record: {kind: "example"}}
+---
+name: string values can be used as keys
+confidence: low
+code: |
+  #("display name": "Ada", "full.name": "Ada Lovelace")
+output:
+stack: [{record: {"display name": "Ada", "full.name": "Ada Lovelace"}}]
+---
+name: scalar tuple and null values can be used as keys
+confidence: low
+code: |
+  #(7: "number", .false: "boolean", .null: "null", (1, 2): "tuple")
+output:
+stack:
+  - record:
+      7: "number"
+      false: "boolean"
+      null: "null"
+      ? {tuple: [1, 2]}
+      : "tuple"
+---
+name: a record can be used as a key
+confidence: low
+commentary: |
+  The nested YAML record tag denotes the record key, not another field of the
+  outer record. YAML's explicit-key form allows a mapping as a key.
+code: |
+  #(#(name: "Ada"): "found")
+output:
+stack:
+  - record:
+      ? {record: {name: "Ada"}}
+      : "found"
+---
+name: equivalent record keys match regardless of field order
+confidence: low
+commentary: |
+  Record equality and hashing ignore field order, so a separately constructed
+  equal record must find the same key.
+code: |
+  #(#(x: 1, y: 2): "point") ->table
+  #(y: 2, x: 1) ->key
+  table^@key
+output:
+stack: ["point"]
+---
+name: a record containing an array and a nested record can be used as a key
+confidence: low
+commentary: |
+  Hashing a record accounts for nested values recursively; an array field does
+  not make the enclosing record unusable as a key. Independently constructed
+  equal nested values must match.
+code: |
+  | 1 2 |>first
+  | 1 2 |>second
+  #(#(values: first, child: #(x: 1, y: 2)): "found") ->table
+  #(child: #(y: 2, x: 1), values: second) ->key
+  table^@key
+output:
+stack: ["found"]
+---
+name: dot access reads an identifier-shaped string key
+confidence: low
+code: |
+  #(name: "Ada", score: 42) ->person
+  person.name
+  person.score
+output:
+stack: ["Ada", 42]
+---
+name: quoted string keys that are identifiers can be read with dot access
+confidence: low
+code: |
+  #("name": "Ada").name
+output:
+stack: ["Ada"]
+---
+name: sequence selection performs computed key lookup
+confidence: low
+commentary: |
+  ^@ selects by position for sequences but by key for records. A record's
+  construction order does not give its fields numeric positions for lookup.
+code: |
+  "display name" ->key
+  #("display name": "Ada", "role": "programmer")^@key
+output:
+stack: ["Ada"]
+---
+name: numeric selectors index sequences but match record keys
+confidence: low
+commentary: |
+  The selector 1 means the second element of the array, but the numeric key 1
+  in the record. It does not mean the second record field.
+code: |
+  | 10 20 30 |<^@1
+  #(1: "one", 0: "zero")^@1
+output:
+stack: [20, "one"]
+---
+name: numeric record lookup does not fall back to field position
+confidence: low
+code: |
+  99 #(1: "one")^@0
+output:
+stack: [99, null]
+---
+name: computed lookup accepts tuple keys
+confidence: low
+commentary: |
+  A tuple selector is a slice on a sequence, but an exact key on a record.
+  The two operations have different meanings even with the same selector.
+code: |
+  | 10 20 30 40 |<^@(1, 2)
+  #((1, 2): "point")^@(1, 2)
+output:
+stack: [[20, 30], "point"]
+---
+name: a bound tuple selector is a slice or a key according to the source
+confidence: low
+code: |
+  (1, 2) ->selector
+  | 10 20 30 40 |<^@selector
+  #((1, 2): "point")^@selector
+output:
+stack: [[20, 30], "point"]
+---
+name: field access consumes the record and pushes the field value
+confidence: low
+code: |
+  99 #(name: "Ada").name 100
+output:
+stack: [99, "Ada", 100]
+---
+name: missing dot field is an undefined field error
+confidence: low
+code: |
+  99 #(name: "Ada").age
+error: undefined-field
+stack: [99, {record: {name: "Ada"}}]
+---
+name: missing computed key returns null
+confidence: low
+code: |
+  99 #("name": "Ada")^@"age"
+output:
+stack: [99, null]
+---
+name: a stored null and a missing computed key both return null
+confidence: low
+commentary: |
+  Computed lookup alone does not distinguish an absent key from a key whose
+  value is null. A separate existence operation is not specified here.
+code: |
+  #(age: .null) ->person
+  person^@"age"
+  person^@"unknown"
+output:
+stack: [null, null]
+---
+name: computed lookup results can use the existing default operator
+confidence: low
+commentary: |
+  ~ replaces both missing-key null and stored null, while preserving present
+  non-null values, including false.
+code: |
+  #(age: .null, active: .false) ->person
+  person^@"unknown" ~18
+  person^@"age" ~18
+  person^@"active" ~.true
+output:
+stack: [18, 18, false]
+---
+name: an existing null dot field can be defaulted
+confidence: low
+code: |
+  #(age: .null).age ~18
+output:
+stack: [18]
+---
+name: defaulting does not catch a missing dot field
+confidence: low
+commentary: |
+  Strict dot access fails before the subsequent default operator runs. The
+  failed lookup preserves its record operand.
+code: |
+  99 #(name: "Ada").age ~18
+error: undefined-field
+stack: [99, {record: {name: "Ada"}}]
+---
+name: dot access on a nonrecord is a type error
+confidence: low
+code: |
+  99 .true.name
+error: type-error
+stack: [99, true]
+---
+name: computed lookup on a nonrecord is a type error
+confidence: low
+commentary: |
+  ^@ retains its existing sequence behavior for strings, arrays, and tuples.
+  This case only establishes that adding record lookup does not accept an
+  unrelated scalar as a keyed value.
+code: |
+  99 .null^@0
+error: type-error
+stack: [99, null]
+---
+name: record equality is recursive and independent of field order
+confidence: low
+commentary: |
+  YAML mapping order is not meaningful. This language-level comparison
+  independently checks that record equality ignores construction order.
+code: |
+  #(name: "Ada", scores: (42, 7)) #(scores: (42, 7), name: "Ada") ==
+output:
+stack: [true]
+---
+name: record equality treats different values as unequal
+confidence: low
+code: |
+  #(name: "Ada") #(name: "Grace") ==
+output:
+stack: [false]
+---
+name: records with different keys are unequal
+confidence: low
+code: |
+  #(name: "Ada") #("display name": "Ada") ==
+output:
+stack: [false]
+---
+name: records are distinct from tuples
+confidence: low
+code: |
+  #(0: "Ada") ("Ada") ==
+error: type-error
+stack: [{record: {0: "Ada"}}, {tuple: ["Ada"]}]
+---
+name: stored records are immutable value snapshots
+confidence: low
+code: |
+  1 ->score
+  #(score: score) ->result
+  9 ->score
+  result
+  result.score
+  result #(score: 1) ==
+output:
+stack: [{record: {score: 1}}, 1, true]
+---
+name: duplicate identifier fields are syntax errors
+confidence: low
+code: |
+  #(name: "Ada", name: "Grace")
+error: syntax-error
+stack:
+---
+name: duplicate equivalent keys are syntax errors
+confidence: low
+commentary: |
+  Duplicate detection uses record-key equality, so `"name"` and the bare
+  identifier `name` address the same key.
+code: |
+  #(name: "Ada", "name": "Grace")
+error: syntax-error
+stack:
+---
+name: missing shorthand binding is an undefined variable
+confidence: low
+code: |
+  #(unknown)
+error: undefined-variable
+stack:
+---
+name: record fields require separators
+confidence: low
+code: |
+  #(name: "Ada" score: 42)
+error: syntax-error
+stack:

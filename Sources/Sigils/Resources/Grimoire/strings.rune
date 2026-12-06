@@ -111,3 +111,96 @@ usage:
   )
   found
 }>1
+
+{findIndexes<2
+  ->needle ->source
+  source "" + ->text
+  needle "" + ->needle
+  text^ ->sourceParts
+  needle^ ->needleParts
+  sourceParts !collections:length ->sourceLength
+  needleParts !collections:length ->needleLength
+  sourceLength needleLength - ->lastStart
+  0 ->start
+  (*
+    ?[start <= lastStart]
+    sourceParts needleParts start !matchesAt ->matched
+    (? matched start)
+    start 1 + ->start
+  )>|
+}>1
+
+{:index<2
+  ->needle ->source
+  source needle !findIndexes ->matches
+  matches !collections:isEmpty ->empty
+  (? empty .null)
+  (? [empty == .false] matches^@0)
+}>1
+
+{:lastIndex<2
+  ->needle ->source
+  source needle !findIndexes ->matches
+  matches !collections:isEmpty ->empty
+  (? empty .null)
+  (? [empty == .false]
+    matches !collections:length 1 - ->last
+    matches^@last
+  )
+}>1
+
+{:indexes<2
+  !findIndexes
+}>1
+
+{:repeat<2
+  ->count ->source
+  source "" + ->text
+  count 0 + ->count
+  (? [count < 0] "" 1 +)
+  "" ->result
+  0 ->completed
+  (*
+    ?[completed < count]
+    result text + ->result
+    completed 1 + ->completed
+  )
+  (? [completed <> count] "" 1 +)
+  result
+}>1
+
+{:split<2
+  ->separator ->source
+  source "" + ->text
+  separator "" + ->separator
+  text^ ->sourceParts
+  separator^ ->separatorParts
+  separator !length ->separatorLength
+  (? [separatorLength == 0] sourceParts)
+  (? [separatorLength > 0]
+    sourceParts !collections:length ->sourceLength
+    | |>fields
+    "" ->field
+    0 ->start
+    (*
+      ?[start < sourceLength]
+      sourceParts separatorParts start !matchesAt ->matched
+      (? matched
+        fields field !collections:append ->fields
+        "" ->field
+        start separatorLength + ->start
+      )
+      (? [matched == .false]
+        field sourceParts^@start + ->field
+        start 1 + ->start
+      )
+    )
+    fields field !collections:append
+  )
+}>1
+
+{:slice<3
+  ->width ->start ->source
+  source "" + ->text
+  text^@(start, width) "" !joinParts
+}>1

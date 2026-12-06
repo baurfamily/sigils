@@ -1958,8 +1958,10 @@ fileprivate struct Parser: Sendable {
         if startsWithTripleQuote(characters, at: position) {
             return try multilineStringLiteral()
         }
+        let opening = characters[position]
         position += 1
-        return try interpolatedText(quoted: true, allowNewlines: false)
+        return String(opening.unicodeScalars.dropFirst())
+            + (try interpolatedText(quoted: true, allowNewlines: false))
     }
 
     mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {

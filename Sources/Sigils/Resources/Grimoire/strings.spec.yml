@@ -122,3 +122,127 @@ code: |
   "hello" 1 !strings:contains
 error: type-error
 stack: []
+---
+name: index returns first grapheme-based match or null
+code: |
+  &:strings
+  "hello" "e" !strings:index
+  "hello" "l" !strings:index
+  "hello" "x" !strings:index
+  "éx" "é" !strings:index
+  "hello" "" !strings:index
+output:
+stack: [1, 2, null, 0, 0]
+---
+name: lastIndex returns the final whole-pattern start
+code: |
+  &:strings
+  "hello" "l" !strings:lastIndex
+  "aaaa" "aa" !strings:lastIndex
+  "hello" "x" !strings:lastIndex
+  "hello" "" !strings:lastIndex
+output:
+stack: [3, 2, null, 5]
+---
+name: indexes reports every overlapping match start
+code: |
+  &:strings
+  "hello" "l" !strings:indexes
+  "aaaa" "aa" !strings:indexes
+  "hello" "x" !strings:indexes
+  "éé" "é" !strings:indexes
+output:
+stack: [[2, 3], [0, 1, 2], [], [0, 1]]
+---
+name: empty needle index policies include every position
+code: |
+  &:strings
+  "ab" "" !strings:index
+  "ab" "" !strings:lastIndex
+  "ab" "" !strings:indexes
+  "" "" !strings:indexes
+output:
+stack: [0, 2, [0, 1, 2], [0]]
+---
+name: repeat concatenates a string a whole nonnegative number of times
+code: |
+  &:strings
+  "ab" 3 !strings:repeat
+  "-" 0 !strings:repeat
+  "" 5 !strings:repeat
+output:
+stack: ["ababab", "", ""]
+---
+name: repeat rejects invalid counts atomically
+code: |
+  &:strings
+  99 "x" -1 !strings:repeat
+error: type-error
+stack: [99]
+---
+name: repeat rejects fractional counts atomically
+code: |
+  &:strings
+  99 "x" 1.5 !strings:repeat
+error: type-error
+stack: [99]
+---
+name: repeat requires a string and numeric count
+code: |
+  &:strings
+  99 1 2 !strings:repeat
+error: type-error
+stack: [99]
+---
+name: split preserves leading internal and trailing empty fields
+code: |
+  &:strings
+  "a-b--c-" "-" !strings:split
+  "-a-" "-" !strings:split
+  "plain" "-" !strings:split
+  "" "-" !strings:split
+output:
+stack: [["a", "b", "", "c", ""], ["", "a", ""], ["plain"], [""]]
+---
+name: split with a multi-grapheme separator advances by whole matches
+code: |
+  &:strings
+  "abXXcXX" "XX" !strings:split
+  "aaaaa" "aa" !strings:split
+output:
+stack: [["ab", "c", ""], ["", "", "a"]]
+---
+name: empty split separator decomposes extended graphemes
+code: |
+  &:strings
+  "hello" "" !strings:split
+  "é👋" "" !strings:split
+  "" "" !strings:split
+output:
+stack: [["h", "e", "l", "l", "o"], ["é", "👋"], []]
+---
+name: slice selects signed widths and returns a string
+code: |
+  &:strings
+  "hello" 1 3 !strings:slice
+  "hello" 3 -3 !strings:slice
+  "hello" 2 0 !strings:slice
+  "é👋x" 1 2 !strings:slice
+output:
+stack: ["ell", "lle", "", "👋x"]
+---
+name: slice reports boundary crossings
+code: |
+  &:strings
+  99 "abc" 2 2 !strings:slice
+error: stack-index-out-of-bounds
+stack: [99]
+---
+name: repeat split and slice retain grapheme boundaries
+code: |
+  &:strings
+  "é" 2 !strings:repeat
+  "é👋" "👋" !strings:split
+  "é👋" 0 2 !strings:slice
+output:
+stack: ["éé", ["é", ""], "é👋"]

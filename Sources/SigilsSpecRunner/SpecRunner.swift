@@ -87,9 +87,12 @@ public enum SpecRunner {
                         )
                     }
                 }
-                if let expectedStack = spec.stack, interpreter.stack != expectedStack {
+                if let expectedStack = spec.stack,
+                   !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
+                    let unsupported = expectedStack.contains(where: \.containsRecord)
+                        ? " (record stack comparison requires runtime record support)" : ""
                     differences.append(
-                        "stack expected \(describe(expectedStack)), got \(describe(interpreter.stack))"
+                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))\(unsupported)"
                     )
                 }
                 if differences.isEmpty {
@@ -116,7 +119,7 @@ public enum SpecRunner {
         let code: String
         let output: String?
         let exactOutput: Bool
-        let stack: [Value]?
+        let stack: [ExpectedValue]?
         let error: ErrorCode?
         let confidence: Confidence
         let files: [String: String]
@@ -124,6 +127,62 @@ public enum SpecRunner {
 
     private enum Confidence: String {
         case low, medium, high
+    }
+
+    private struct ExpectedField: Equatable {
+        let key: ExpectedValue
+        let value: ExpectedValue
+    }
+
+    private indirect enum ExpectedValue: Equatable {
+        case scalar(Value)
+        case array([ExpectedValue])
+        case tuple([ExpectedValue])
+        case record([ExpectedField])
+
+        static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
+            switch (lhs, rhs) {
+            case (.scalar(let left), .scalar(let right)): return left == right
+            case (.array(let left), .array(let right)),
+                 (.tuple(let left), .tuple(let right)): return left == right
+            case (.record(let left), .record(let right)):
+                return left.count == right.count && left.allSatisfy { right.contains($0) }
+            default: return false
+            }
+        }
+
+        func matches(_ actual: Value) -> Bool {
+            switch (self, actual) {
+            case (.scalar(let expected), _): return expected == actual
+            case (.array(let expected), .array(let values)),
+                 (.tuple(let expected), .tuple(let values)):
+                return expected.elementsEqual(values, by: { $0.matches($1) })
+            default: return false
+            }
+        }
+
+        var containsRecord: Bool {
+            switch self {
+            case .record: return true
+            case .array(let values), .tuple(let values):
+                return values.contains(where: \.containsRecord)
+            case .scalar: return false
+            }
+        }
+
+        var description: String {
+            switch self {
+            case .scalar(.string(let text)): return String(reflecting: text)
+            case .scalar(let value): return value.description
+            case .array(let values):
+                return "[" + values.map(\.description).joined(separator: ", ") + "]"
+            case .tuple(let values):
+                return "(" + values.map(\.description).joined(separator: ", ") + ")"
+            case .record(let fields):
+                return "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
+                    .joined(separator: ", ") + ")"
+            }
+        }
     }
 
     private static func decode(_ node: Node) throws -> Case {
@@ -168,7 +227,7 @@ public enum SpecRunner {
             else { throw invalid("output must be a string or null") }
         } else if expectedError != nil { outputText = nil }
         else { throw invalid("Missing output") }
-        let stack: [Value]?
+        let stack: [ExpectedValue]?
         if let stackNode = node["stack"] {
             if stackNode.tag == Tag(.null) { stack = [] }
             else if let sequence = stackNode.sequence { stack = try sequence.map(value) }
@@ -208,29 +267,43 @@ public enum SpecRunner {
         return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
-    private static func value(_ node: Node) throws -> Value {
+    private static func value(_ node: Node) throws -> ExpectedValue {
         if node.tag == Tag(.seq), let sequence = node.sequence {
             return .array(try sequence.map(value))
         }
         if node.tag == Tag(.map), let mapping = node.mapping {
             guard mapping.count == 1,
                   mapping[0].key.tag == Tag(.str),
-                  mapping[0].key.string == "tuple",
-                  mapping[0].value.tag == Tag(.seq),
-                  let elements = mapping[0].value.sequence else {
-                throw invalid("Tuple stack values require a single 'tuple' sequence field")
+                  let tag = mapping[0].key.string else {
+                throw invalid("Expected composite values require a single 'tuple' or 'record' field")
             }
-            return .tuple(try elements.map(value))
+            if tag == "tuple", mapping[0].value.tag == Tag(.seq),
+               let elements = mapping[0].value.sequence {
+                return .tuple(try elements.map(value))
+            }
+            if tag == "record", mapping[0].value.tag == Tag(.map),
+               let entries = mapping[0].value.mapping {
+                var fields: [ExpectedField] = []
+                for entry in entries {
+                    let key = try value(entry.key)
+                    guard !fields.contains(where: { $0.key == key }) else {
+                        throw invalid("Duplicate record key in expected stack")
+                    }
+                    fields.append(ExpectedField(key: key, value: try value(entry.value)))
+                }
+                return .record(fields)
+            }
+            throw invalid("Expected composite values require a 'tuple' sequence or 'record' mapping")
         }
-        if node.tag == Tag(.null) { return .null }
-        if node.tag == Tag(.str), let text = node.string { return .string(text) }
-        if node.tag == Tag(.bool), let boolean = node.bool { return .boolean(boolean) }
+        if node.tag == Tag(.null) { return .scalar(.null) }
+        if node.tag == Tag(.str), let text = node.string { return .scalar(.string(text)) }
+        if node.tag == Tag(.bool), let boolean = node.bool { return .scalar(.boolean(boolean)) }
         if node.tag == Tag(.int) || node.tag == Tag(.float),
            let number = node.float, number.isFinite {
-            return .number(number)
+            return .scalar(.number(number))
         }
         throw invalid(
-            "Expected stack values must be finite numbers, strings, booleans, null, arrays, or tuples"
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, or records"
         )
     }
 
@@ -248,6 +321,10 @@ public enum SpecRunner {
             return value.description
         }
         return "[\(elements.joined(separator: ", "))]"
+    }
+
+    private static func describeExpected(_ stack: [ExpectedValue]) -> String {
+        "[" + stack.map(\.description).joined(separator: ", ") + "]"
     }
 
     private static func discover(paths: [String]) throws -> [String] {

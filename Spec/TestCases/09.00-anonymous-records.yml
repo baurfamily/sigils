@@ -1,5 +1,6 @@
-# Review draft: the spec runner cannot yet decode record expectations, so this
-# file stays outside TestCases until record support is implemented.
+# Review draft: low-confidence cases are non-blocking until implemented.
+# The spec runner validates record expectations, but cannot match them until
+# records are implemented in the runtime.
 #
 # A stack record is encoded as {record: {key: value}}. Keys and values use the
 # same YAML value encodings as other stack values; for example, a tuple key uses

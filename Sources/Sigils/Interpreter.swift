@@ -58,6 +58,7 @@ public enum ErrorCode: String, Sendable {
     case invalidDestination = "invalid-destination"
     case invalidStackIndex = "invalid-stack-index"
     case stackIndexOutOfBounds = "stack-index-out-of-bounds"
+    case undefinedField = "undefined-field"
     case nameLookupError = "name-lookup-error"
 }
 

@@ -186,81 +186,52 @@ This is currently the weakest operator proposal:
 A named operation such as `strings:after` or `strings:removePrefix` is clearer
 unless future typed-dispatch work establishes a broader remainder model.
 
-## Interpolation
+## Interpolation and multiline strings
 
-The brainstorming direction uses a `$`-prefixed string:
+All ordinary strings support `{{...}}` interpolation:
 
 ```sigils
-$"Hello, {name}."
+"Hello, {{name}}."
 ```
 
-The intended lowering is ordinary string construction: literal segments plus
-evaluated expressions plus concatenation. Nothing in interpolation should add
-a second string runtime type.
+The body is ordinary Sigils executing on a fresh private stack. It can read
+lexical bindings, push values, call functions, and span lines, but cannot consume
+the caller's stack. Exactly one result is required:
 
-### Questions before spec work
+```sigils
+"Result: {{[1 + 2]}}."
+"Result: {{1 2 +}}."
+```
 
-1. **Embedded grammar**
+Strings, numbers, booleans, null, arrays, and tuples use their normal display
+forms; null inserts empty text. Functions, modules, errors, and structural
+boundaries report `type-error`. Evaluation is atomic with respect to the
+constructed string, while explicit output and binding effects already performed
+by the body survive an eventual error.
 
-   ```sigils
-   $"Hello, {name}."
-   $"Result: {[1 + 2]}."
-   ```
+Triple braces insert literal handlebars:
 
-   Are braces limited to variable reads and bracketed expressions, or can they
-   contain calls and other instructions?
+```sigils
+"literal: {{{name}}}"  # literal: {{name}}
+```
 
-2. **Delimiting braces**
+Triple-quoted strings provide multiline text:
 
-   Decide how literal `{` and `}` appear inside an interpolated string.
-   Candidate rules include `{{`/`}}`, a backslash escape, or a separate
-   explicit escape sigil.
+```sigils
+    """
+    first
+      indented
+    last
+    """
+```
 
-3. **Value formatting**
+The opener must be followed by a newline, and the closer aligns with the
+opener's source column. The opener and closer newlines are excluded, the common
+indentation is removed, additional indentation is retained, and interpolation
+works identically inside the content.
 
-   Specify which values interpolate and how:
-
-   - strings insert unchanged;
-   - numbers use the existing display representation;
-   - booleans use `.true`/`.false`;
-   - null likely inserts an empty string, matching current string
-     concatenation null behavior;
-   - arrays, functions, modules, and errors either use an explicit display
-     form or fail with `type-error`.
-
-4. **Evaluation and side effects**
-
-   Should embedded calls be evaluated before the first literal output, or can
-   interpolation produce side effects incrementally? A one-shot value
-   construction is simpler and should not output text until the enclosing
-   interpolation succeeds.
-
-5. **Failure atomicity**
-
-   A failed embedded expression should preserve the caller's operands and
-   leave no partial interpolated string. Prior side effects from explicitly
-   allowed calls remain to be decided under existing first-error rules.
-
-6. **Escaping and raw strings**
-
-   Current strings have no escape syntax. Interpolation should not invent
-   unrelated escape behavior unless ordinary strings adopt the same model.
-
-7. **Custom formatting**
-
-   Formatting configuration, precision, alignment, and locale are deferred.
-   A future structured-argument form may pass options without embedding a
-   formatting mini-language in `$"..."`.
-
-8. **`$` reserve**
-
-   If `$"..."` is accepted, decide whether detached `$` remains syntax error
-   and whether `$` is reserved for other text/data transformations. This is
-   important because sequence operators already consume limited symbol space.
-
-Interpolation should follow repeat/join/split/slice work: by then, construction,
-Unicode behavior, and display policies will be exercised before adding another
-literal grammar.
+Backslash escapes, raw strings, custom formatting, and additional alternate
+delimiters remain deferred.
 
 ## Suggested evaluation order
 

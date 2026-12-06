@@ -131,6 +131,8 @@ navigation and the approved `!stack:clear` operation are still pending.
 | --- | --- |
 | `5`, `12.2`, `-8`, `0.1` | Push a number onto the stack. |
 | `"hello, world"` | Push a single-line, double-quoted string. |
+| `"Hello, {{name}}"` | Interpolate one private result into a string. |
+| `"""` newline-delimited text `"""` | Push an indentation-normalized multiline string. |
 | `.true`, `.false`, `.null` | Push a boolean or the existing null value. |
 | `1 4 +` | Push both numbers; `+` consumes them and pushes their sum. |
 | `4 1 -`, `2 3 *`, `8 2 /` | Subtract, multiply, or divide the top two stack values. |
@@ -848,10 +850,20 @@ concatenation treats it as empty text. `!print` consumes null without emitting a
 bytes, including a newline. The REPL displays null stack entries as `null`; this is
 a display label; use `.null` for an explicit null literal.
 
-Strings currently contain literal text only: escapes, interpolation, smart quotes,
-single quotes, and alternative delimiters are not implemented. Records and other
-arithmetic operators remain unimplemented pending confirmed cases and design
-decisions.
+All quoted strings support `{{...}}` interpolation. The body executes as ordinary
+Sigils on a fresh private stack with the current lexical bindings. It must leave
+exactly one value; caller stack values are not available as body inputs. Numbers,
+strings, booleans, null, arrays, and tuples have display forms. A failed body
+leaves no partial string, though explicit output from the body survives. Use
+`{{{` and `}}}` to insert literal braces.
+
+Triple-quoted strings begin and end on their own aligned indentation. The opening
+and closing newlines are structural, and the opener's indentation is removed from
+every content line while additional indentation remains. Interpolation and literal
+brace escaping work in both string forms. Ordinary text is still single-line, but
+an interpolation body may span lines. Backslash escapes, smart quotes, single
+quotes, and other alternate delimiters remain unimplemented. Records and other
+arithmetic operators remain pending.
 
 ## Samples
 

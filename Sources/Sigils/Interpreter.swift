@@ -190,10 +190,8 @@ public struct ExecutionSession: Sendable {
         let start = parser.locations[parser.position]
         var emitted = ""
         do {
-            try parser.instruction(output: &emitted)
-        } catch {
-            self.error = error
-        }
+            try parser.executeInstruction(output: &emitted)
+        } catch { self.error = error }
         lastInstruction = SourceSpan(start: start, end: parser.locations[parser.position])
         output += emitted
         return ExecutionResult(output: emitted, error: error)
@@ -242,6 +240,7 @@ fileprivate struct Parser: Sendable {
     var controlDepth = 0
     var loops: [LoopFrame] = []
     var loopTransfer: LoopTransfer?
+    var pendingOutput = ""
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -274,6 +273,14 @@ fileprivate struct Parser: Sendable {
             next += 1
         }
         return next < characters.count ? next : nil
+    }
+
+    mutating func executeInstruction(output: inout String) throws(LanguageError) {
+        defer {
+            output += pendingOutput
+            pendingOutput = ""
+        }
+        try instruction(output: &output)
     }
 
     mutating func instruction(output: inout String) throws(LanguageError) {
@@ -1014,7 +1021,7 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.instruction(output: &libraryOutput)
+            try child.executeInstruction(output: &libraryOutput)
         }
         var table: [String: Value] = [:]
         for exported in child.exportedNames {
@@ -1258,9 +1265,11 @@ fileprivate struct Parser: Sendable {
         while cursor < end {
             let character = characters[cursor]
             if characterStartsWithQuote(character) {
-                cursor += 1
-                while cursor < end, characters[cursor] != "\"" { cursor += 1 }
-                cursor += 1
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated tuple string")
+                }
+                cursor = literalEnd + 1
                 continue
             }
             if character == "(" || character == "[" {
@@ -1380,12 +1389,10 @@ fileprivate struct Parser: Sendable {
         while cursor < characters.count {
             let character = characters[cursor]
             if characterStartsWithQuote(character) {
-                cursor += 1
-                while cursor < characters.count, characters[cursor] != "\"" {
-                    guard !characters[cursor].isNewline else { throw error("Quoted strings must be on one line") }
-                    cursor += 1
+                guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated string")
                 }
-                guard cursor < characters.count else { throw error("Unterminated quoted string") }
+                cursor = end
             } else if pending.last == "}", character != "{", character != "}" {
                 // Function-body instruction syntax remains lazy, as before.
             } else if let closer = closers[character] {
@@ -1420,7 +1427,7 @@ fileprivate struct Parser: Sendable {
         while loopTransfer == nil, let next = nextPosition, next < range.upperBound {
             position = next
             instructionStart = next
-            try instruction(output: &output)
+            try executeInstruction(output: &output)
         }
     }
 
@@ -1485,9 +1492,11 @@ fileprivate struct Parser: Sendable {
         var cursor = start
         while cursor < end {
             if characterStartsWithQuote(characters[cursor]) {
-                cursor += 1
-                while cursor < end, characters[cursor] != "\"" { cursor += 1 }
-                cursor += 1
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated string in loop body")
+                }
+                cursor = literalEnd + 1
                 continue
             }
             switch characters[cursor] {
@@ -1812,7 +1821,7 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.instruction(output: &output)
+            try child.executeInstruction(output: &output)
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
     }
@@ -1920,20 +1929,7 @@ fileprivate struct Parser: Sendable {
     mutating func scalar() throws(LanguageError) -> Value {
         guard position < characters.count else { throw error("Expected a value") }
         if characterStartsWithQuote(characters[position]) {
-            let opening = characters[position]
-            position += 1
-            let start = position
-            while position < characters.count, characters[position] != "\"" {
-                guard !characters[position].isNewline else {
-                    throw error("Quoted strings must be on one line")
-                }
-                position += 1
-            }
-            guard position < characters.count else { throw error("Unterminated string") }
-            let initialScalars = opening.unicodeScalars.dropFirst()
-            let value = String(initialScalars) + String(characters[start..<position])
-            position += 1
-            return .string(value)
+            return .string(try stringLiteral())
         }
 
         let start = position
@@ -1956,6 +1952,200 @@ fileprivate struct Parser: Sendable {
             throw error("Number is outside the supported range")
         }
         return .number(value)
+    }
+
+    mutating func stringLiteral() throws(LanguageError) -> String {
+        if startsWithTripleQuote(characters, at: position) {
+            return try multilineStringLiteral()
+        }
+        position += 1
+        return try interpolatedText(quoted: true, allowNewlines: false)
+    }
+
+    mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {
+        var text = ""
+        while position < characters.count {
+            if quoted, characters[position] == "\"" {
+                position += 1
+                return text
+            }
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "{" }) {
+                text += "{{"
+                position += 3
+                continue
+            }
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "}" }) {
+                text += "}}"
+                position += 3
+                continue
+            }
+            if position + 1 < characters.count,
+               characters[position] == "{", characters[position + 1] == "{" {
+                text += try interpolate()
+                continue
+            }
+            if characters[position].isNewline, !allowNewlines {
+                throw error("Quoted strings must be on one line")
+            }
+            text.append(characters[position])
+            position += 1
+        }
+        if quoted { throw error("Unterminated string") }
+        return text
+    }
+
+    mutating func interpolate() throws(LanguageError) -> String {
+        let opening = position
+        position += 2
+        let bodyStart = position
+        let closing = try interpolationEnd(from: opening)
+        let bodyEnd = closing - 1
+        let body = FunctionBody(
+            characters: Array(characters[bodyStart..<bodyEnd]),
+            locations: Array(locations[bodyStart...bodyEnd]),
+            base: importBase
+        )
+        var child = Parser(
+            body: body, stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        var output = ""
+        defer {
+            context = child.context
+            pendingOutput += output
+        }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            try child.executeInstruction(output: &output)
+        }
+        guard !child.stack.values.isEmpty else {
+            throw error("Interpolation must produce one result", code: .stackUnderflow)
+        }
+        guard child.stack.count == 1, child.stack.segmentStart == 0 else {
+            throw error("Interpolation must produce exactly one result", code: .typeError)
+        }
+        position = closing + 1
+        return try interpolationDescription(child.stack[0])
+    }
+
+    func interpolationEnd(from opening: Int) throws(LanguageError) -> Int {
+        var pending: [Character] = []
+        var cursor = opening + 2
+        while cursor < characters.count {
+            if characterStartsWithQuote(characters[cursor]) {
+                guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated string in interpolation")
+                }
+                cursor = end + 1
+                continue
+            }
+            if pending.isEmpty, cursor + 1 < characters.count,
+               characters[cursor] == "}", characters[cursor + 1] == "}" {
+                return cursor + 1
+            }
+            switch characters[cursor] {
+            case "{", "[", "(":
+                pending.append(["{": "}", "[": "]", "(": ")"][characters[cursor]]!)
+            case "}", "]", ")":
+                guard pending.popLast() == characters[cursor] else {
+                    throw error("Mismatched closing delimiter")
+                }
+            default:
+                break
+            }
+            cursor += 1
+        }
+        throw error("Unterminated string interpolation")
+    }
+
+    func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
+        switch value {
+        case .string(let text): return text
+        case .number, .boolean, .array, .tuple: return value.description
+        case .null: return ""
+        case .function, .module, .error, .boundary:
+            throw error("This value cannot be interpolated", code: .typeError)
+        }
+    }
+
+    mutating func multilineStringLiteral() throws(LanguageError) -> String {
+        let openingColumn = locations[position].column
+        position += 3
+        guard position < characters.count, characters[position].isNewline else {
+            throw error("A multiline string opener requires a newline")
+        }
+        position += 1
+
+        var contentCharacters: [Character] = []
+        var contentLocations: [SourceLocation] = []
+        var hasContentLine = false
+        var foundClosingDelimiter = false
+        while position < characters.count {
+            let lineStart = position
+            var lineEnd = position
+            while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+            let indentation = openingColumn - 1
+            let hasClosingIndent = lineEnd - lineStart >= indentation
+                && characters[lineStart..<(lineStart + indentation)].allSatisfy({ $0 == " " })
+            if hasClosingIndent,
+               lineStart + indentation + 2 < characters.count,
+               startsWithTripleQuote(characters, at: lineStart + indentation),
+               characters[(lineStart + indentation + 3)..<lineEnd]
+                   .allSatisfy({ $0 == " " || $0 == "\t" }) {
+                position = lineStart + indentation + 3
+                while position < characters.count, characters[position] != "\n",
+                      characters[position] != "\r" {
+                    position += 1
+                }
+                foundClosingDelimiter = true
+                break
+            }
+
+            let line = characters[lineStart..<lineEnd]
+            if hasContentLine {
+                contentCharacters.append("\n")
+                contentLocations.append(locations[lineStart])
+            }
+            hasContentLine = true
+            if !line.allSatisfy({ $0.isWhitespace }) {
+                guard line.count >= indentation,
+                      characters[lineStart..<(lineStart + indentation)].allSatisfy({ $0 == " " }) else {
+                    throw error("Multiline string indentation is shorter than its opener")
+                }
+                for index in (lineStart + indentation)..<lineEnd {
+                    contentCharacters.append(characters[index])
+                    contentLocations.append(locations[index])
+                }
+            }
+            if lineEnd >= characters.count {
+                throw error("Unterminated multiline string")
+            }
+            position = lineEnd + 1
+        }
+        guard foundClosingDelimiter else { throw error("Unterminated multiline string") }
+
+        var child = Parser(
+            body: FunctionBody(
+                characters: contentCharacters,
+                locations: contentLocations.isEmpty
+                    ? [locations[max(0, position - 3)]]
+                    : contentLocations,
+                base: importBase
+            ),
+            stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        do {
+            let text = try child.interpolatedText(quoted: false, allowNewlines: true)
+            context = child.context
+            pendingOutput += child.pendingOutput
+            return text
+        } catch {
+            context = child.context
+            pendingOutput += child.pendingOutput
+            throw error
+        }
     }
 
     mutating func skipWhitespace() {

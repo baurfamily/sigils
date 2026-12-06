@@ -3,7 +3,7 @@
 # Their indentation is removed from every content line.
 ---
 name: a multiline string strips structural surrounding newlines
-confidence: low
+confidence: medium
 code: |
   """
   first
@@ -13,7 +13,7 @@ output:
 stack: ["first\nsecond"]
 ---
 name: multiline strings retain indentation beyond the shared baseline
-confidence: low
+confidence: medium
 code: |
   """
   first
@@ -24,7 +24,7 @@ output:
 stack: ["first\n  indented\nlast"]
 ---
 name: a multiline string opener may be indented in a program
-confidence: low
+confidence: medium
 code: |
       """
       alpha
@@ -35,7 +35,7 @@ output:
 stack: ["alpha\n  beta\ngamma"]
 ---
 name: multiline blank lines remain empty
-confidence: low
+confidence: medium
 code: |
   """
   first
@@ -45,8 +45,19 @@ code: |
 output:
 stack: ["first\n\nthird"]
 ---
+name: leading and trailing multiline blank lines are preserved
+confidence: medium
+code: |
+  """
+
+  text
+
+  """
+output:
+stack: ["\ntext\n"]
+---
 name: multiline strings interpolate expressions
-confidence: low
+confidence: medium
 code: |
   "Ada" ->name
   """
@@ -57,7 +68,7 @@ output:
 stack: ["Hello, Ada.\n3 items."]
 ---
 name: multiline strings use escaped handlebars for literal interpolation syntax
-confidence: low
+confidence: medium
 code: |
   """
   cost: $$5
@@ -67,7 +78,7 @@ output:
 stack: ["cost: $$5\nliteral: {{name}}"]
 ---
 name: a single or double quote is literal in a multiline string
-confidence: low
+confidence: medium
 code: |
   """
   one " and two ""
@@ -76,7 +87,7 @@ output:
 stack: ["one \" and two \"\""]
 ---
 name: multiline closing delimiter must match opener indentation
-confidence: low
+confidence: medium
 code: |2
     """
     text
@@ -85,7 +96,7 @@ error: syntax-error
 stack: []
 ---
 name: multiline content may not have less indentation than the opener
-confidence: low
+confidence: medium
 code: |2
     """
     valid
@@ -95,7 +106,7 @@ error: syntax-error
 stack: []
 ---
 name: multiline opener needs a newline before content
-confidence: low
+confidence: medium
 code: |
   """text
   """
@@ -103,7 +114,7 @@ error: syntax-error
 stack: []
 ---
 name: multiline string requires a matching closing delimiter
-confidence: low
+confidence: medium
 code: |
   """
   unfinished

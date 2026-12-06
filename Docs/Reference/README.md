@@ -20,6 +20,7 @@ Result: `7`.
 - `.true`, `.false`, `.null` — boolean/null values
 - `| 1 2 |<` — array
 - `(1, "two")` — immutable tuple
+- `#(name: "Ada")` — immutable anonymous record
 - `{ ... }` — closure/function value
 - imported modules are opaque namespaced values
 - `|` is structural stack data, not a storable language value
@@ -42,7 +43,7 @@ handlebars.
 - Private function failures discard private working values; transferred inputs
   are not restored.
 - Calls are synchronous.
-- `!print` consumes one scalar and appends a newline unless the value is null.
+- `!print` consumes one value (except arrays) and appends a newline unless it is null.
 
 ## Core operators
 
@@ -59,6 +60,9 @@ handlebars.
 | `?@index` | copy stack entry to top |
 | `^` | materialize string/array as a sequence array |
 | `^@index` | select sequence element left-to-right; `0` is first |
+| `^@key` | select a record field by key; missing keys produce null |
+| `record.field` | read a named record field; missing fields raise `undefined-field` |
+| `#(key: value)` | construct an anonymous record |
 | `@(start, width)` | move stack slice using signed width |
 | `^@(start, width)` | materialize a sequence slice as one array |
 | `,` | splice two values into an immutable tuple |
@@ -80,6 +84,17 @@ Tuples preserve fixed ordered snapshots and can be constructed inline or with
 postfix comma. `^` and `^@` treat them as sequences. Equal-arity tuples add
 elementwise, scalar multiplication scales recursively, and tuple multiplication
 computes a flat numeric dot product.
+
+Records are immutable keyed snapshots. Bare identifier keys are strings;
+`#(name)` reads the matching binding. Duplicate keys are errors. Record equality
+and hashing ignore field order, and records can be keys, including records
+containing arrays or nested records. Field order is not guaranteed. Unlike
+sequence selection, `^@` uses the selector as a record key, not a position or
+slice. Bare `^` does not accept records.
+
+Dot access requires an existing string key; `^@` returns null for a missing key.
+`~` defaults both a missing computed key and a stored null; it does not catch
+an error from missing dot access. Key existence checking is not yet provided.
 
 ## Functions
 
@@ -175,6 +190,7 @@ Important categories:
 - `invalid-stack-index`
 - `type-error`
 - `undefined-variable`
+- `undefined-field`
 - `unknown-function`
 - `name-lookup-error`
 - `invalid-context`
@@ -188,7 +204,7 @@ preconditions, including callbacks, validate.
 
 - ordinary string escapes
 - regex and additional string escape/raw forms
-- records and structs
+- named structs and typed models
 - structured named call arguments
 - multiple/optional callbacks
 - module spill/selective imports

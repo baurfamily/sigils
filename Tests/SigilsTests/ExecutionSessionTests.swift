@@ -29,6 +29,7 @@ import Testing
     "5 ?-> x",
     "1 2 + \"unfinished",
     "\"é中\" !print\n4 2 /",
+    "#(nested: #(value: 7)) ->record record.nested.value",
 ])
 func steppedExecutionMatchesOrdinaryExecution(source: String) {
     var interpreter = Interpreter()

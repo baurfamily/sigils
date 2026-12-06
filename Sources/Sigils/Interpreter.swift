@@ -1,6 +1,29 @@
 import Foundation
 
-public enum Value: Equatable, Sendable, CustomStringConvertible {
+public struct RecordValue: Hashable, Sendable {
+    public let fields: [Value: Value]
+    internal let entries: [(key: Value, value: Value)]
+
+    public init(_ fields: [Value: Value]) {
+        self.fields = fields
+        self.entries = fields.map { (key: $0.key, value: $0.value) }
+    }
+
+    internal init(fields: [Value: Value], entries: [(key: Value, value: Value)]) {
+        self.fields = fields
+        self.entries = entries
+    }
+
+    public static func == (lhs: RecordValue, rhs: RecordValue) -> Bool {
+        lhs.fields == rhs.fields
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fields)
+    }
+}
+
+public enum Value: Hashable, Sendable, CustomStringConvertible {
     case number(Double)
     case string(String)
     case null
@@ -10,6 +33,7 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case boolean(Bool)
     case array([Value])
     case tuple([Value])
+    case record(RecordValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -40,6 +64,24 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
                 if case .string(let text) = element { return String(reflecting: text) }
                 return element.description
             }.joined(separator: ", ") + ")"
+        case .record(let record):
+            return "#(" + record.entries.map { key, value in
+                let keyText: String
+                if case .string(let text) = key {
+                    let characters = Array(text)
+                    let valid = !characters.isEmpty && characters.enumerated().allSatisfy { index, char in
+                        let letter = char == "_" || ("a"..."z").contains(char) || ("A"..."Z").contains(char)
+                        return letter || (index > 0 && ("0"..."9").contains(char))
+                    }
+                    keyText = valid ? text : String(reflecting: text)
+                } else {
+                    keyText = key.description
+                }
+                let valueText: String
+                if case .string(let text) = value { valueText = String(reflecting: text) }
+                else { valueText = value.description }
+                return "\(keyText): \(valueText)"
+            }.joined(separator: ", ") + ")"
         case .boundary:
             return "|"
         }
@@ -62,7 +104,7 @@ public enum ErrorCode: String, Sendable {
     case nameLookupError = "name-lookup-error"
 }
 
-public struct LanguageError: Error, Equatable, Sendable, CustomStringConvertible {
+public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible {
     public let code: ErrorCode
     public let line: Int
     public let column: Int
@@ -286,7 +328,9 @@ fileprivate struct Parser: Sendable {
 
     mutating func instruction(output: inout String) throws(LanguageError) {
         switch characters[position] {
-        case ".", "[", "{", ":":
+        case ".":
+            try dotInstruction()
+        case "[", "{", ":", "#":
             try pushValueInstruction()
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "?" {
@@ -346,6 +390,17 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func dotInstruction() throws(LanguageError) {
+        if position > 0,
+           isIdentifierStart(characters[position - 1]) || isDigit(characters[position - 1])
+            || characters[position - 1] == ")" || characters[position - 1] == "]"
+            || characterStartsWithQuote(characters[position - 1]) {
+            try accessField()
+        } else {
+            try pushValueInstruction()
+        }
+    }
+
     // Value construction must finish before recursive dispatch retains this frame.
     mutating func pushValueInstruction() throws(LanguageError) {
         switch characters[position] {
@@ -354,6 +409,9 @@ fileprivate struct Parser: Sendable {
             stack.append(try dotValue(name))
         case "[":
             let expression = try bracketedExpression(depth: 0)
+            stack.append(try evaluateExpression(expression))
+        case "#":
+            let expression = try recordExpression(depth: 0)
             stack.append(try evaluateExpression(expression))
         case "{":
             let function = try functionDefinition()
@@ -703,6 +761,18 @@ fileprivate struct Parser: Sendable {
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
+        if position < characters.count, characters[position] == "@",
+           let source = stack.last, case .record(let record) = source {
+            position += 1
+            guard position < characters.count, !characters[position].isWhitespace else {
+                throw error("Attach a key to ^@")
+            }
+            let expression = try expressionOperand(depth: 0, allowFields: false)
+            let key = try evaluateExpression(expression)
+            _ = stack.removeLast()
+            stack.append(record.fields[key] ?? .null)
+            return
+        }
         let selector: IndexSelector?
         if position < characters.count, characters[position] == "@" {
             selector = try stackIndexSelector()
@@ -1097,6 +1167,26 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func fieldValue(_ source: Value, name: String) throws(LanguageError) -> Value {
+        guard case .record(let record) = source else {
+            throw error("Field access requires a record", code: .typeError)
+        }
+        guard let value = record.fields[.string(name)] else {
+            throw error("Undefined field \(name)", code: .undefinedField)
+        }
+        return value
+    }
+
+    mutating func accessField() throws(LanguageError) {
+        let name = try dotName()
+        guard let source = stack.last else {
+            throw error("Field access requires a value", code: .stackUnderflow)
+        }
+        let value = try fieldValue(source, name: name)
+        _ = stack.removeLast()
+        stack.append(value)
+    }
+
     mutating func binaryOperation() throws(LanguageError) -> BinaryOperation {
         if position + 1 < characters.count,
            let operation = BinaryOperation(rawValue: String(characters[position...position + 1])) {
@@ -1183,7 +1273,8 @@ fileprivate struct Parser: Sendable {
             return .boolean(operation == .and ? lhs && rhs : lhs || rhs)
         case .equal, .notEqual:
             switch (left, right) {
-            case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null):
+            case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null),
+                 (.record, .record):
                 return .boolean(operation == .equal ? left == right : left != right)
             default:
                 throw error("Equality requires matching scalar types", code: .typeError)
@@ -1223,20 +1314,28 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .boundary, .module:
+        case .function, .error, .array, .tuple, .record, .boundary, .module:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
 
-    mutating func expressionOperand(depth: Int) throws(LanguageError) -> ParsedExpression {
+    mutating func expressionOperand(
+        depth: Int, allowFields: Bool = true
+    ) throws(LanguageError) -> ParsedExpression {
         guard depth < 128 else { throw error("Expression nesting exceeds 128 levels") }
         skipWhitespace()
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
-        if characters[position] == "[" { return try bracketedExpression(depth: depth) }
-        if characters[position] == "(" { return .literal(try tupleLiteral(depth: depth), start) }
-        if characters[position] == "." { return .dot(try dotName(), start) }
-        if isIdentifierStart(characters[position]) || characters[position] == ":" {
+        var expression: ParsedExpression
+        if characters[position] == "[" {
+            expression = try bracketedExpression(depth: depth)
+        } else if characters[position] == "(" {
+            expression = .literal(try tupleLiteral(depth: depth), start)
+        } else if characters[position] == "#" {
+            expression = try recordExpression(depth: depth)
+        } else if characters[position] == "." {
+            expression = .dot(try dotName(), start)
+        } else if isIdentifierStart(characters[position]) || characters[position] == ":" {
             var scopeDepth = 0
             while position < characters.count, characters[position] == ":" {
                 scopeDepth += 1
@@ -1246,9 +1345,70 @@ fileprivate struct Parser: Sendable {
                   isIdentifierStart(characters[position]) else {
                 throw error("Expected an attached scoped variable name")
             }
-            return .reference(identifier(), scopeDepth, start)
+            expression = .reference(identifier(), scopeDepth, start)
+        } else {
+            expression = .literal(try scalar(), start)
         }
-        return .literal(try scalar(), start)
+        while allowFields, position < characters.count, characters[position] == "." {
+            let fieldStart = position
+            expression = .field(expression, try dotName(), fieldStart)
+        }
+        return expression
+    }
+
+    mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
+        guard depth < 128 else { throw error("Record nesting exceeds 128 levels") }
+        let start = position
+        position += 1
+        guard position < characters.count, characters[position] == "(" else {
+            throw error("A record requires an attached opening parenthesis")
+        }
+        position += 1
+        skipWhitespace()
+        var fields: [ParsedRecordField] = []
+        if position < characters.count, characters[position] == ")" {
+            position += 1
+            return .record(fields, start)
+        }
+        while true {
+            guard position < characters.count else { throw error("Unterminated record") }
+            let key: ParsedExpression
+            let fieldValue: ParsedExpression
+            if isIdentifierStart(characters[position]) {
+                let keyStart = position
+                let name = identifier()
+                key = .literal(.string(name), keyStart)
+                skipWhitespace()
+                if position < characters.count, characters[position] == ":" {
+                    position += 1
+                    fieldValue = try expressionOperand(depth: depth + 1)
+                } else {
+                    fieldValue = .reference(name, 0, keyStart)
+                }
+            } else {
+                key = try expressionOperand(depth: depth + 1)
+                skipWhitespace()
+                guard position < characters.count, characters[position] == ":" else {
+                    throw error("A record key requires a value")
+                }
+                position += 1
+                fieldValue = try expressionOperand(depth: depth + 1)
+            }
+            fields.append(ParsedRecordField(key: key, value: fieldValue))
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" {
+                position += 1
+                return .record(fields, start)
+            }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Record fields must be separated by commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing record comma requires a field")
+            }
+        }
     }
 
     mutating func looksLikeTupleLiteral() throws(LanguageError) -> Bool {
@@ -1361,6 +1521,22 @@ fileprivate struct Parser: Sendable {
                 scope = parent
             }
             return try variable(named: name, in: scope)
+        case .record(let fields, let start):
+            var values: [Value: Value] = [:]
+            var entries: [(key: Value, value: Value)] = []
+            for field in fields {
+                let key = try evaluateExpression(field.key)
+                instructionStart = start
+                guard values[key] == nil else { throw error("Duplicate record key") }
+                let value = try evaluateExpression(field.value)
+                values[key] = value
+                entries.append((key: key, value: value))
+            }
+            return .record(RecordValue(fields: values, entries: entries))
+        case .field(let expression, let name, let start):
+            let source = try evaluateExpression(expression)
+            instructionStart = start
+            return try fieldValue(source, name: name)
         case .binary(let operation, let left, let right, let start):
             let lhs = try evaluateExpression(left)
             if operation == .and || operation == .or {
@@ -1940,7 +2116,8 @@ fileprivate struct Parser: Sendable {
             position += 1
         }
         guard position > integerStart else { throw error("Expected a number or quoted string") }
-        if position < characters.count, characters[position] == "." {
+        if position < characters.count, characters[position] == ".",
+           !(position + 1 < characters.count && isIdentifierStart(characters[position + 1])) {
             position += 1
             let fractionStart = position
             while position < characters.count, isDigit(characters[position]) {
@@ -2066,7 +2243,7 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple: return value.description
+        case .number, .boolean, .array, .tuple, .record: return value.description
         case .null: return ""
         case .function, .module, .error, .boundary:
             throw error("This value cannot be interpolated", code: .typeError)

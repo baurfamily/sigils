@@ -141,6 +141,78 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
     #expect(context.scopes[parent] == nil)
 }
 
+@Test(arguments: [false, true])
+func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
+    var context = FunctionContext()
+    let parent = context.makeScope(bindings: ["x": .number(10)], parent: 0)
+    let unused = context.makeScope(bindings: [:], parent: 0)
+    let function = FunctionValue(
+        identity: UUID(), name: nil, exported: false, inputs: .fixed(0), copiesInputs: false,
+        outputs: .fixed(1), callback: nil,
+        body: FunctionBody(characters: [], locations: []),
+        captured: [:], parentScope: parent
+    )
+    let callable = Value.function(function)
+    let record = inKey
+        ? RecordValue([.tuple([callable]): .null])
+        : RecordValue([.string("callback"): .array([callable])])
+    context.collect(stack: [.record(record)])
+    #expect(context.scopes[parent]?.bindings["x"] == .number(10))
+    #expect(context.scopes[unused] == nil)
+    context.collect(stack: [])
+    #expect(context.scopes[parent] == nil)
+}
+
+@Test func recordSelectorsSupportChainedFieldAccessAndNonIntegerKeys() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    #("child": #(value: 7), 1.5: "fraction", .true: "boolean", .null: "null") ->record
+    "child" ->key
+    record^@key.value
+    record^@1.5
+    record^@.true
+    record^@.null
+    """)
+    #expect(interpreter.stack == [.number(7), .string("fraction"), .string("boolean"), .string("null")])
+}
+
+@Test func recordConstructionAndAccessPreserveStateOnFailure() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("99 #(name: \"Ada\")")
+    let before = interpreter.stack
+    #expect(interpreter.evaluate("^@missing").error?.code == .undefinedVariable)
+    #expect(interpreter.stack == before)
+    #expect(interpreter.evaluate("#(one: 1, \"one\": 2)").error?.code == .syntaxError)
+    #expect(interpreter.stack == before)
+
+    var dot = Interpreter()
+    #expect(dot.evaluate("99 #(name: \"Ada\").missing").error?.code == .undefinedField)
+    #expect(dot.stack == before)
+}
+
+@Test func recordsInExpressionsHonorShortCircuitAndNestedFieldAccess() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    #(nested: #(value: 7)) ->record
+    [record.nested.value == 7]
+    [.false && #(value: missing).value]
+    """)
+    #expect(interpreter.stack == [.boolean(true), .boolean(false)])
+}
+
+@Test func recordValuesHashIndependentlyOfFieldOrder() {
+    let left = Value.record(RecordValue([
+        .string("x"): .array([.number(1), .number(2)]),
+        .string("y"): .number(3),
+    ]))
+    let right = Value.record(RecordValue([
+        .string("y"): .number(3),
+        .string("x"): .array([.number(1), .number(2)]),
+    ]))
+    #expect(left == right)
+    #expect(Set([left, right]).count == 1)
+}
+
 @Test func collectionAndBoundedCallSteppingMatchesOrdinaryExecution() throws {
     let source = """
     {:sum?<| + }>1

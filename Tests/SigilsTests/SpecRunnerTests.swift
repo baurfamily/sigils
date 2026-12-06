@@ -125,30 +125,29 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results.allSatisfy { $0.contains("stack expected") })
 }
 
-@Test func recordExpectationsAreValidatedWithoutPretendingTheyMatch() throws {
+@Test func recordExpectationsMatchNestedValuesAndCompositeKeys() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: nested records and composite keys
-    confidence: low
-    code: '1'
+    code: |
+      #(#(y: 2, x: 1): ((#(name: "Ada")), .true),
+        (1, 2): "point", .null: "null key")
     output:
     stack:
       - record:
           ? {record: {x: 1, y: 2}}
-          : [{tuple: [true, {record: {name: "Ada"}}]}]
+          : {tuple: [{tuple: [{record: {name: "Ada"}}]}, true]}
           ? {tuple: [1, 2]}
           : "point"
           null: "null key"
     ---
-    name: records remain blocking at high confidence
-    code: '1'
+    name: mismatching record
+    code: '#(value: 1)'
     output:
-    stack: [{record: {}}]
+    stack: [{record: {value: 2}}]
     """)
-    #expect(report.lowFailed == 1)
+    #expect(report.passed == 1)
     #expect(report.failed == 1)
-    #expect(report.results.allSatisfy {
-        $0.contains("stack expected") && $0.contains("record stack comparison requires runtime record support")
-    })
+    #expect(report.results.last?.contains("stack expected") == true)
 }
 
 @Test(arguments: [

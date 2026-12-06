@@ -89,10 +89,8 @@ public enum SpecRunner {
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
-                    let unsupported = expectedStack.contains(where: \.containsRecord)
-                        ? " (record stack comparison requires runtime record support)" : ""
                     differences.append(
-                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))\(unsupported)"
+                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))"
                     )
                 }
                 if differences.isEmpty {
@@ -157,16 +155,13 @@ public enum SpecRunner {
             case (.array(let expected), .array(let values)),
                  (.tuple(let expected), .tuple(let values)):
                 return expected.elementsEqual(values, by: { $0.matches($1) })
+            case (.record(let expected), .record(let record)):
+                return expected.count == record.fields.count && expected.allSatisfy { field in
+                    record.fields.contains { key, value in
+                        field.key.matches(key) && field.value.matches(value)
+                    }
+                }
             default: return false
-            }
-        }
-
-        var containsRecord: Bool {
-            switch self {
-            case .record: return true
-            case .array(let values), .tuple(let values):
-                return values.contains(where: \.containsRecord)
-            case .scalar: return false
             }
         }
 

@@ -1,11 +1,11 @@
 # 10. Composite values and upcoming forms
 
-This chapter distinguishes implemented tuple behavior from the composite forms
-still under design.
+This chapter covers implemented tuple and anonymous record behavior alongside
+composite forms still under design.
 
 ## Overview
 
-This chapter covers current tuples and previews records, structured arguments,
+This chapter covers tuples and records and previews structured arguments,
 callable dispatch, mutable values, and asynchronous execution.
 
 ## Tuples
@@ -13,10 +13,10 @@ callable dispatch, mutable values, and asynchronous execution.
 Tuples are immutable ordered snapshots:
 
 ```sigils
-()                    # empty tuple
-(1)                   # singleton
-(1, "two", .true)     # fixed heterogeneous value
-1 2 ,                 # constructs (1, 2)
+()                    // empty tuple
+(1)                   // singleton
+(1, "two", .true)     // fixed heterogeneous value
+1 2 ,                 // constructs (1, 2)
 ```
 
 Comma splices tuple operands one level. Tuple `^` materializes an array, and
@@ -24,34 +24,58 @@ Comma splices tuple operands one level. Tuple `^` materializes an array, and
 arithmetic are supported:
 
 ```sigils
-(1, 2) (3, 4) +  # (4, 6)
-(1, 2) 3 *       # (3, 6)
-(1, 2) (3, 4) *  # 11, a flat dot product
+(1, 2) (3, 4) +  // (4, 6)
+(1, 2) 3 *       // (3, 6)
+(1, 2) (3, 4) *  // 11, a flat dot product
 ```
 
-## Records and structs
+## Anonymous records
 
-Records may provide named secondary fields:
+Records are immutable values with keys and values:
 
 ```sigils
-source !strings:contains<<needle: "x">>
+"Ada" ->name
+#(name, age: 36) ->person
+person.name              // "Ada"
+person^@"age"            // 36
 ```
 
-The primary receiver stays on the stack. The inline record supplies named
-secondary arguments.
+`name` is shorthand for `name: name`: the key is the string `"name"` and the
+value is read from the binding. Fields are separated by commas; duplicate keys
+are errors. Values can include other records, tuples, and bound arrays. Numeric,
+boolean, null, tuple, and record literals can also be keys.
 
-Future work must decide construction, field access, copying, defaults,
-privacy, and type behavior before defining this syntax.
+```sigils
+| 10 20 30 |<^@1           // sequence position 1: 20
+#(1: "one", 0: "zero")^@1  // numeric key 1: "one", not the second field
+
+| 10 20 30 40 |<^@(1, 2)   // sequence slice: [20, 30]
+#((1, 2): "point")^@(1, 2) // tuple key: "point"
+```
+
+For records, dot access is strict: a missing field raises `undefined-field`.
+Computed `^@` lookup instead returns `.null` for a missing key, so
+`person^@"age" ~18` can supply a default. The same default also replaces an
+explicitly stored `.null`. In contrast, `person.age ~18` still fails if `age`
+is absent, before `~` runs.
+
+Record equality and hashing ignore field order, and records can themselves be
+keys. Implementations may respect construction order, but it is not guaranteed;
+a numeric selector does not access a field by position. Bare `^` on records
+is not supported.
+
+Named structs and typed models remain under design.
 
 ## Structured call arguments
 
-The likely long-term call channels are:
+The possible long-term call channels are:
 
 1. ordinary stack inputs;
 2. attached `%` callbacks;
 3. named `<<...>>` secondary arguments.
 
 Keep these visually and semantically distinct.
+The attached named-argument syntax is not implemented.
 
 ## Multiple callable clauses
 
@@ -104,6 +128,7 @@ coexist with current receiver-first calls.
 ## Go deeper
 
 - [String design notes](../../Spec/strings.md)
+- [Anonymous record specs](../../Spec/TestCases/09.00-anonymous-records.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

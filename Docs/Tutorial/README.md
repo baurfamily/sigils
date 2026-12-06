@@ -12,7 +12,7 @@ tutorial chapters now match the numbered teaching groups in `Spec/TestCases`:
 7. [Recursion and carried state](07-recursion.md)
 8. [Imports and libraries](08-libraries.md)
 9. [Working with strings](09-strings.md)
-10. [Upcoming composite forms](10-composite-values.md)
+10. [Composite values and upcoming forms](10-composite-values.md)
 
 Each chapter introduces the visual idea behind its sigils. The goal is not
 to assign arbitrary mnemonics: the shapes are intended as cues for how data

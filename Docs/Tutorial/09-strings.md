@@ -167,4 +167,4 @@ a separate Unicode scalar.
 - [strings library specs](../../Sources/Sigils/Resources/Grimoire/strings.spec.yml)
 - [string design notes](../../Spec/strings.md)
 
-Next: [upcoming composite forms](10-composite-values.md).
+Next: [composite values and upcoming forms](10-composite-values.md).

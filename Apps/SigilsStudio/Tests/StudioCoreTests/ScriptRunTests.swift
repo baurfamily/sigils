@@ -45,6 +45,13 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func recordsHaveTheirOwnStackDisplayType() {
+    let run = ScriptRun.execute("#(name: \"Ada\")")
+    #expect(run.stack.map(\.kind) == ["record"])
+    #expect(run.stack.map(\.text) == ["#(name: \"Ada\")"])
+    #expect(run.diagnostic == nil)
+}
+
 @Test func scriptImportsResolveAgainstTheOpenedFileDirectory() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("sigils-studio-import-\(UUID().uuidString)")

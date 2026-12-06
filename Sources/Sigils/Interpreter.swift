@@ -34,6 +34,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case array([Value])
     case tuple([Value])
     case record(RecordValue)
+    case structType(StructDefinition)
+    case structure(StructValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -82,6 +84,10 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
                 else { valueText = value.description }
                 return "\(keyText): \(valueText)"
             }.joined(separator: ", ") + ")"
+        case .structType(let definition):
+            return "<struct \(definition.name)>"
+        case .structure(let instance):
+            return instance.name + Value.record(instance.fields).description
         case .boundary:
             return "|"
         }
@@ -416,6 +422,11 @@ fileprivate struct Parser: Sendable {
             let expression = try recordExpression(depth: 0)
             stack.append(try evaluateExpression(expression))
         case "{":
+            if position + 1 < characters.count, characters[position + 1] == "#" {
+                let definition = try structDefinition()
+                try bind(.structType(definition), named: definition.name, in: scopeID)
+                return
+            }
             let function = try functionDefinition()
             if let name = function.name {
                 try bind(.function(function), named: name, in: scopeID)
@@ -429,7 +440,13 @@ fileprivate struct Parser: Sendable {
         default:
             if isIdentifierStart(characters[position]) {
                 let name = identifier()
-                stack.append(try variable(named: name))
+                let value = try variable(named: name)
+                if position < characters.count, characters[position] == "#",
+                   case .structType = value {
+                    try constructAttachedStruct(named: name)
+                    return
+                }
+                stack.append(value)
             } else {
                 stack.append(try scalar())
             }
@@ -440,6 +457,9 @@ fileprivate struct Parser: Sendable {
     mutating func call(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        if try structCall(segmentInput: segmentInput, output: &output) {
+            return .shared
+        }
         guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
             return .shared
         }
@@ -764,7 +784,7 @@ fileprivate struct Parser: Sendable {
     mutating func accessSequence() throws(LanguageError) {
         position += 1
         if position < characters.count, characters[position] == "@",
-           let source = stack.last, case .record(let record) = source {
+           let source = stack.last, let record = keyedFields(source) {
             position += 1
             guard position < characters.count, !characters[position].isWhitespace else {
                 throw error("Attach a key to ^@")
@@ -1170,13 +1190,22 @@ fileprivate struct Parser: Sendable {
     }
 
     func fieldValue(_ source: Value, name: String) throws(LanguageError) -> Value {
-        guard case .record(let record) = source else {
+        guard let record = keyedFields(source) else {
             throw error("Field access requires a record", code: .typeError)
         }
+
         guard let value = record.fields[.string(name)] else {
             throw error("Undefined field \(name)", code: .undefinedField)
         }
         return value
+    }
+
+    func keyedFields(_ source: Value) -> RecordValue? {
+        switch source {
+        case .record(let record): return record
+        case .structure(let instance): return instance.fields
+        default: return nil
+        }
     }
 
     mutating func accessField() throws(LanguageError) {
@@ -1275,8 +1304,10 @@ fileprivate struct Parser: Sendable {
             return .boolean(operation == .and ? lhs && rhs : lhs || rhs)
         case .equal, .notEqual:
             switch (left, right) {
+            case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
+                throw error("Equality between different struct types is not supported yet", code: .typeError)
             case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null),
-                 (.record, .record):
+                 (.record, .record), (.structure, .structure):
                 return .boolean(operation == .equal ? left == right : left != right)
             default:
                 throw error("Equality requires matching scalar types", code: .typeError)
@@ -1316,7 +1347,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .boundary, .module:
+        case .function, .error, .array, .tuple, .record, .structType, .structure, .boundary, .module:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -1347,7 +1378,12 @@ fileprivate struct Parser: Sendable {
                   isIdentifierStart(characters[position]) else {
                 throw error("Expected an attached scoped variable name")
             }
-            expression = .reference(identifier(), scopeDepth, start)
+            let name = identifier()
+            if scopeDepth == 0, position < characters.count, characters[position] == "#" {
+                expression = .structConstruction(name, try structInputExpression(depth: depth + 1), start)
+            } else {
+                expression = .reference(name, scopeDepth, start)
+            }
         } else {
             expression = .literal(try scalar(), start)
         }
@@ -1535,6 +1571,15 @@ fileprivate struct Parser: Sendable {
                 entries.append((key: key, value: value))
             }
             return .record(RecordValue(fields: values, entries: entries))
+        case .structConstruction(let name, let input, let start):
+            instructionStart = start
+            guard case .structType(let definition) = try variable(named: name) else {
+                throw error("\(name) is not a struct", code: .typeError)
+            }
+            let value = try evaluateExpression(input)
+            var output = ""
+            defer { pendingOutput += output }
+            return .structure(try prepareStruct(definition, input: value, keepExtras: false, output: &output))
         case .field(let expression, let name, let start):
             let source = try evaluateExpression(expression)
             instructionStart = start
@@ -1849,6 +1894,277 @@ fileprivate struct Parser: Sendable {
             return true
         }
         return false
+    }
+
+    mutating func structDefinition() throws(LanguageError) -> StructDefinition {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a name to the struct definition")
+        }
+        let name = identifier()
+        guard position + 2 < characters.count, characters[position] == "<",
+              characters[position + 1] == "#", characters[position + 2] == "(" else {
+            throw error("A struct requires an attached <#(...) contract")
+        }
+        position += 3
+        skipWhitespace()
+        var fields: [StructField] = []
+        while position < characters.count, characters[position] != ")" {
+            guard isIdentifierStart(characters[position]) else {
+                throw error("A struct field requires a name")
+            }
+            let fieldName = identifier()
+            guard !fields.contains(where: { $0.name == fieldName }) else {
+                throw error("Duplicate struct field \(fieldName)")
+            }
+            guard position < characters.count, characters[position] == ":" else {
+                throw error("A struct field requires an attached type")
+            }
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]),
+                  let type = StructFieldType(rawValue: identifier()) else {
+                throw error("Unknown struct field type", code: .nameLookupError)
+            }
+            var optional = false
+            var defaultValue: FunctionBody?
+            if position < characters.count, characters[position] == "~" {
+                optional = true
+                position += 1
+                skipWhitespace()
+                if position < characters.count, characters[position] != ",", characters[position] != ")" {
+                    let start = position
+                    while position < characters.count, characters[position] != ",", characters[position] != ")" {
+                        if characterStartsWithQuote(characters[position]) {
+                            guard let end = quotedLiteralEnd(in: characters, from: position) else {
+                                throw error("Unterminated string in struct default")
+                            }
+                            position = end + 1
+                        } else if characters[position] == "(" || characters[position] == "["
+                                    || characters[position] == "{" {
+                            position = try balancedEnd(from: position) + 1
+                        } else {
+                            position += 1
+                        }
+                    }
+                    defaultValue = body(from: start, to: position)
+                }
+            }
+            fields.append(StructField(name: fieldName, type: type, optional: optional, defaultValue: defaultValue))
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" { break }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Struct fields must be separated by commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing struct comma requires a field")
+            }
+        }
+        guard position < characters.count, characters[position] == ")" else {
+            throw error("Unterminated struct contract")
+        }
+        position += 1
+        let seedStart = position
+        while position < characters.count, characters[position] != ";", characters[position] != "}" {
+            if characterStartsWithQuote(characters[position]) {
+                guard let end = quotedLiteralEnd(in: characters, from: position) else {
+                    throw error("Unterminated string in struct seed")
+                }
+                position = end + 1
+            } else if characters[position] == "(" || characters[position] == "[" || characters[position] == "{" {
+                position = try balancedEnd(from: position) + 1
+            } else {
+                position += 1
+            }
+        }
+        guard position < characters.count, characters[position] == ";" else {
+            throw error("A struct seed requires a semicolon")
+        }
+        let seed = body(from: seedStart, to: position)
+        position += 1
+        var methods: [String: FunctionValue] = [:]
+        skipWhitespace()
+        while position < characters.count, characters[position] != "}" {
+            guard characters[position] == "{" else { throw error("Expected a struct method") }
+            let method = try functionDefinition()
+            guard let methodName = method.name, method.exported, method.inputs == .shared,
+                  method.outputs == .shared, method.callback == nil else {
+                throw error("Struct methods require exported shared-stack definitions")
+            }
+            guard methods[methodName] == nil else { throw error("Duplicate struct method \(methodName)") }
+            methods[methodName] = method
+            skipWhitespace()
+        }
+        guard position < characters.count, characters[position] == "}" else {
+            throw error("Unterminated struct definition")
+        }
+        guard methods.isEmpty || !fields.contains(where: { $0.name == "self" }) else {
+            throw error("Structs with methods cannot declare a field named self")
+        }
+        position += 1
+        return StructDefinition(identity: UUID(), name: name, fields: fields, seed: seed,
+                                methods: methods, captured: variables, parentScope: scopeID)
+    }
+
+    func body(from start: Int, to end: Int) -> FunctionBody {
+        FunctionBody(characters: Array(characters[start..<end]),
+                     locations: Array(locations[start...end]), base: importBase)
+    }
+
+    mutating func constructAttachedStruct(named name: String) throws(LanguageError) {
+        let input = try structInputExpression(depth: 0)
+        stack.append(try evaluateExpression(.structConstruction(name, input, instructionStart)))
+    }
+
+    mutating func structInputExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
+        if position + 1 < characters.count, characters[position + 1] == "(" {
+            return try recordExpression(depth: depth)
+        }
+        position += 1
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a record or binding to the struct name")
+        }
+        let start = position
+        return .reference(identifier(), 0, start)
+    }
+
+    mutating func structCall(segmentInput: Bool, output: inout String) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]) else { return false }
+        var end = position + 1
+        while end < characters.count, isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let name = String(characters[(position + 1)..<end])
+        guard name != "print", end == characters.count || characters[end] != ":" else { return false }
+        let binding = context.scopes[scopeID]?.bindings[name]
+        let definition: StructDefinition
+        let method: FunctionValue?
+        if case .structType(let found) = binding {
+            definition = found
+            method = nil
+        } else {
+            guard binding == nil else { return false }
+            if case .structure(let instance) = stack.last,
+               let found = instance.definition.methods[name] {
+                definition = instance.definition
+                method = found
+            } else {
+                let candidates = (context.scopes[scopeID]?.bindings.values ?? Dictionary<String, Value>().values)
+                    .compactMap { value -> StructDefinition? in
+                        guard case .structType(let candidate) = value, candidate.methods[name] != nil else {
+                            return nil
+                        }
+                        return candidate
+                    }
+                let unique = Set(candidates)
+                guard !unique.isEmpty else { return false }
+                guard unique.count == 1, let found = unique.first else {
+                    throw error("Ambiguous struct method \(name)", code: .typeError)
+                }
+                definition = found
+                method = found.methods[name]
+            }
+        }
+        guard !segmentInput else { throw error("Struct calls do not accept segment input", code: .typeError) }
+        guard end == characters.count || characters[end] != "%" else {
+            throw error("Struct calls do not accept callbacks", code: .typeError)
+        }
+        guard stack.segmentCount > 0, let input = stack.last else {
+            throw error("Struct call requires a receiver", code: .stackUnderflow)
+        }
+        position = end
+        let instance: StructValue
+        if method != nil, case .structure(let existing) = input, existing.definition == definition {
+            instance = existing
+        } else {
+            instance = try prepareStruct(definition, input: input, keepExtras: method != nil, output: &output)
+        }
+        _ = stack.removeLast()
+        guard let method else {
+            stack.append(.structure(instance))
+            return true
+        }
+        var captured = method.captured
+        for field in definition.fields {
+            captured[field.name] = instance.fields.fields[.string(field.name)]
+        }
+        captured["self"] = .record(instance.fields)
+        let callable = FunctionValue(
+            identity: method.identity, name: method.name, exported: method.exported,
+            inputs: method.inputs, copiesInputs: method.copiesInputs, outputs: method.outputs,
+            callback: method.callback, body: method.body, captured: captured, parentScope: method.parentScope
+        )
+        try invoke(callable, callback: nil, segmentInput: false, output: &output)
+        return true
+    }
+
+    mutating func prepareStruct(
+        _ definition: StructDefinition, input: Value, keepExtras: Bool, output: inout String
+    ) throws(LanguageError) -> StructValue {
+        guard let source = keyedFields(input) else {
+            throw error("Struct \(definition.name) requires a record", code: .typeError)
+        }
+        for field in definition.fields {
+            if let value = source.fields[.string(field.name)] {
+                guard field.type.accepts(value) else {
+                    throw error("\(definition.name).\(field.name) requires \(field.type.rawValue)",
+                                code: .argumentError)
+                }
+            } else if !field.optional {
+                throw error("\(definition.name) requires field \(field.name)", code: .typeError)
+            }
+        }
+        guard context.scopes[definition.parentScope] != nil else {
+            throw error("The struct's defining scope is unavailable", code: .undefinedVariable)
+        }
+        var bindings = definition.captured
+        for field in definition.fields {
+            bindings[field.name] = source.fields[.string(field.name)] ?? .null
+        }
+        let local = context.makeScope(bindings: bindings, parent: definition.parentScope)
+        var seed = Parser(body: definition.seed, stack: EvaluationStack([]), context: context, scopeID: local)
+        defer { context = seed.context }
+        for field in definition.fields where source.fields[.string(field.name)] == nil {
+            guard let body = field.defaultValue else { continue }
+            var parser = Parser(body: body, stack: EvaluationStack([]), context: seed.context, scopeID: local)
+            do {
+                let value = try parser.structDefaultValue()
+                seed.context = parser.context
+                output += parser.pendingOutput
+                seed.context.scopes[local]?.bindings[field.name] = value
+            } catch {
+                seed.context = parser.context
+                output += parser.pendingOutput
+                throw error
+            }
+        }
+        while let next = seed.nextPosition {
+            seed.position = next
+            seed.instructionStart = next
+            try seed.executeInstruction(output: &output)
+        }
+        var fields = keepExtras ? source.fields : [:]
+        for field in definition.fields {
+            guard let value = seed.context.scopes[local]?.bindings[field.name], value != .null else {
+                throw error("\(definition.name).\(field.name) was not initialized", code: .initializationError)
+            }
+            guard field.type.accepts(value) else {
+                throw error("\(definition.name).\(field.name) requires \(field.type.rawValue)", code: .typeError)
+            }
+            fields[.string(field.name)] = value
+        }
+        return StructValue(definition: definition, fields: RecordValue(fields))
+    }
+
+    mutating func structDefaultValue() throws(LanguageError) -> Value {
+        let expression = try expressionOperand(depth: 0)
+        skipWhitespace()
+        guard position == characters.count else {
+            throw error("A struct default requires one value expression")
+        }
+        return try evaluateExpression(expression)
     }
 
     mutating func functionDefinition() throws(LanguageError) -> FunctionValue {
@@ -2245,9 +2561,9 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record: return value.description
+        case .number, .boolean, .array, .tuple, .record, .structure: return value.description
         case .null: return ""
-        case .function, .module, .error, .boundary:
+        case .function, .module, .structType, .error, .boundary:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

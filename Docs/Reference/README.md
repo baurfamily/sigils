@@ -96,6 +96,15 @@ Dot access requires an existing string key; `^@` returns null for a missing key.
 `~` defaults both a missing computed key and a stored null; it does not catch
 an error from missing dot access. Key existence checking is not yet provided.
 
+Structs declare named contracts with `string`, `integer`, and `boolean`
+fields. In `{#Mammal<#(sound:string, legs:integer~4); }`, `sound` is required
+and `legs` may be omitted and defaults to `4`. An omitted typed field without a
+default must be initialized by the seed before `;`.
+`Mammal#(sound: "Bark")` and `#(sound: "Bark") !Mammal` construct the same
+typed value; a bound record also works as `Mammal#attributes`. Explicit casts
+drop extra keys, while direct method dispatch preserves them in `self`.
+Struct values support keyed access and equality within the same struct type.
+
 ## Functions
 
 ```sigils
@@ -189,15 +198,14 @@ Important categories:
 - `stack-index-out-of-bounds`
 - `invalid-stack-index`
 - `type-error`
+- `argument-error`
+- `initialization-error`
 - `undefined-variable`
 - `undefined-field`
 - `unknown-function`
 - `name-lookup-error`
 - `invalid-context`
 - `numeric-overflow`
-
-The spec runner also recognizes the proposed `argument-error` and
-`initialization-error` categories; no current language operation emits them yet.
 
 Preserve first-error behavior and operand ownership when writing new library
 functions. A private function with `<N` must not consume caller inputs until all
@@ -207,7 +215,7 @@ preconditions, including callbacks, validate.
 
 - ordinary string escapes
 - regex and additional string escape/raw forms
-- named structs and typed models
+- struct factories, static methods, and method collision rules
 - structured named call arguments
 - multiple/optional callbacks
 - module spill/selective imports

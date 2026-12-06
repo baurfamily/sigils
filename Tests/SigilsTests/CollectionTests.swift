@@ -213,6 +213,93 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     #expect(Set([left, right]).count == 1)
 }
 
+@Test func structInstancesKeepTheirMethodEnvironmentAcrossSubmissions() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:make<0
+      "captured" ->message
+      {#Thing<#(name:string);
+        {:show message !print name !print}
+      }
+      Thing#(name: "value")
+    }>1
+    !make ->item
+    """)
+    #expect(try interpreter.execute("item !show") == "captured\nvalue\n")
+}
+
+@Test func structMethodsRetainExtraFieldsWithoutShadowingCapturedBindings() throws {
+    var interpreter = Interpreter()
+    let output = try interpreter.execute("""
+    "outer" ->color
+    {#Animal<#(sound:string);
+      {:show color !print self^@"color" !print}
+    }
+    #(sound: "Bark", color: "brown") !show
+    """)
+    #expect(output == "outer\nbrown\n")
+}
+
+@Test func existingStructMethodCallsDoNotRepeatTheSeed() throws {
+    var interpreter = Interpreter()
+    let output = try interpreter.execute("""
+    {#Animal<#(sound:string)
+      "seed" !print
+    ;
+      {:speak sound !print}
+    }
+    Animal#(sound: "Bark") ->animal
+    animal !speak animal !speak
+    """)
+    #expect(output == "seed\nBark\nBark\n")
+}
+
+@Test func structMethodsRejectAFieldThatWouldShadowTheReceiver() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("{#Animal<#(self:string); {:show self !print} }")
+    #expect(result.error?.code == .syntaxError)
+}
+
+@Test func structValuesHashByTypeAndFields() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Animal<#(sound:string); }
+    Animal#(sound: "Bark")
+    #(sound: "Bark") !Animal
+    """)
+    #expect(interpreter.stack.count == 2)
+    #expect(interpreter.stack[0] == interpreter.stack[1])
+    #expect(Set(interpreter.stack).count == 1)
+}
+
+@Test func structDefaultsAreEvaluatedOnlyWhenNeeded() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Animal<#(sound:string~"{{missing}}"); }
+    Animal#(sound: "Bark")
+    """)
+    #expect(interpreter.stack.count == 1)
+    #expect(interpreter.evaluate("Animal#()").error?.code == .undefinedVariable)
+}
+
+@Test func structConstructionWorksInRecordExpressionsAndShortCircuits() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Animal<#(sound:string); }
+    #(pet: Animal#(sound: "Bark")).pet.sound
+    [.false && Animal#(sound: missing).sound]
+    """)
+    #expect(interpreter.stack == [.string("Bark"), .boolean(false)])
+}
+
+@Test func recordLiteralsRemainSeparateAfterNonStructBindings() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("\"value\" ->name name#(key: 1)")
+    #expect(interpreter.stack == [
+        .string("value"), .record(RecordValue([.string("key"): .number(1)])),
+    ])
+}
+
 @Test func collectionAndBoundedCallSteppingMatchesOrdinaryExecution() throws {
     let source = """
     {:sum?<| + }>1

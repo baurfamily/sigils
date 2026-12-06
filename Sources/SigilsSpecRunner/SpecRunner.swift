@@ -89,10 +89,8 @@ public enum SpecRunner {
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
-                    let unsupported = expectedStack.contains(where: \.containsStruct)
-                        ? " (struct stack comparison requires runtime struct support)" : ""
                     differences.append(
-                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))\(unsupported)"
+                        "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))"
                     )
                 }
                 if differences.isEmpty {
@@ -155,17 +153,6 @@ public enum SpecRunner {
             }
         }
 
-        var containsStruct: Bool {
-            switch self {
-            case .structure: return true
-            case .array(let values), .tuple(let values):
-                return values.contains(where: \.containsStruct)
-            case .record(let fields):
-                return fields.contains { $0.key.containsStruct || $0.value.containsStruct }
-            case .scalar: return false
-            }
-        }
-
         func matches(_ actual: Value) -> Bool {
             switch (self, actual) {
             case (.scalar(let expected), _): return expected == actual
@@ -178,6 +165,8 @@ public enum SpecRunner {
                         field.key.matches(key) && field.value.matches(value)
                     }
                 }
+            case (.structure(let name, let expected), .structure(let instance)):
+                return name == instance.name && ExpectedValue.record(expected).matches(.record(instance.fields))
             default: return false
             }
         }

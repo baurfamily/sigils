@@ -43,7 +43,7 @@ bindings unchanged. Function calls have the ownership and side-effect rules
 described below. In the REPL, a structured error value is appended to the stack and the
 next prompt remains available. Its display is `err:<category, line>`; the diagnostic
 also includes a column and message. Scripts do not append the REPL-only error value.
-No try/rescue, automatic continuation, or named struct syntax is implemented yet.
+No try/rescue or automatic continuation is implemented yet.
 
 ## Experimental desktop workspace
 
@@ -148,6 +148,7 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `items <|` | Consume the top array and expand its elements one level onto the stack. |
 | `(1, "two")` | Push one immutable tuple value. `()` and `(1)` are valid. |
 | `#(name: "Ada")` | Push one immutable anonymous record value. |
+| `Pet#(name: "Ada")` | Construct a named struct from a record. |
 | `person.name` | Read an existing named field; a missing field is an error. |
 | `person^@"name"` | Read a record key, producing null if it is missing. |
 | `1 2 ,` | Consume and splice two values into a tuple. |
@@ -859,6 +860,27 @@ Record `^@` is keyed rather than positional: a tuple is an exact key, not a
 slice. Bare `^` is not supported on records, and key-existence checking remains
 undesigned.
 
+Named structs describe typed field contracts:
+
+```sigils
+{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  paws~legs ->paws
+;
+  {:report sound !print paws !print}
+}
+"Bark" ->sound
+Mammal#(sound) ->animal
+animal !report
+```
+
+The seed initializes omitted inputs before a struct is usable. Field types are
+`string`, `integer`, and `boolean`; supplied null or incorrectly typed values
+raise `argument-error`, and fields left unset by the seed raise
+`initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop
+additional keys, while direct method dispatch preserves them in `self`.
+`Mammal#attributes` casts a bound record. Struct equality compares fields of
+the same type. Factories, static methods, and collision rules remain deferred.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.
@@ -875,7 +897,7 @@ a display label; use `.null` for an explicit null literal.
 All quoted strings support `{{...}}` interpolation. The body executes as ordinary
 Sigils on a fresh private stack with the current lexical bindings. It must leave
 exactly one value; caller stack values are not available as body inputs. Numbers,
-strings, booleans, null, arrays, tuples, and records have display forms. A failed body
+strings, booleans, null, arrays, tuples, records, and structs have display forms. A failed body
 leaves no partial string, though explicit output from the body survives. Use
 `{{{` and `}}}` to insert literal braces.
 
@@ -1042,8 +1064,8 @@ Tuples are distinguished from arrays with a one-field mapping. For example,
 element is another tuple.
 Records use a `record` mapping, such as `stack: [{record: {name: "Ada"}}]`;
 mapping order is ignored. YAML explicit keys support tuple and record keys.
-Draft struct expectations use `stack: [{"struct:Mammal": {sound: "Bark"}}]`.
-They cannot match runtime values until struct support is implemented.
+Struct expectations use `stack: [{"struct:Mammal": {sound: "Bark"}}]`, matching
+the struct name and fields independently of field order.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare

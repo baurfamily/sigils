@@ -52,6 +52,13 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func structsHaveTheirOwnStackDisplayType() {
+    let run = ScriptRun.execute("{#Animal<#(sound:string); } Animal Animal#(sound: \"Bark\")")
+    #expect(run.stack.map(\.kind) == ["struct", "struct type"])
+    #expect(run.stack.map(\.text) == ["Animal#(sound: \"Bark\")", "<struct Animal>"])
+    #expect(run.diagnostic == nil)
+}
+
 @Test func scriptImportsResolveAgainstTheOpenedFileDirectory() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("sigils-studio-import-\(UUID().uuidString)")

@@ -166,9 +166,35 @@ func invalidSchemaFails(fields: String) throws {
     """)
     #expect(report.failed == 0)
     #expect(report.lowFailed == 2)
-    #expect(report.results.allSatisfy {
-        $0.contains("struct stack comparison requires runtime struct support")
-    })
+    #expect(report.results.allSatisfy { $0.contains("stack expected") })
+}
+
+@Test func structExpectationsMatchNameAndNestedFields() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: typed instance in an array
+    code: |
+      {#Mammal<#(sound:string); }
+      | Mammal#(sound: "Bark") |<
+    output:
+    stack: [[{"struct:Mammal": {sound: "Bark"}}]]
+    ---
+    name: wrong type name
+    code: |
+      {#Mammal<#(sound:string); }
+      Mammal#(sound: "Bark")
+    output:
+    stack: [{"struct:Dog": {sound: "Bark"}}]
+    ---
+    name: wrong fields
+    code: |
+      {#Mammal<#(sound:string); }
+      Mammal#(sound: "Bark")
+    output:
+    stack: [{"struct:Mammal": {sound: "Meow"}}]
+    """)
+    #expect(report.passed == 1)
+    #expect(report.failed == 2)
+    #expect(report.results.dropFirst().allSatisfy { $0.contains("stack expected") })
 }
 
 @Test(arguments: [

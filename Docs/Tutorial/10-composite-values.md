@@ -1,11 +1,11 @@
 # 10. Composite values and upcoming forms
 
-This chapter covers implemented tuple and anonymous record behavior alongside
+This chapter covers implemented tuples, records, and structs alongside
 composite forms still under design.
 
 ## Overview
 
-This chapter covers tuples and records and previews structured arguments,
+This chapter covers tuples, records, and structs and previews structured arguments,
 callable dispatch, mutable values, and asynchronous execution.
 
 ## Tuples
@@ -64,7 +64,42 @@ keys. Implementations may respect construction order, but it is not guaranteed;
 a numeric selector does not access a field by position. Bare `^` on records
 is not supported.
 
-Named structs and typed models remain under design.
+## Structs
+
+A struct names a field contract and can prepare omitted inputs in a seed:
+
+```sigils
+{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  paws~legs ->paws
+;
+  {:report sound !print paws !print}
+}
+
+"Bark" ->sound
+Mammal#(sound) ->dog
+dog !report
+```
+
+The seed runs between the contract and `;`. A postfix `~` permits an omitted
+input, and `~4` supplies a default; any omitted typed field must be initialized
+before the seed finishes. `string`, `integer`, and `boolean` are supported field
+types. A supplied `.null` is not a valid value for these types.
+
+`Mammal#(sound)` is shorthand for `#(sound) !Mammal`. If `attributes` is a
+bound record, `Mammal#attributes` is shorthand for `attributes !Mammal`.
+Explicit casting constructs a new typed value and drops keys outside the
+contract; it does not change the original record.
+
+Direct method dispatch can prepare a matching record without discarding its
+extra keys. Methods see declared fields as bindings and the prepared receiver
+as `self`; structs with methods cannot declare a field named `self`. A seed
+runs whenever a conversion is needed, including repeated
+calls on the original record. Calls on an already matching struct do not
+re-run its seed. A supplied value of the wrong type raises `argument-error`;
+an uninitialized field after the seed raises `initialization-error`.
+
+Same-type structs compare by completed fields. Factory overloads, static
+methods, and method collision rules remain under design.
 
 ## Structured call arguments
 
@@ -87,7 +122,7 @@ A later binding model may hold more than one clause:
 - value pattern
 - runtime type
 
-No dispatch, rebinding, or overload behavior is implemented yet.
+General callable overload and rebinding behavior is not implemented yet.
 
 ## Async and mutable values
 
@@ -129,6 +164,7 @@ coexist with current receiver-first calls.
 
 - [String design notes](../../Spec/strings.md)
 - [Anonymous record specs](../../Spec/TestCases/09.00-anonymous-records.yml)
+- [Struct contract specs](../../Spec/TestCases/09.01-struct-contracts.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

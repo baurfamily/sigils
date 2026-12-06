@@ -19,6 +19,8 @@ change meaning when separated or combined.
 | `^` | `"hello"^` | expose/raise a value into its sequence components |
 | `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
+| `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
+| `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
 | `{}` | `{ 1 2 + }` | capture executable text as a callable value |
 | `{:name` | `{:double<1 2 * }>1` | exported root definition |
 | `<N` | `{<2 + }>1` | take N private inputs |

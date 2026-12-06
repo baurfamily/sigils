@@ -15,9 +15,11 @@ Result: `7`.
 ## Value model
 
 - `5`, `12.2`, `-8` — `Double`-backed numbers
-- `"text"` — single-line UTF-8 string
+- `"text"` — single-line string with `{{...}}` interpolation
+- `"""` text `"""` — indentation-normalized multiline string
 - `.true`, `.false`, `.null` — boolean/null values
 - `| 1 2 |<` — array
+- `(1, "two")` — immutable tuple
 - `{ ... }` — closure/function value
 - imported modules are opaque namespaced values
 - `|` is structural stack data, not a storable language value
@@ -25,6 +27,10 @@ Result: `7`.
 Strings are opaque scalar values until sequence access with `^`. `^` decomposes
 a string into extended-grapheme-cluster strings; there is no separate character
 type.
+
+Interpolation executes an isolated mini-program with lexical access but no caller
+stack inputs. It must return exactly one value. Triple braces insert literal
+handlebars.
 
 ## Execution model
 
@@ -53,6 +59,9 @@ type.
 | `?@index` | copy stack entry to top |
 | `^` | materialize string/array as a sequence array |
 | `^@index` | select sequence element left-to-right; `0` is first |
+| `@(start, width)` | move stack slice using signed width |
+| `^@(start, width)` | materialize a sequence slice as one array |
+| `,` | splice two values into an immutable tuple |
 
 ## Collections and sequences
 
@@ -66,6 +75,11 @@ items^@1            # 2
 Arrays contain mixed `Value`s, retain value snapshots, and remain single stack
 entries. Nested arrays are explicit. Array values cannot be passed to `!print`;
 indexing a sequence first still produces an ordinary printable scalar.
+
+Tuples preserve fixed ordered snapshots and can be constructed inline or with
+postfix comma. `^` and `^@` treat them as sequences. Equal-arity tuples add
+elementwise, scalar multiplication scales recursively, and tuple multiplication
+computes a flat numeric dot product.
 
 ## Functions
 
@@ -173,9 +187,8 @@ preconditions, including callbacks, validate.
 ## Deferred surfaces
 
 - ordinary string escapes
-- broader `repeat`/`split`/`slice` APIs
-- regex and interpolation
-- tuples, records, and structs
+- regex and additional string escape/raw forms
+- records and structs
 - structured named call arguments
 - multiple/optional callbacks
 - module spill/selective imports

@@ -72,14 +72,26 @@ All indexing and length behavior is grapheme-aware.
 | `startsWith` | source, prefix → boolean |
 | `endsWith` | source, suffix → boolean |
 | `contains` | source, needle → boolean |
+| `index` | source, needle → first index or null |
+| `lastIndex` | source, needle → last index or null |
+| `indexes` | source, needle → array of all overlapping starts |
+| `repeat` | source, whole nonnegative count → string |
+| `split` | source, separator → string array |
+| `slice` | source, start, signed width → string |
 
 ```sigils
 "é" !strings:length
 | "one" "two" |< "-" !strings:join
 "hello" "ell" !strings:contains
+"hello" "l" !strings:indexes
+"-" 4 !strings:repeat
+"a-b-c" "-" !strings:split
+"hello" 1 3 !strings:slice
 ```
 
-String results are ordinary strings. There is no separate grapheme type.
+Search positions, split fields, and slices respect grapheme boundaries. Empty
+needles match at every boundary, and split preserves empty leading/internal/trailing
+fields. An empty separator decomposes the source into grapheme strings.
 
 ## Discovery and testing
 

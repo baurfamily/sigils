@@ -1,0 +1,85 @@
+# Proposed tuple value behavior. Tuples are immutable ordered snapshots.
+# A lone parenthesized value is a one-element tuple; () is the empty tuple.
+---
+name: an empty parenthesized value constructs an empty tuple
+confidence: medium
+code: |
+  ()
+output:
+stack: [{tuple: []}]
+---
+name: a parenthesized singleton constructs a tuple without a trailing comma
+confidence: medium
+commentary: |
+  A closing parenthesis terminates a one-element tuple unambiguously. No
+  trailing comma is required.
+code: |
+  (1)
+output:
+stack: [{tuple: [1]}]
+---
+name: comma separated parenthesized values construct a tuple
+confidence: medium
+code: |
+  (1, "two", .null, .true, .false)
+output:
+stack: [{tuple: [1, "two", null, true, false]}]
+---
+name: tuple literals can nest
+confidence: medium
+code: |
+  (1, (2, 3), ())
+output:
+stack: [{tuple: [1, {tuple: [2, 3]}, {tuple: []}]}]
+---
+name: tuple elements may be existing expression values
+confidence: medium
+commentary: |
+  Tuple elements use ordinary value expressions: scalar literals, variable
+  reads, bracketed expressions, and nested tuple literals. They do not execute
+  arbitrary stack instructions as part of construction.
+code: |
+  2 ->item
+  (item, [1 < 2], (item))
+output:
+stack: [{tuple: [2, true, {tuple: [2]}]}]
+---
+name: a stored tuple is an immutable value snapshot
+confidence: medium
+code: |
+  1 ->item
+  (item, 2) ->tuple
+  9 ->item
+  tuple
+output:
+stack: [{tuple: [1, 2]}]
+---
+name: tuple equality is recursive and order sensitive
+confidence: medium
+code: |
+  (1, (2, "three"), .true) (1, (2, "three"), .true) ==
+  (1, 2) (2, 1) ==
+output:
+stack: [true, false]
+---
+name: tuple printing displays its elements in order
+confidence: medium
+code: |
+  (1, "two", (3, .null)) !print
+output: |
+  (1, "two", (3, null))
+stack:
+---
+name: tuples and arrays are distinct value types
+confidence: medium
+code: |
+  (1, 2) | 1 2 |< ==
+error: type-error
+stack: [{tuple: [1, 2]}, [1, 2]]
+---
+name: tuple construction rejects unseparated values
+confidence: medium
+code: |
+  (1 2)
+error: syntax-error
+stack:

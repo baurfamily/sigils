@@ -131,6 +131,8 @@ navigation and the approved `!stack:clear` operation are still pending.
 | --- | --- |
 | `5`, `12.2`, `-8`, `0.1` | Push a number onto the stack. |
 | `"hello, world"` | Push a single-line, double-quoted string. |
+| `"Hello, {{name}}"` | Interpolate one private result into a string. |
+| `"""` newline-delimited text `"""` | Push an indentation-normalized multiline string. |
 | `.true`, `.false`, `.null` | Push a boolean or the existing null value. |
 | `1 4 +` | Push both numbers; `+` consumes them and pushes their sum. |
 | `4 1 -`, `2 3 *`, `8 2 /` | Subtract, multiply, or divide the top two stack values. |
@@ -139,12 +141,17 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `5 ->x` | Consume the top value and store it in variable `x`. |
 | `5 ?->x` | Inspect the top value and store it in `x` without removing it. |
 | `x` | Push the current stored value without consuming or modifying the binding. |
+| `@(1, 3)` | Consume an indexed stack slice in selector traversal order. |
 | `|` | Put a structural boundary on the stack. |
 | `| 1 2 |<` | Consume the segment and boundary, pushing one array `[1, 2]`. |
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
+| `items <|` | Consume the top array and expand its elements one level onto the stack. |
+| `(1, "two")` | Push one immutable tuple value. `()` and `(1)` are valid. |
+| `1 2 ,` | Consume and splice two values into a tuple. |
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
 | `"hello"^@1` | Select sequence element 1 from the left; arrays use the same syntax. |
+| `"hello"^@(1, 3)` | Select a sequence slice as one array. |
 | Spaces and newlines | Separate instructions; `1 4+` also works. |
 
 Outside bracketed expressions, binary operators are postfix and consume only the top two existing stack values:
@@ -480,6 +487,13 @@ variable scope. `|<` collects back to the nearest marker and pushes one array.
 `|< ->name`. Destinations must be attached and accept the existing `:name` and
 `::name` lexical prefixes.
 
+`<|` expands one top array value onto the surrounding stack. Expansion preserves
+element order, is only one level deep, and does not recreate a structural
+boundary consumed by an earlier collection. Open a fresh boundary before
+expansion when a separate segment is required. Empty arrays are consumed without
+adding values; non-array values and missing operands produce errors without
+changing the current segment.
+
 Collection preserves bottom-to-top order and consumes its marker. Without a
 marker it collects the entire stack; an empty source produces an empty array.
 Arrays are single values, can contain mixed values and closures, and retain
@@ -519,6 +533,11 @@ decompose into ordinary one-grapheme strings using extended grapheme clusters,
 so combining marks and multi-scalar emoji remain together. Arrays retain their
 element order. Invalid indexes and non-sequence operands leave the source
 unchanged.
+
+The standard `strings` library adds grapheme-aware `index`, `lastIndex`,
+`indexes`, `repeat`, `split`, and `slice` alongside the existing
+`length`, `isEmpty`, `reverse`, `join`, `startsWith`, `endsWith`, and `contains`.
+Absent searches return `.null`; split preserves empty fields.
 
 ### Loops and carried state
 
@@ -799,6 +818,30 @@ reported separately and non-blocking.
 Invalid or out-of-bounds access leaves stack entries untouched. Reads from an empty
 stack are out of bounds; indexed writes without a source report stack underflow.
 
+Tuple selectors use `(start, width)` for stack and sequence access. Stack starts
+follow scalar `@` coordinates; positive widths move toward deeper indices and
+negative widths move toward shallower ones. All positions resolve against the
+original stack before any values move, and selected values append in traversal
+order. `?@(start, width)` copies instead of consuming. Zero width selects nothing.
+
+Sequence slices use the source's ordinary left-based indexes and `^@` returns one
+array. Width sign determines whether indexes increase or decrease, including for
+strings, arrays, and tuples. Crossing an edge reports `stack-index-out-of-bounds`
+atomically.
+
+Tuples are immutable, ordered value snapshots. Parentheses construct tuples
+directly; commas separate their expressions, and both `()` and `(1)` are valid.
+Postfix comma consumes two values and splices tuples one level while treating
+other values as singleton elements. At an empty or singleton boundary, comma uses
+the boundary position to construct `()` or `(1)`, respectively; otherwise an
+unused boundary remains in place.
+
+Tuple values support printing, recursive equality, and sequence access. `^`
+materializes their elements as an array, and `<|` remains array-only.
+Tuple arithmetic treats equal-arity `+` as recursive elementwise addition.
+Scalar `*` scales recursively, while tuple `*` tuple computes a flat numeric dot
+product. Shape and component failures are atomic `type-error`s.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.
@@ -812,10 +855,20 @@ concatenation treats it as empty text. `!print` consumes null without emitting a
 bytes, including a newline. The REPL displays null stack entries as `null`; this is
 a display label; use `.null` for an explicit null literal.
 
-Strings currently contain literal text only: escapes, interpolation, smart quotes,
-single quotes, and alternative delimiters are not implemented. Comments,
-tuples, records, and other arithmetic operators remain
-unimplemented pending confirmed cases and design decisions.
+All quoted strings support `{{...}}` interpolation. The body executes as ordinary
+Sigils on a fresh private stack with the current lexical bindings. It must leave
+exactly one value; caller stack values are not available as body inputs. Numbers,
+strings, booleans, null, arrays, and tuples have display forms. A failed body
+leaves no partial string, though explicit output from the body survives. Use
+`{{{` and `}}}` to insert literal braces.
+
+Triple-quoted strings begin and end on their own aligned indentation. The opening
+and closing newlines are structural, and the opener's indentation is removed from
+every content line while additional indentation remains. Interpolation and literal
+brace escaping work in both string forms. Ordinary text is still single-line, but
+an interpolation body may span lines. Backslash escapes, smart quotes, single
+quotes, and other alternate delimiters remain unimplemented. Records and other
+arithmetic operators remain pending.
 
 ## Samples
 
@@ -923,9 +976,9 @@ operations. It returns one array of groups and preserves empty groups:
 
 The script leaves these three result arrays on the stack. It deliberately
 processes the entire source, switching groups rather than stopping at a separator.
-This is a sample policy, not a finalized built-in splitting API.
 Run it with `swift run sigils run Samples/Batching/split-on-five.sigils`, or open it in
-Studio to inspect the arrays; array printing remains unsupported.
+Studio to inspect the numeric grouping arrays. This sample groups array values;
+string separators use `!strings:split`.
 
 ## YAML behavior cases
 
@@ -967,6 +1020,9 @@ A null entry *inside* a stack sequence is a null value: `stack: [null]` expects 
 entry, unlike `stack: []` or a null `stack` field, which expect no entries.
 Boolean expectations use YAML `true`/`false`, not `.true`/`.false`:
 `stack: [true, false, null, "true"]` distinguishes both booleans from the string.
+Tuples are distinguished from arrays with a one-field mapping. For example,
+`stack: [{tuple: [1, "two", {tuple: [3]}]}]` expects an outer tuple whose third
+element is another tuple.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare

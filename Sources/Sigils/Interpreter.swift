@@ -9,6 +9,7 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
     case module(ModuleValue)
     case boolean(Bool)
     case array([Value])
+    case tuple([Value])
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -34,6 +35,11 @@ public enum Value: Equatable, Sendable, CustomStringConvertible {
                 if case .string(let text) = element { return String(reflecting: text) }
                 return element.description
             }.joined(separator: ", ") + "]"
+        case .tuple(let elements):
+            return "(" + elements.map { element in
+                if case .string(let text) = element { return String(reflecting: text) }
+                return element.description
+            }.joined(separator: ", ") + ")"
         case .boundary:
             return "|"
         }
@@ -184,10 +190,8 @@ public struct ExecutionSession: Sendable {
         let start = parser.locations[parser.position]
         var emitted = ""
         do {
-            try parser.instruction(output: &emitted)
-        } catch {
-            self.error = error
-        }
+            try parser.executeInstruction(output: &emitted)
+        } catch { self.error = error }
         lastInstruction = SourceSpan(start: start, end: parser.locations[parser.position])
         output += emitted
         return ExecutionResult(output: emitted, error: error)
@@ -208,6 +212,11 @@ fileprivate enum LoopTransfer: Sendable {
         case .stop(let target), .restart(let target): return target
         }
     }
+}
+
+fileprivate enum IndexSelector {
+    case scalar(Double)
+    case slice(start: Double, width: Double)
 }
 
 fileprivate struct Parser: Sendable {
@@ -231,6 +240,7 @@ fileprivate struct Parser: Sendable {
     var controlDepth = 0
     var loops: [LoopFrame] = []
     var loopTransfer: LoopTransfer?
+    var pendingOutput = ""
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -265,6 +275,14 @@ fileprivate struct Parser: Sendable {
         return next < characters.count ? next : nil
     }
 
+    mutating func executeInstruction(output: inout String) throws(LanguageError) {
+        defer {
+            output += pendingOutput
+            pendingOutput = ""
+        }
+        try instruction(output: &output)
+    }
+
     mutating func instruction(output: inout String) throws(LanguageError) {
         switch characters[position] {
         case ".", "[", "{", ":":
@@ -272,6 +290,8 @@ fileprivate struct Parser: Sendable {
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
+            } else if try looksLikeTupleLiteral() {
+                stack.append(try tupleLiteral(depth: 0))
             } else {
                 try loop(segmentInput: false, output: &output)
             }
@@ -307,9 +327,13 @@ fileprivate struct Parser: Sendable {
             try loop(segmentInput: true, output: &output)
         case "|":
             try collectSegment()
+        case ",":
+            try composeTuple()
         case "&" where position + 1 < characters.count
             && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
             try importLibrary()
+        case "<" where position + 1 < characters.count && characters[position + 1] == "|":
+            try expandArray()
         case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
@@ -581,6 +605,38 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func expandArray() throws(LanguageError) {
+        position += 2
+        guard stack.segmentCount > 0 else {
+            throw error("Array expansion needs a value on the stack", code: .stackUnderflow)
+        }
+        guard case .array(let elements) = stack[stack.count - 1] else {
+            throw error("Array expansion requires an array", code: .typeError)
+        }
+        stack.removeLast()
+        stack.append(contentsOf: elements)
+    }
+
+    mutating func composeTuple() throws(LanguageError) {
+        position += 1
+        let available = stack.segmentCount
+        if available >= 2 {
+            let right = stack.removeLast()
+            let left = stack.removeLast()
+            stack.append(.tuple(tupleElements(left) + tupleElements(right)))
+        } else if stack.segmentStart > 0 {
+            stack.append(.tuple(stack.takeSegment(consuming: true)))
+        } else {
+            throw error("Tuple construction needs two values or a stack boundary",
+                        code: .stackUnderflow)
+        }
+    }
+
+    func tupleElements(_ value: Value) -> [Value] {
+        if case .tuple(let elements) = value { return elements }
+        return [value]
+    }
+
     mutating func storageDestination() throws(LanguageError) -> (name: String, scope: Int) {
         guard position < characters.count,
               isIdentifierStart(characters[position]) || characters[position] == ":" else {
@@ -628,20 +684,29 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func accessStack(consuming: Bool) throws(LanguageError) {
-        let index = try stackIndex()
-        let position = try stackPosition(index, count: stack.count)
-        let value = stack[position]
-        if consuming { stack.remove(at: position) }
-        stack.append(value)
+        switch try stackIndexSelector() {
+        case .scalar(let index):
+            let position = try stackPosition(index, count: stack.count)
+            let value = stack[position]
+            if consuming { stack.remove(at: position) }
+            stack.append(value)
+        case .slice(let start, let width):
+            let positions = try stackSlicePositions(start: start, width: width)
+            let values = positions.map { stack[$0] }
+            if consuming {
+                for position in positions.sorted(by: >) { stack.remove(at: position) }
+            }
+            stack.append(contentsOf: values)
+        }
     }
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
-        let index: Double?
+        let selector: IndexSelector?
         if position < characters.count, characters[position] == "@" {
-            index = try stackIndex()
+            selector = try stackIndexSelector()
         } else {
-            index = nil
+            selector = nil
         }
         guard let source = stack.last else {
             throw error("Sequence access needs a value on the stack", code: .stackUnderflow)
@@ -651,18 +716,28 @@ fileprivate struct Parser: Sendable {
         switch source {
         case .array(let array):
             elements = array
+        case .tuple(let tuple):
+            elements = tuple
         case .string(let string):
             elements = string.map { .string(String($0)) }
         default:
-            throw error("Sequence access requires a string or array", code: .typeError)
+            throw error("Sequence access requires a string, array, or tuple", code: .typeError)
         }
 
         let result: Value
-        if let index {
-            guard let position = Int(exactly: index), elements.indices.contains(position) else {
-                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+        if let selector {
+            switch selector {
+            case .scalar(let index):
+                guard let position = Int(exactly: index), elements.indices.contains(position) else {
+                    throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+                }
+                result = elements[position]
+            case .slice(let start, let width):
+                let indexes = try sequenceSliceIndexes(
+                    start: start, width: width, count: elements.count
+                )
+                result = .array(indexes.map { elements[$0] })
             }
-            result = elements[position]
         } else {
             result = .array(elements)
         }
@@ -671,6 +746,14 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func stackIndex() throws(LanguageError) -> Double {
+        let selector = try stackIndexSelector()
+        guard case .scalar(let index) = selector else {
+            throw error("This operation requires a scalar index", code: .typeError)
+        }
+        return index
+    }
+
+    mutating func stackIndexSelector() throws(LanguageError) -> IndexSelector {
         position += 1
         guard position < characters.count, !characters[position].isWhitespace else {
             throw error("Attach an index to @")
@@ -679,14 +762,89 @@ fileprivate struct Parser: Sendable {
         if isIdentifierStart(characters[position]) || characters[position] == ":" {
             let reference = try scopedName()
             value = try variable(named: reference.name, in: reference.scope)
+        } else if characters[position] == "(" {
+            value = try tupleLiteral(depth: 0)
         } else {
             value = try scalar()
         }
-        guard case .number(let number) = value, number.isFinite,
-              number.rounded(.towardZero) == number else {
+        switch value {
+        case .number(let number):
+            return .scalar(try wholeIndex(number))
+        case .tuple(let values):
+            guard values.count == 2 else {
+                throw error("Slice selectors require two elements", code: .typeError)
+            }
+            guard case .number(let start) = values[0],
+                  case .number(let width) = values[1] else {
+                throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+            }
+            return .slice(start: try wholeIndex(start), width: try wholeIndex(width))
+        default:
+            throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+    }
+
+    func wholeIndex(_ number: Double) throws(LanguageError) -> Double {
+        guard number.isFinite, number.rounded(.towardZero) == number else {
             throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
         }
         return number
+    }
+
+    func stackSlicePositions(start: Double, width: Double) throws(LanguageError) -> [Int] {
+        let startPosition = try stackPosition(start, count: stack.count)
+        let normalizedStart = stack.count - 1 - startPosition
+        guard let width = Int(exactly: width) else {
+            throw error("Stack indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+        guard width.magnitude <= UInt(stack.segmentCount) else {
+            throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
+        }
+        let magnitude = Int(width.magnitude)
+        if magnitude == 0 { return [] }
+        let direction = width > 0 ? 1 : -1
+        var positions: [Int] = []
+        for offset in 0..<magnitude {
+            let normalized = normalizedStart + direction * offset
+            guard normalized >= 0, normalized < stack.segmentCount else {
+                throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            let position = stack.count - 1 - normalized
+            guard position >= stack.segmentStart else {
+                throw error("Indexed access across a boundary is not supported yet",
+                            code: .typeError)
+            }
+            positions.append(position)
+        }
+        return positions
+    }
+
+    func sequenceSliceIndexes(
+        start: Double, width: Double, count: Int
+    ) throws(LanguageError) -> [Int] {
+        guard let start = Int(exactly: start), let width = Int(exactly: width) else {
+            throw error("Sequence indices must be finite whole numbers", code: .invalidStackIndex)
+        }
+        if width == 0 {
+            guard start >= 0, start <= count else {
+                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            return []
+        }
+        guard width.magnitude <= UInt(count) else {
+            throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+        }
+        let direction = width > 0 ? 1 : -1
+        let magnitude = Int(width.magnitude)
+        var indexes: [Int] = []
+        for offset in 0..<magnitude {
+            let index = start + direction * offset
+            guard index >= 0, index < count else {
+                throw error("Sequence index is out of bounds", code: .stackIndexOutOfBounds)
+            }
+            indexes.append(index)
+        }
+        return indexes
     }
 
     func stackPosition(_ index: Double, count: Int) throws(LanguageError) -> Int {
@@ -863,7 +1021,7 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.instruction(output: &libraryOutput)
+            try child.executeInstruction(output: &libraryOutput)
         }
         var table: [String: Value] = [:]
         for exported in child.exportedNames {
@@ -966,6 +1124,51 @@ fileprivate struct Parser: Sendable {
     }
 
     func evaluateOperation(_ operation: BinaryOperation, left: Value, right: Value) throws(LanguageError) -> Value {
+        if case .tuple(let lhs) = left, case .tuple(let rhs) = right {
+            switch operation {
+            case .add:
+                guard lhs.count == rhs.count else {
+                    throw error("Tuple addition requires equal arity", code: .typeError)
+                }
+                var elements: [Value] = []
+                for index in lhs.indices {
+                    elements.append(try evaluateOperation(.add, left: lhs[index], right: rhs[index]))
+                }
+                return .tuple(elements)
+            case .multiply:
+                guard lhs.count == rhs.count else {
+                    throw error("Tuple dot product requires equal arity", code: .typeError)
+                }
+                var sum = Value.number(0)
+                for index in lhs.indices {
+                    if case .tuple = lhs[index] {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    if case .tuple = rhs[index] {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    let product = try evaluateOperation(.multiply, left: lhs[index], right: rhs[index])
+                    guard case .number = product else {
+                        throw error("Tuple dot product requires scalar numeric components",
+                                    code: .typeError)
+                    }
+                    sum = try evaluateOperation(.add, left: sum, right: product)
+                }
+                return sum
+            case .equal, .notEqual:
+                return .boolean(operation == .equal ? lhs == rhs : lhs != rhs)
+            default:
+                break
+            }
+        }
+        if operation == .multiply, case .tuple = left {
+            return try scaleTuple(left, by: right)
+        }
+        if operation == .multiply, case .tuple = right {
+            return try scaleTuple(right, by: left)
+        }
         switch operation {
         case .add: return try evaluate("+", left: left, right: right)
         case .subtract: return try evaluate("-", left: left, right: right)
@@ -998,13 +1201,28 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func scaleTuple(_ tuple: Value, by scalar: Value) throws(LanguageError) -> Value {
+        guard case .tuple(let elements) = tuple else {
+            preconditionFailure("Tuple scaling requires a tuple")
+        }
+        var scaled: [Value] = []
+        for element in elements {
+            if case .tuple = element {
+                scaled.append(try scaleTuple(element, by: scalar))
+            } else {
+                scaled.append(try evaluateOperation(.multiply, left: element, right: scalar))
+            }
+        }
+        return .tuple(scaled)
+    }
+
     func booleanValue(_ value: Value) throws(LanguageError) -> Value {
         switch value {
         case .boolean: return value
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .boundary, .module:
+        case .function, .error, .array, .tuple, .boundary, .module:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -1015,6 +1233,7 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         if characters[position] == "[" { return try bracketedExpression(depth: depth) }
+        if characters[position] == "(" { return .literal(try tupleLiteral(depth: depth), start) }
         if characters[position] == "." { return .dot(try dotName(), start) }
         if isIdentifierStart(characters[position]) || characters[position] == ":" {
             var scopeDepth = 0
@@ -1029,6 +1248,74 @@ fileprivate struct Parser: Sendable {
             return .reference(identifier(), scopeDepth, start)
         }
         return .literal(try scalar(), start)
+    }
+
+    mutating func looksLikeTupleLiteral() throws(LanguageError) -> Bool {
+        let end = try balancedEnd(from: position)
+        if end + 1 < characters.count, characters[end + 1] == ">" { return false }
+
+        var cursor = position + 1
+        while cursor < end, characters[cursor].isWhitespace { cursor += 1 }
+        if cursor == end { return true }
+
+        var delimiterDepth = 0
+        let loopCharacters: Set<Character> = [
+            "+", "-", "*", "/", "<", ">", "=", "&", "!", "?", "@", "^", "{", "|", ";",
+        ]
+        while cursor < end {
+            let character = characters[cursor]
+            if characterStartsWithQuote(character) {
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated tuple string")
+                }
+                cursor = literalEnd + 1
+                continue
+            }
+            if character == "(" || character == "[" {
+                delimiterDepth += 1
+            } else if character == ")" || character == "]" {
+                delimiterDepth -= 1
+            } else if delimiterDepth == 0 {
+                if character == "," { return true }
+                if character == "-", cursor + 1 < end,
+                   isDigit(characters[cursor + 1]) {
+                    cursor += 1
+                    continue
+                }
+                if loopCharacters.contains(character) { return false }
+            }
+            cursor += 1
+        }
+        return true
+    }
+
+    mutating func tupleLiteral(depth: Int) throws(LanguageError) -> Value {
+        guard depth < 128 else { throw error("Tuple nesting exceeds 128 levels") }
+        position += 1
+        skipWhitespace()
+        var elements: [Value] = []
+        if position < characters.count, characters[position] == ")" {
+            position += 1
+            return .tuple(elements)
+        }
+        while true {
+            let expression = try expressionOperand(depth: depth + 1)
+            elements.append(try evaluateExpression(expression))
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" {
+                position += 1
+                return .tuple(elements)
+            }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Tuple elements must be separated by commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing tuple comma requires a value")
+            }
+        }
     }
 
     mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -1102,12 +1389,10 @@ fileprivate struct Parser: Sendable {
         while cursor < characters.count {
             let character = characters[cursor]
             if characterStartsWithQuote(character) {
-                cursor += 1
-                while cursor < characters.count, characters[cursor] != "\"" {
-                    guard !characters[cursor].isNewline else { throw error("Quoted strings must be on one line") }
-                    cursor += 1
+                guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated string")
                 }
-                guard cursor < characters.count else { throw error("Unterminated quoted string") }
+                cursor = end
             } else if pending.last == "}", character != "{", character != "}" {
                 // Function-body instruction syntax remains lazy, as before.
             } else if let closer = closers[character] {
@@ -1142,7 +1427,7 @@ fileprivate struct Parser: Sendable {
         while loopTransfer == nil, let next = nextPosition, next < range.upperBound {
             position = next
             instructionStart = next
-            try instruction(output: &output)
+            try executeInstruction(output: &output)
         }
     }
 
@@ -1207,9 +1492,11 @@ fileprivate struct Parser: Sendable {
         var cursor = start
         while cursor < end {
             if characterStartsWithQuote(characters[cursor]) {
-                cursor += 1
-                while cursor < end, characters[cursor] != "\"" { cursor += 1 }
-                cursor += 1
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated string in loop body")
+                }
+                cursor = literalEnd + 1
                 continue
             }
             switch characters[cursor] {
@@ -1534,7 +1821,7 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.instruction(output: &output)
+            try child.executeInstruction(output: &output)
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
     }
@@ -1642,20 +1929,7 @@ fileprivate struct Parser: Sendable {
     mutating func scalar() throws(LanguageError) -> Value {
         guard position < characters.count else { throw error("Expected a value") }
         if characterStartsWithQuote(characters[position]) {
-            let opening = characters[position]
-            position += 1
-            let start = position
-            while position < characters.count, characters[position] != "\"" {
-                guard !characters[position].isNewline else {
-                    throw error("Quoted strings must be on one line")
-                }
-                position += 1
-            }
-            guard position < characters.count else { throw error("Unterminated string") }
-            let initialScalars = opening.unicodeScalars.dropFirst()
-            let value = String(initialScalars) + String(characters[start..<position])
-            position += 1
-            return .string(value)
+            return .string(try stringLiteral())
         }
 
         let start = position
@@ -1678,6 +1952,202 @@ fileprivate struct Parser: Sendable {
             throw error("Number is outside the supported range")
         }
         return .number(value)
+    }
+
+    mutating func stringLiteral() throws(LanguageError) -> String {
+        if startsWithTripleQuote(characters, at: position) {
+            return try multilineStringLiteral()
+        }
+        let opening = characters[position]
+        position += 1
+        return String(opening.unicodeScalars.dropFirst())
+            + (try interpolatedText(quoted: true, allowNewlines: false))
+    }
+
+    mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {
+        var text = ""
+        while position < characters.count {
+            if quoted, characters[position] == "\"" {
+                position += 1
+                return text
+            }
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "{" }) {
+                text += "{{"
+                position += 3
+                continue
+            }
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "}" }) {
+                text += "}}"
+                position += 3
+                continue
+            }
+            if position + 1 < characters.count,
+               characters[position] == "{", characters[position + 1] == "{" {
+                text += try interpolate()
+                continue
+            }
+            if characters[position].isNewline, !allowNewlines {
+                throw error("Quoted strings must be on one line")
+            }
+            text.append(characters[position])
+            position += 1
+        }
+        if quoted { throw error("Unterminated string") }
+        return text
+    }
+
+    mutating func interpolate() throws(LanguageError) -> String {
+        let opening = position
+        position += 2
+        let bodyStart = position
+        let closing = try interpolationEnd(from: opening)
+        let bodyEnd = closing - 1
+        let body = FunctionBody(
+            characters: Array(characters[bodyStart..<bodyEnd]),
+            locations: Array(locations[bodyStart...bodyEnd]),
+            base: importBase
+        )
+        var child = Parser(
+            body: body, stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        var output = ""
+        defer {
+            context = child.context
+            pendingOutput += output
+        }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            try child.executeInstruction(output: &output)
+        }
+        guard !child.stack.values.isEmpty else {
+            throw error("Interpolation must produce one result", code: .stackUnderflow)
+        }
+        guard child.stack.count == 1, child.stack.segmentStart == 0 else {
+            throw error("Interpolation must produce exactly one result", code: .typeError)
+        }
+        position = closing + 1
+        return try interpolationDescription(child.stack[0])
+    }
+
+    func interpolationEnd(from opening: Int) throws(LanguageError) -> Int {
+        var pending: [Character] = []
+        var cursor = opening + 2
+        while cursor < characters.count {
+            if characterStartsWithQuote(characters[cursor]) {
+                guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated string in interpolation")
+                }
+                cursor = end + 1
+                continue
+            }
+            if pending.isEmpty, cursor + 1 < characters.count,
+               characters[cursor] == "}", characters[cursor + 1] == "}" {
+                return cursor + 1
+            }
+            switch characters[cursor] {
+            case "{", "[", "(":
+                pending.append(["{": "}", "[": "]", "(": ")"][characters[cursor]]!)
+            case "}", "]", ")":
+                guard pending.popLast() == characters[cursor] else {
+                    throw error("Mismatched closing delimiter")
+                }
+            default:
+                break
+            }
+            cursor += 1
+        }
+        throw error("Unterminated string interpolation")
+    }
+
+    func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
+        switch value {
+        case .string(let text): return text
+        case .number, .boolean, .array, .tuple: return value.description
+        case .null: return ""
+        case .function, .module, .error, .boundary:
+            throw error("This value cannot be interpolated", code: .typeError)
+        }
+    }
+
+    mutating func multilineStringLiteral() throws(LanguageError) -> String {
+        let openingColumn = locations[position].column
+        position += 3
+        guard position < characters.count, characters[position].isNewline else {
+            throw error("A multiline string opener requires a newline")
+        }
+        position += 1
+
+        var contentCharacters: [Character] = []
+        var contentLocations: [SourceLocation] = []
+        var hasContentLine = false
+        var foundClosingDelimiter = false
+        while position < characters.count {
+            let lineStart = position
+            var lineEnd = position
+            while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+            let indentation = openingColumn - 1
+            let hasClosingIndent = lineEnd - lineStart >= indentation
+                && characters[lineStart..<(lineStart + indentation)].allSatisfy({ $0 == " " })
+            if hasClosingIndent,
+               lineStart + indentation + 2 < characters.count,
+               startsWithTripleQuote(characters, at: lineStart + indentation),
+               characters[(lineStart + indentation + 3)..<lineEnd]
+                   .allSatisfy({ $0 == " " || $0 == "\t" }) {
+                position = lineStart + indentation + 3
+                while position < characters.count, characters[position] != "\n",
+                      characters[position] != "\r" {
+                    position += 1
+                }
+                foundClosingDelimiter = true
+                break
+            }
+
+            let line = characters[lineStart..<lineEnd]
+            if hasContentLine {
+                contentCharacters.append("\n")
+                contentLocations.append(locations[lineStart])
+            }
+            hasContentLine = true
+            if !line.allSatisfy({ $0.isWhitespace }) {
+                guard line.count >= indentation,
+                      characters[lineStart..<(lineStart + indentation)].allSatisfy({ $0 == " " }) else {
+                    throw error("Multiline string indentation is shorter than its opener")
+                }
+                for index in (lineStart + indentation)..<lineEnd {
+                    contentCharacters.append(characters[index])
+                    contentLocations.append(locations[index])
+                }
+            }
+            if lineEnd >= characters.count {
+                throw error("Unterminated multiline string")
+            }
+            position = lineEnd + 1
+        }
+        guard foundClosingDelimiter else { throw error("Unterminated multiline string") }
+
+        var child = Parser(
+            body: FunctionBody(
+                characters: contentCharacters,
+                locations: contentLocations.isEmpty
+                    ? [locations[max(0, position - 3)]]
+                    : contentLocations,
+                base: importBase
+            ),
+            stack: EvaluationStack([]), context: context, scopeID: scopeID
+        )
+        do {
+            let text = try child.interpolatedText(quoted: false, allowNewlines: true)
+            context = child.context
+            pendingOutput += child.pendingOutput
+            return text
+        } catch {
+            context = child.context
+            pendingOutput += child.pendingOutput
+            throw error
+        }
     }
 
     mutating func skipWhitespace() {

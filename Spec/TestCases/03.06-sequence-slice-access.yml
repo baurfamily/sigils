@@ -1,0 +1,102 @@
+# Proposed tuple-valued sequence access. ^@(start, width) always returns one
+# array. Start is zero-based from the sequence's left/first coordinate; positive
+# width increases the index and negative width decreases it.
+---
+name: sequence slice with width one returns a one-element array
+confidence: medium
+code: |
+  | 1 2 3 4 5 |<^@(2, 1)
+output:
+stack: [[3]]
+---
+name: sequence slice returns increasing-index elements in order
+confidence: medium
+code: |
+  | 10 20 30 40 50 60 |<^@(1, 3)
+output:
+stack: [[20, 30, 40]]
+---
+name: sequence slice with negative width returns retreating elements in order
+confidence: medium
+code: |
+  | 1 2 3 4 5 |<^@(2, -2)
+output:
+stack: [[3, 2]]
+---
+name: zero-width sequence slice returns an empty array
+confidence: medium
+code: |
+  | 1 2 3 4 5 |<^@(2, 0)
+output:
+stack: [[]]
+---
+name: sequence slice accepts a bound selector tuple
+confidence: medium
+code: |
+  (1, 3) ->range
+  | 10 20 30 40 50 |<^@range
+output:
+stack: [[20, 30, 40]]
+---
+name: string slicing preserves extended grapheme clusters
+confidence: medium
+code: |
+  "Aé👋z"^@(1, 2)
+output:
+stack: [["é", "👋"]]
+---
+name: string slicing follows left-based sequence indexes
+confidence: medium
+code: |
+  "hello"^@(3, -3)
+output:
+stack: [["l", "l", "e"]]
+---
+name: tuple slicing materializes an array without flattening nested tuples
+confidence: medium
+code: |
+  (1, (2, 3), 4)^@(1, 2)
+output:
+stack: [[{tuple: [2, 3]}, 4]]
+---
+name: sequence slice crossing its end preserves the source
+confidence: medium
+code: |
+  99 | 1 2 3 |<^@(2, 2)
+error: stack-index-out-of-bounds
+stack: [99, [1, 2, 3]]
+---
+name: sequence slice crossing its beginning preserves the source
+confidence: medium
+code: |
+  99 "abc"^@(0, -2)
+error: stack-index-out-of-bounds
+stack: [99, "abc"]
+---
+name: nonzero sequence slice of an empty sequence is out of range
+confidence: medium
+code: |
+  99 ""^@(0, 1)
+error: stack-index-out-of-bounds
+stack: [99, ""]
+---
+name: zero-width sequence slice of an empty sequence is valid
+confidence: medium
+code: |
+  99 ""^@(0, 0)
+output:
+stack: [99, []]
+---
+name: sequence slice rejects wrong tuple arity without consuming the source
+confidence: medium
+code: |
+  99 "abc"^@(1, 1, 1)
+error: type-error
+stack: [99, "abc"]
+---
+name: sequence slice rejects nonnumeric selector elements atomically
+confidence: medium
+code: |
+  99 "abc"^@("one", 2)
+error: invalid-stack-index
+stack: [99, "abc"]

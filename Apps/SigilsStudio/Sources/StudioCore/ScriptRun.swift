@@ -48,6 +48,9 @@ public struct ScriptRun: Sendable {
             case .array:
                 kind = "array"
                 text = value.description
+            case .tuple:
+                kind = "tuple"
+                text = value.description
             case .boundary:
                 kind = "boundary"
                 text = value.description

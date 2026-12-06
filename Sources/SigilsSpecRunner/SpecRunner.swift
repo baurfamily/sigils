@@ -212,6 +212,16 @@ public enum SpecRunner {
         if node.tag == Tag(.seq), let sequence = node.sequence {
             return .array(try sequence.map(value))
         }
+        if node.tag == Tag(.map), let mapping = node.mapping {
+            guard mapping.count == 1,
+                  mapping[0].key.tag == Tag(.str),
+                  mapping[0].key.string == "tuple",
+                  mapping[0].value.tag == Tag(.seq),
+                  let elements = mapping[0].value.sequence else {
+                throw invalid("Tuple stack values require a single 'tuple' sequence field")
+            }
+            return .tuple(try elements.map(value))
+        }
         if node.tag == Tag(.null) { return .null }
         if node.tag == Tag(.str), let text = node.string { return .string(text) }
         if node.tag == Tag(.bool), let boolean = node.bool { return .boolean(boolean) }
@@ -219,7 +229,9 @@ public enum SpecRunner {
            let number = node.float, number.isFinite {
             return .number(number)
         }
-        throw invalid("Expected stack values must be finite numbers, strings, booleans, null, or arrays")
+        throw invalid(
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, or tuples"
+        )
     }
 
     private static func invalid(_ message: String) -> SpecError {

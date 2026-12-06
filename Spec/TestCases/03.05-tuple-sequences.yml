@@ -1,0 +1,64 @@
+# Proposed tuple sequence behavior. Tuple ^ materializes an array, matching
+# string ^ behavior. Direct <| remains array-only; tuple expansion therefore
+# goes through ^.
+---
+name: tuple sequence access materializes elements as an array
+confidence: medium
+code: |
+  99 (1, "two", .true)^
+output:
+stack: [99, [1, "two", true]]
+---
+name: empty tuple sequence access materializes an empty array
+confidence: medium
+code: |
+  99 ()^
+output:
+stack: [99, []]
+---
+name: tuple sequence access is one level deep
+confidence: medium
+code: |
+  (1, (2, 3), 4)^ ->elements
+  elements^@0
+  elements^@1^
+  elements^@2
+output:
+stack: [1, [2, 3], 4]
+---
+name: tuple sequence index starts at zero from the left
+confidence: medium
+code: |
+  99 (10, 20, 30)^@0
+  (10, 20, 30)^@1
+  (10, 20, 30)^@2
+output:
+stack: [99, 10, 20, 30]
+---
+name: tuple sequence selection preserves a nested tuple for later sequence access
+confidence: medium
+code: |
+  (1, (2, 3))^@1^
+output:
+stack: [[2, 3]]
+---
+name: out of range tuple selection preserves the source
+confidence: medium
+code: |
+  99 (1, 2)^@2
+error: stack-index-out-of-bounds
+stack: [99, {tuple: [1, 2]}]
+---
+name: tuple expansion requires sequence materialization first
+confidence: medium
+code: |
+  99 (1, 2)^ <|
+output:
+stack: [99, 1, 2]
+---
+name: direct tuple expansion is rejected without consuming the tuple
+confidence: medium
+code: |
+  99 (1, 2) <|
+error: type-error
+stack: [99, {tuple: [1, 2]}]

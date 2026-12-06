@@ -23,7 +23,7 @@ access:
 - Array access preserves element order and existing value semantics.
 - There is no separate grapheme runtime value.
 
-The initial `strings` Grimoire is implemented in Sigils and supplies:
+The `strings` Grimoire is implemented in Sigils and supplies:
 
 - `length`
 - `isEmpty`
@@ -32,6 +32,12 @@ The initial `strings` Grimoire is implemented in Sigils and supplies:
 - `startsWith`
 - `endsWith`
 - `contains`
+- `index`
+- `lastIndex`
+- `indexes`
+- `repeat`
+- `split`
+- `slice`
 
 Most higher-level behavior should continue to be implemented in Sigils using
 sequence access, loops, callbacks, and collection functions.
@@ -45,8 +51,7 @@ Sequence selection supports direct lookup by a known index:
 // "e"
 ```
 
-There is no inverse operation yet for finding the index of a grapheme sequence.
-The preferred future API is:
+Search operations are available through the `strings` library:
 
 ```sigils
 "hello" "e" !strings:index
@@ -54,28 +59,23 @@ The preferred future API is:
 ```
 
 Indexes are grapheme-based and zero-based from the left, matching `^@index`.
-`index` should return the first match. The proposed not-found result is `.null`,
-so ordinary default syntax remains useful:
+`index` returns the first match. Not-found results are `.null`, so ordinary
+default syntax remains useful:
 
 ```sigils
 "hello" "x" !strings:index ~-1
 ```
 
-Related forms remain open:
+Related forms return the final whole-pattern start and every overlapping match:
 
 ```sigils
 "hello" "l" !strings:lastIndex  // 3
 "hello" "l" !strings:indexes    // [2, 3]
 ```
 
-Spec work should settle:
-
-- whether an empty needle matches at index zero;
-- whether indexes may overlap (`"aaa" "aa"` gives `[0, 1]` or only `[0]`);
-- whether `indexes` reports every matching pattern start;
-- whether `lastIndex` reports the final whole-pattern start;
-- null versus an error for an absent match;
-- whether the search remains entirely in Sigils over `^` and collection loops.
+An empty needle matches every boundary, so `"ab" "" !strings:indexes` returns
+`[0, 1, 2]`. Search is implemented entirely in Sigils over `^` and collection
+loops.
 
 ## Generalized sequence selection
 
@@ -83,9 +83,9 @@ Spec work should settle:
 operation. It may eventually support other sequence values such as arrays,
 ranges, tuples, and future iterable collections.
 
-### Slice proposal
+### Slice access
 
-An attached two-part sequence selector could extend the existing `@` family:
+A two-part tuple selector extends the existing `@` family:
 
 ```sigils
 "hello"^@(2, 2)  # ["l", "l"]
@@ -93,102 +93,72 @@ An attached two-part sequence selector could extend the existing `@` family:
 | 1 2 3 4 |<^@(1, 2)
 ```
 
-The currently preferred interpretation is a start index and signed width:
+The start and signed width interpretation is implemented:
 
 - the start index is sequence-local and zero-based from the left;
-- a positive width advances right;
-- a negative width advances left;
+- a positive width increases the sequence index;
+- a negative width decreases the sequence index;
 - zero width returns an empty array;
-- crossing a sequence boundary initially reports an error rather than
+- crossing a sequence boundary reports an error rather than
   clamping silently.
+- tuple selectors may be written inline or supplied from a binding;
+- `^@(start, width)` consumes the source sequence and pushes one array.
 
-Alternatives to retain for discussion:
+## Repetition
 
-1. Start and exclusive-end indexes:
-
-   ```sigils
-   "hello"^@(1, 4)
-   ```
-
-   This resembles ranges in several languages but requires explicit rules for
-   descending ranges and endpoint inclusion.
-
-2. Start and inclusive-end indexes. This is readable for direct index notation
-   but makes empty ranges and reversal less regular.
-
-3. Width as the established loop convention, with selectors outside strings
-   sharing the same signed-direction model.
-
-4. Parenthesized arguments replaced by a future tuple value or structured
-   selection object if general tuple/group syntax lands first.
-
-The comma syntax in `@(start, width)` is not currently part of the language.
-Whether it becomes a special selector grammar or ordinary tuple construction
-is unresolved.
-
-## Repetition and typed operator reuse
-
-Sequence/string repetition fits existing `*` visually:
+Named string repetition is implemented:
 
 ```sigils
-"-" 3 * == "---"
-"ab" 0 * == ""
+"-" 3 !strings:repeat  # "---"
+"ab" 0 !strings:repeat # ""
 ```
 
-Preferred initial rules:
+Rules:
 
-- repetition uses `string * number`;
+- the named form uses `string count !strings:repeat`;
 - the count is finite, whole, and nonnegative;
 - invalid type, negative, or fractional counts report `type-error`;
 - empty strings remain empty;
 - `number * string` remains invalid unless commutative typed operator dispatch
   is deliberately added.
 
-Alternative: keep multiplication numeric-only and provide
-`strings:repeat`/`collections:repeat`. The named form is easy to implement in
-Sigils; operator support requires the language to establish polymorphic
-operator dispatch rather than another bespoke Swift branch.
+Operator sugar for `string * number` remains deferred because it requires
+broader polymorphic operator dispatch.
 
-## Splitting and typed operator reuse
+## Splitting
 
-Sequence division is a possible spelling for splitting:
+The named split form is implemented:
 
 ```sigils
-"hello" "e" / == ["h", "llo"]
-"hello" "l" / == ["he", "", "o"]
+"hello" "e" !strings:split # ["h", "llo"]
+"hello" "l" !strings:split # ["he", "", "o"]
 ```
 
-Preserving empty fields is the preferred direction because it retains enough
-information to reconstruct the source through `join`:
+Empty fields are preserved because that retains enough information to
+reconstruct the source through `join`:
 
 ```sigils
-"hello " " " / == ["hello", ""]
+"hello " " " !strings:split # ["hello", ""]
 ```
-
-Alternative return policies:
-
-- omit empty fields;
-- return null for empty fields;
-- stop after the first match;
-- return the tail only.
-
-Omitting empties and using null both lose either positional or type
-information. They should not be the default without a separate explicit
-operation.
 
 An empty separator could mean grapheme decomposition:
 
 ```sigils
-"hello" "" / == "hello"^
+"hello" "" !strings:split # "hello"^
 ```
 
-That is a useful consistency rule, but remains open because splitting by an
-empty pattern is defined differently across common languages.
+That is the implemented consistency rule. Operator sugar for `string / string`
+remains deferred.
 
-Using `string / string` would establish typed operator dispatch alongside
-`number / number`. Alternative: keep `/` numeric-only and implement
-`strings:split`; this is less syntactically ambitious and is the safer first
-library implementation.
+## Named slicing
+
+`strings:slice` uses the same signed-width semantics as sequence selection but
+returns a joined string:
+
+```sigils
+"hello" 1 3 !strings:slice  # "ell"
+"hello" 3 -3 !strings:slice # "lle"
+```
 
 ## Remainder and `%`
 
@@ -208,88 +178,56 @@ This is currently the weakest operator proposal:
 A named operation such as `strings:after` or `strings:removePrefix` is clearer
 unless future typed-dispatch work establishes a broader remainder model.
 
-## Interpolation
+## Interpolation and multiline strings
 
-The brainstorming direction uses a `$`-prefixed string:
+All ordinary strings support `{{...}}` interpolation:
 
 ```sigils
-$"Hello, {name}."
+"Hello, {{name}}."
 ```
 
-The intended lowering is ordinary string construction: literal segments plus
-evaluated expressions plus concatenation. Nothing in interpolation should add
-a second string runtime type.
+The body is ordinary Sigils executing on a fresh private stack. It can read
+lexical bindings, push values, call functions, and span lines, but cannot consume
+the caller's stack. Exactly one result is required:
 
-### Questions before spec work
+```sigils
+"Result: {{[1 + 2]}}."
+"Result: {{1 2 +}}."
+```
 
-1. **Embedded grammar**
+Strings, numbers, booleans, null, arrays, and tuples use their normal display
+forms; null inserts empty text. Functions, modules, errors, and structural
+boundaries report `type-error`. Evaluation is atomic with respect to the
+constructed string, while explicit output and binding effects already performed
+by the body survive an eventual error.
 
-   ```sigils
-   $"Hello, {name}."
-   $"Result: {[1 + 2]}."
-   ```
+Triple braces insert literal handlebars:
 
-   Are braces limited to variable reads and bracketed expressions, or can they
-   contain calls and other instructions?
+```sigils
+"literal: {{{name}}}"  # literal: {{name}}
+```
 
-2. **Delimiting braces**
+Triple-quoted strings provide multiline text:
 
-   Decide how literal `{` and `}` appear inside an interpolated string.
-   Candidate rules include `{{`/`}}`, a backslash escape, or a separate
-   explicit escape sigil.
+```sigils
+    """
+    first
+      indented
+    last
+    """
+```
 
-3. **Value formatting**
+The opener must be followed by a newline, and the closer aligns with the
+opener's source column. The opener and closer newlines are excluded, the common
+indentation is removed, additional indentation is retained, and interpolation
+works identically inside the content.
 
-   Specify which values interpolate and how:
-
-   - strings insert unchanged;
-   - numbers use the existing display representation;
-   - booleans use `.true`/`.false`;
-   - null likely inserts an empty string, matching current string
-     concatenation null behavior;
-   - arrays, functions, modules, and errors either use an explicit display
-     form or fail with `type-error`.
-
-4. **Evaluation and side effects**
-
-   Should embedded calls be evaluated before the first literal output, or can
-   interpolation produce side effects incrementally? A one-shot value
-   construction is simpler and should not output text until the enclosing
-   interpolation succeeds.
-
-5. **Failure atomicity**
-
-   A failed embedded expression should preserve the caller's operands and
-   leave no partial interpolated string. Prior side effects from explicitly
-   allowed calls remain to be decided under existing first-error rules.
-
-6. **Escaping and raw strings**
-
-   Current strings have no escape syntax. Interpolation should not invent
-   unrelated escape behavior unless ordinary strings adopt the same model.
-
-7. **Custom formatting**
-
-   Formatting configuration, precision, alignment, and locale are deferred.
-   A future structured-argument form may pass options without embedding a
-   formatting mini-language in `$"..."`.
-
-8. **`$` reserve**
-
-   If `$"..."` is accepted, decide whether detached `$` remains syntax error
-   and whether `$` is reserved for other text/data transformations. This is
-   important because sequence operators already consume limited symbol space.
-
-Interpolation should follow repeat/join/split/slice work: by then, construction,
-Unicode behavior, and display policies will be exercised before adding another
-literal grammar.
+Backslash escapes, raw strings, custom formatting, and additional alternate
+delimiters remain deferred.
 
 ## Suggested evaluation order
 
-1. Finalize signed-width versus endpoint slice semantics.
-2. Decide tuple/group syntax or a selector-specific argument grammar.
-3. Specify named string-library `repeat`, `split`, and `slice` independently of
-   operator sugar.
-4. Evaluate typed operator clauses for `string * number` and `string / string`.
-5. Add interpolation only after ordinary construction and failure behavior are
-   stable.
+1. Evaluate typed operator clauses for `string * number` and `string / string`.
+2. Design backslash escaping and any raw/alternate delimiters.
+3. Revisit `%` or other remainder-style operations separately from `split`.
+4. Define regex behavior and matching result types.

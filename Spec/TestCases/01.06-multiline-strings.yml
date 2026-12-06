@@ -1,0 +1,122 @@
+# Proposed triple-quoted multiline strings. The opener and closer share a source
+# column; the newline after the opener and before the closer are structural.
+# Their indentation is removed from every content line.
+---
+name: a multiline string strips structural surrounding newlines
+confidence: medium
+code: |
+  """
+  first
+  second
+  """
+output:
+stack: ["first\nsecond"]
+---
+name: multiline strings retain indentation beyond the shared baseline
+confidence: medium
+code: |
+  """
+  first
+    indented
+  last
+  """
+output:
+stack: ["first\n  indented\nlast"]
+---
+name: a multiline string opener may be indented in a program
+confidence: medium
+code: |
+      """
+      alpha
+        beta
+      gamma
+      """
+output:
+stack: ["alpha\n  beta\ngamma"]
+---
+name: multiline blank lines remain empty
+confidence: medium
+code: |
+  """
+  first
+
+  third
+  """
+output:
+stack: ["first\n\nthird"]
+---
+name: leading and trailing multiline blank lines are preserved
+confidence: medium
+code: |
+  """
+
+  text
+
+  """
+output:
+stack: ["\ntext\n"]
+---
+name: multiline strings interpolate expressions
+confidence: medium
+code: |
+  "Ada" ->name
+  """
+  Hello, {{name}}.
+  {{[1 + 2]}} items.
+  """
+output:
+stack: ["Hello, Ada.\n3 items."]
+---
+name: multiline strings use escaped handlebars for literal interpolation syntax
+confidence: medium
+code: |
+  """
+  cost: $$5
+  literal: {{{name}}}
+  """
+output:
+stack: ["cost: $$5\nliteral: {{name}}"]
+---
+name: a single or double quote is literal in a multiline string
+confidence: medium
+code: |
+  """
+  one " and two ""
+  """
+output:
+stack: ["one \" and two \"\""]
+---
+name: multiline closing delimiter must match opener indentation
+confidence: medium
+code: |2
+    """
+    text
+  """
+error: syntax-error
+stack: []
+---
+name: multiline content may not have less indentation than the opener
+confidence: medium
+code: |2
+    """
+    valid
+  invalid
+    """
+error: syntax-error
+stack: []
+---
+name: multiline opener needs a newline before content
+confidence: medium
+code: |
+  """text
+  """
+error: syntax-error
+stack: []
+---
+name: multiline string requires a matching closing delimiter
+confidence: medium
+code: |
+  """
+  unfinished
+error: syntax-error
+stack: []

@@ -1,24 +1,33 @@
-# 10. Upcoming composite forms
+# 10. Composite values and upcoming forms
 
-This chapter reserves the next part of the tutorial without implying that any
-syntax below is confirmed.
+This chapter distinguishes implemented tuple behavior from the composite forms
+still under design.
 
 ## Overview
 
-This chapter previews the planned design space for tuples, records, structured
-arguments, callable dispatch, interpolation, mutable values, and asynchronous
-execution.
+This chapter covers current tuples and previews records, structured arguments,
+callable dispatch, mutable values, and asynchronous execution.
 
 ## Tuples
 
-Tuples should eventually represent a fixed heterogeneous group without using
-the runtime stack as temporary storage. Open questions include:
+Tuples are immutable ordered snapshots:
 
-- zero- and one-element syntax;
-- element evaluation order;
-- indexing and destructuring;
-- relationship to `@(start, width)` selector syntax;
-- tuple versus array operations.
+```sigils
+()                    # empty tuple
+(1)                   # singleton
+(1, "two", .true)     # fixed heterogeneous value
+1 2 ,                 # constructs (1, 2)
+```
+
+Comma splices tuple operands one level. Tuple `^` materializes an array, and
+`^@` or `^@(start, width)` selects from it. Recursive equality and vector-style
+arithmetic are supported:
+
+```sigils
+(1, 2) (3, 4) +  # (4, 6)
+(1, 2) 3 *       # (3, 6)
+(1, 2) (3, 4) *  # 11, a flat dot product
+```
 
 ## Records and structs
 
@@ -55,17 +64,6 @@ A later binding model may hold more than one clause:
 - runtime type
 
 No dispatch, rebinding, or overload behavior is implemented yet.
-
-## String interpolation
-
-The reserved direction is:
-
-```sigils
-$"Hello, {name}."
-```
-
-It remains open whether embedded braces allow calls, what each value renders
-as, how braces escape, and how failure atomicity works.
 
 ## Async and mutable values
 

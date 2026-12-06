@@ -39,12 +39,19 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
     var lexicalError: LanguageError?
     while cursor < characters.count {
         if characterStartsWithQuote(characters[cursor]) {
-            cursor += 1
-            while cursor < characters.count, characters[cursor] != "\"" {
-                if characters[cursor].isNewline { break }
-                cursor += 1
+            if let end = quotedLiteralEnd(in: characters, from: cursor) {
+                if let error = sanitizeInterpolationBodies(in: &characters, range: cursor...end) {
+                    lexicalError = error
+                    break
+                }
+                cursor = end + 1
+            } else {
+                cursor += startsWithTripleQuote(characters, at: cursor) ? 3 : 1
+                while cursor < characters.count {
+                    if !characters[cursor].isNewline { break }
+                    cursor += 1
+                }
             }
-            if cursor < characters.count, characters[cursor] == "\"" { cursor += 1 }
             continue
         }
 
@@ -100,6 +107,116 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
 
 internal func characterStartsWithQuote(_ character: Character) -> Bool {
     character.unicodeScalars.first == "\""
+}
+
+internal func startsWithTripleQuote(_ characters: [Character], at position: Int) -> Bool {
+    position + 2 < characters.count
+        && characters[position] == "\""
+        && characters[position + 1] == "\""
+        && characters[position + 2] == "\""
+}
+
+internal func quotedLiteralEnd(in characters: [Character], from start: Int) -> Int? {
+    guard characterStartsWithQuote(characters[start]) else { return nil }
+    if startsWithTripleQuote(characters, at: start) {
+        var cursor = start + 3
+        while cursor + 2 < characters.count {
+            if startsWithTripleQuote(characters, at: cursor) { return cursor + 2 }
+            cursor += 1
+        }
+        return nil
+    }
+
+    var cursor = start + 1
+    while cursor < characters.count {
+        if cursor + 2 < characters.count,
+           characters[cursor] == "{", characters[cursor + 1] == "{",
+           characters[cursor + 2] != "{" {
+            guard let end = interpolationEnd(in: characters, from: cursor) else { return nil }
+            cursor = end + 1
+            continue
+        }
+        if characters[cursor] == "\"" { return cursor }
+        if characters[cursor].isNewline { return nil }
+        cursor += 1
+    }
+    return nil
+}
+
+private func interpolationEnd(in characters: [Character], from opening: Int) -> Int? {
+    var pending: [Character] = []
+    var cursor = opening + 2
+    while cursor < characters.count {
+        if cursor + 1 < characters.count,
+           characters[cursor] == "/", characters[cursor + 1] == "/" {
+            cursor += 2
+            while cursor < characters.count, !characters[cursor].isNewline { cursor += 1 }
+            continue
+        }
+        if cursor + 1 < characters.count,
+           characters[cursor] == "/", characters[cursor + 1] == "*" {
+            cursor += 2
+            var closed = false
+            while cursor + 1 < characters.count {
+                if characters[cursor] == "*", characters[cursor + 1] == "/" {
+                    cursor += 2
+                    closed = true
+                    break
+                }
+                cursor += 1
+            }
+            if !closed { return nil }
+            continue
+        }
+        if characterStartsWithQuote(characters[cursor]) {
+            guard let end = quotedLiteralEnd(in: characters, from: cursor) else { return nil }
+            cursor = end + 1
+            continue
+        }
+        if pending.isEmpty, cursor + 1 < characters.count,
+           characters[cursor] == "}", characters[cursor + 1] == "}" {
+            return cursor + 1
+        }
+        switch characters[cursor] {
+        case "{", "[", "(":
+            pending.append(["{": "}", "[": "]", "(": ")"][characters[cursor]]!)
+        case "}", "]", ")":
+            guard pending.popLast() == characters[cursor] else { return nil }
+        default:
+            break
+        }
+        cursor += 1
+    }
+    return nil
+}
+
+private func sanitizeInterpolationBodies(
+    in characters: inout [Character], range: ClosedRange<Int>
+) -> LanguageError? {
+    var cursor = range.lowerBound
+    while cursor <= range.upperBound {
+        if cursor + 2 <= range.upperBound,
+           characters[cursor] == "{", characters[cursor + 1] == "{",
+           characters[cursor + 2] != "{" {
+            guard let closing = interpolationEnd(in: characters, from: cursor),
+                  closing <= range.upperBound else {
+                return nil
+            }
+            let bodyStart = cursor + 2
+            let bodyEnd = closing - 1
+            let sanitized = sanitizeSource(
+                String(characters[bodyStart..<bodyEnd]), allowingFrontmatter: false
+            )
+            if let error = sanitized.error { return error }
+            for index in bodyStart..<bodyEnd {
+                characters[index] = sanitized.characters[index - bodyStart]
+            }
+            cursor = closing + 1
+            continue
+        }
+        cursor += 1
+    }
+    return nil
 }
 
 private func frontmatterRange(

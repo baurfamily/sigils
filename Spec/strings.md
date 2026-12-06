@@ -23,7 +23,7 @@ access:
 - Array access preserves element order and existing value semantics.
 - There is no separate grapheme runtime value.
 
-The initial `strings` Grimoire is implemented in Sigils and supplies:
+The `strings` Grimoire is implemented in Sigils and supplies:
 
 - `length`
 - `isEmpty`
@@ -32,6 +32,12 @@ The initial `strings` Grimoire is implemented in Sigils and supplies:
 - `startsWith`
 - `endsWith`
 - `contains`
+- `index`
+- `lastIndex`
+- `indexes`
+- `repeat`
+- `split`
+- `slice`
 
 Most higher-level behavior should continue to be implemented in Sigils using
 sequence access, loops, callbacks, and collection functions.
@@ -45,8 +51,7 @@ Sequence selection supports direct lookup by a known index:
 // "e"
 ```
 
-There is no inverse operation yet for finding the index of a grapheme sequence.
-The preferred future API is:
+Search operations are available through the `strings` library:
 
 ```sigils
 "hello" "e" !strings:index
@@ -54,28 +59,23 @@ The preferred future API is:
 ```
 
 Indexes are grapheme-based and zero-based from the left, matching `^@index`.
-`index` should return the first match. The proposed not-found result is `.null`,
-so ordinary default syntax remains useful:
+`index` returns the first match. Not-found results are `.null`, so ordinary
+default syntax remains useful:
 
 ```sigils
 "hello" "x" !strings:index ~-1
 ```
 
-Related forms remain open:
+Related forms return the final whole-pattern start and every overlapping match:
 
 ```sigils
 "hello" "l" !strings:lastIndex  // 3
 "hello" "l" !strings:indexes    // [2, 3]
 ```
 
-Spec work should settle:
-
-- whether an empty needle matches at index zero;
-- whether indexes may overlap (`"aaa" "aa"` gives `[0, 1]` or only `[0]`);
-- whether `indexes` reports every matching pattern start;
-- whether `lastIndex` reports the final whole-pattern start;
-- null versus an error for an absent match;
-- whether the search remains entirely in Sigils over `^` and collection loops.
+An empty needle matches every boundary, so `"ab" "" !strings:indexes` returns
+`[0, 1, 2]`. Search is implemented entirely in Sigils over `^` and collection
+loops.
 
 ## Generalized sequence selection
 
@@ -104,69 +104,61 @@ The start and signed width interpretation is implemented:
 - tuple selectors may be written inline or supplied from a binding;
 - `^@(start, width)` consumes the source sequence and pushes one array.
 
-## Repetition and typed operator reuse
+## Repetition
 
-Sequence/string repetition fits existing `*` visually:
+Named string repetition is implemented:
 
 ```sigils
-"-" 3 * == "---"
-"ab" 0 * == ""
+"-" 3 !strings:repeat  # "---"
+"ab" 0 !strings:repeat # ""
 ```
 
-Preferred initial rules:
+Rules:
 
-- repetition uses `string * number`;
+- the named form uses `string count !strings:repeat`;
 - the count is finite, whole, and nonnegative;
 - invalid type, negative, or fractional counts report `type-error`;
 - empty strings remain empty;
 - `number * string` remains invalid unless commutative typed operator dispatch
   is deliberately added.
 
-Alternative: keep multiplication numeric-only and provide
-`strings:repeat`/`collections:repeat`. The named form is easy to implement in
-Sigils; operator support requires the language to establish polymorphic
-operator dispatch rather than another bespoke Swift branch.
+Operator sugar for `string * number` remains deferred because it requires
+broader polymorphic operator dispatch.
 
-## Splitting and typed operator reuse
+## Splitting
 
-Sequence division is a possible spelling for splitting:
+The named split form is implemented:
 
 ```sigils
-"hello" "e" / == ["h", "llo"]
-"hello" "l" / == ["he", "", "o"]
+"hello" "e" !strings:split # ["h", "llo"]
+"hello" "l" !strings:split # ["he", "", "o"]
 ```
 
-Preserving empty fields is the preferred direction because it retains enough
-information to reconstruct the source through `join`:
+Empty fields are preserved because that retains enough information to
+reconstruct the source through `join`:
 
 ```sigils
-"hello " " " / == ["hello", ""]
+"hello " " " !strings:split # ["hello", ""]
 ```
-
-Alternative return policies:
-
-- omit empty fields;
-- return null for empty fields;
-- stop after the first match;
-- return the tail only.
-
-Omitting empties and using null both lose either positional or type
-information. They should not be the default without a separate explicit
-operation.
 
 An empty separator could mean grapheme decomposition:
 
 ```sigils
-"hello" "" / == "hello"^
+"hello" "" !strings:split # "hello"^
 ```
 
-That is a useful consistency rule, but remains open because splitting by an
-empty pattern is defined differently across common languages.
+That is the implemented consistency rule. Operator sugar for `string / string`
+remains deferred.
 
-Using `string / string` would establish typed operator dispatch alongside
-`number / number`. Alternative: keep `/` numeric-only and implement
-`strings:split`; this is less syntactically ambitious and is the safer first
-library implementation.
+## Named slicing
+
+`strings:slice` uses the same signed-width semantics as sequence selection but
+returns a joined string:
+
+```sigils
+"hello" 1 3 !strings:slice  # "ell"
+"hello" 3 -3 !strings:slice # "lle"
+```
 
 ## Remainder and `%`
 
@@ -235,10 +227,7 @@ delimiters remain deferred.
 
 ## Suggested evaluation order
 
-1. Finalize signed-width versus endpoint slice semantics.
-2. Decide tuple/group syntax or a selector-specific argument grammar.
-3. Specify named string-library `repeat`, `split`, and `slice` independently of
-   operator sugar.
-4. Evaluate typed operator clauses for `string * number` and `string / string`.
-5. Add interpolation only after ordinary construction and failure behavior are
-   stable.
+1. Evaluate typed operator clauses for `string * number` and `string / string`.
+2. Design backslash escaping and any raw/alternate delimiters.
+3. Revisit `%` or other remainder-style operations separately from `split`.
+4. Define regex behavior and matching result types.

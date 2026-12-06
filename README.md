@@ -534,6 +534,11 @@ so combining marks and multi-scalar emoji remain together. Arrays retain their
 element order. Invalid indexes and non-sequence operands leave the source
 unchanged.
 
+The standard `strings` library adds grapheme-aware `index`, `lastIndex`,
+`indexes`, `repeat`, `split`, and `slice` alongside the existing
+`length`, `isEmpty`, `reverse`, `join`, `startsWith`, `endsWith`, and `contains`.
+Absent searches return `.null`; split preserves empty fields.
+
 ### Loops and carried state
 
 Ordinary `(body)` consumes one array or scalar value. Arrays iterate left-to-right;
@@ -971,9 +976,9 @@ operations. It returns one array of groups and preserves empty groups:
 
 The script leaves these three result arrays on the stack. It deliberately
 processes the entire source, switching groups rather than stopping at a separator.
-This is a sample policy, not a finalized built-in splitting API.
 Run it with `swift run sigils run Samples/Batching/split-on-five.sigils`, or open it in
-Studio to inspect the arrays; array printing remains unsupported.
+Studio to inspect the numeric grouping arrays. This sample groups array values;
+string separators use `!strings:split`.
 
 ## YAML behavior cases
 

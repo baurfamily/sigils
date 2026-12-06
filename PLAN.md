@@ -244,13 +244,16 @@ execution and workspace/debugger state. The installed Neovim is 0.10.2.
 
 ### Immediate branch priorities
 
-- Recursion is the final feature in the current small-additions branch.
-  Approved `07.00-recursion.yml` cases cover `!!`, direct/mutual calls, identity,
-  lexical lookup, contracts, and failures. Recursive Fibonacci/factorial samples
-  now complement the unchanged original closure and loop examples.
-- Defer collection and string ergonomics until import semantics and libraries
-  can be designed in a separate PR. Prefer library implementations where
-  practical, identifying any necessary core primitives during that work.
+- This branch now closes the collection/string ergonomics pass: array expansion,
+  immutable tuples, tuple selectors, interpolation, multiline strings, and the
+  full strings Grimoire are implemented with specs and documentation. Recursion,
+  imports, and libraries remain the preceding foundations.
+- Prefer library implementations for higher-level behavior where practical.
+  The current strings functions are implemented entirely in Sigils over sequence
+  access, loops, tuples, and collection helpers.
+- Next feature discussion should focus on anonymous records, named arguments,
+  field access, and value/reference distinctions rather than adding more ad hoc
+  operator sugar.
 - Import and library design is now settled in `Spec/imports.md`; see the
   dedicated section below for decisions and follow-ups.
 
@@ -440,10 +443,10 @@ than requiring unrelated library code to be rewritten.
 3. Revisit numeric semantics: binary floating point versus decimal/arbitrary-precision
    numbers, overflow, numeric syntax, and formatting. True division using `Double`
    is currently confirmed, but not exact decimal or large-integer arithmetic.
-4. Add designer-approved cases for remaining strings and lexical rules: escapes,
-   quote pairs, interpolation, symbols, and invalid input. `//` and `/* ... */`
-   comments are implemented; run the shared lexical trivia pass through these
-   future literal additions as they arrive.
+4. Remaining string lexical work is now narrower: backslash escapes, raw/alternate
+   quote pairs, regex, and symbols. `//` and `/* ... */` comments, interpolation,
+   and triple-quoted indentation-normalized multiline strings are implemented with
+   shared lexical trivia handling and reviewed specs.
 5. Discuss random stack access and possible inspection modifiers separately from
    functions. Move/copy and replacement cases in `02.02-stack-reading.yml` and
    `02.03-stack-replacement.yml` now pass. Try the low-confidence insertion syntax
@@ -475,7 +478,8 @@ than requiring unrelated library code to be rewritten.
    also implemented against the 69 reviewed cases.
 9. Bounded stack segments, array construction, and bounded function inputs are
    implemented against the 44 reviewed cases. Next settle explicit marker movement,
-   array operations, then tuples and simple anonymous records. Source selection,
+   array operations, tuples, and simple anonymous records. Tuples and tuple-based
+   access slices are implemented; anonymous records remain next. Source selection,
    loop carry/return contracts, guards, labeled repetition, and collection
    initialization are implemented. Exercise variable-length algorithms before
    extending these rules; loop-based numeric samples now complement the original
@@ -691,7 +695,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   It accumulates an array of groups using existing append-by-unpacking operations,
   preserving consecutive/edge empty groups and producing `[[]]` for empty input.
   Its exact three result arrays are covered by a runtime test. This illustrates
-  a sample policy, not a committed general splitting API.
+  grouping arrays by a selected value; text splitting is now implemented by
+  `!strings:split` and preserves empty fields.
 - Ordinary boundary and collection behavior: reads observe null at a boundary
   without removing it or crossing into earlier values, including storage and
   arithmetic. Collection and marked bounded-input calls without a boundary use the
@@ -755,12 +760,11 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   but wants to avoid awkward interactions. Explore the preferred `| ... |>` form
   before introducing more compound delimiters. Also settle `||`: logical OR versus
   two adjacent bare boundaries; the older empty-array spelling is not yet agreed.
-- Tuples `(a, b, ...)` are directly constructed values, not temporary public-stack
-  pushes. Settle zero/one-element syntax, element evaluation/order, heterogeneous
-  members, and tuple-versus-array operations. Proposed `!tuple` consumes a default
-  count, with an optional count override. The designer confirmed that `n` is the
-  number of items consumed and the three-item example should say `n: 3`, not `2`.
-  Element order and the default count still need agreement before creating cases.
+- Tuples `(a, b, ...)` are implemented immutable values, with `()`, `(1)`,
+  heterogeneous members, recursive equality, display, sequence access, signed
+  slices, and one-level postfix-comma splicing. Vector-style tuple addition and
+  multiplication are implemented. The older proposed `!tuple` construction form
+  is not needed by the implemented literal/comma model.
 - Once segment/collection consumption is clear, revisit the historical stack and
   array loops, accumulator returns, predicates, stop markers, and collection returns.
   Distinguish tuples from loops explicitly. Recursion was a separate decision
@@ -1023,9 +1027,9 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Calls currently run synchronously inside one debugger instruction. Loops and
   dispatch should have resumable execution frames and agreed stepping granularity
   before becoming long-running instructions; otherwise Stop cannot interrupt them.
-- Extend YAML expected values, REPL formatting, and Studio value/type displays with
-  each new value type. The current spec decoder accepts numbers, strings, and null,
-  not language boolean/tuple/array/record expectations.
+- Extend YAML expected values, REPL formatting, and Studio value/type displays when
+  new value types arrive. The current spec decoder and Studio display distinguish
+  numbers, strings, booleans, null, arrays, and tuples. Records remain unimplemented.
 - Retained closure environments currently discover callable references only through
   stack/binding values and callable captures. Collections/records containing closures
   must participate in that traversal or their live defining scopes could be lost

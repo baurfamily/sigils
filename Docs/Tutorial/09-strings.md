@@ -2,8 +2,8 @@
 
 ## Overview
 
-This chapter shows grapheme-aware sequence access and the current `strings`
-library: length, emptiness, reversal, joining, and exact matching operations.
+This chapter shows grapheme-aware sequence access, interpolation, multiline
+strings, and the complete `strings` library.
 
 Strings remain ordinary values. Grapheme decomposition is provided by the
 sequence family:
@@ -11,6 +11,7 @@ sequence family:
 ```sigils
 "hello"^       // ["h", "e", "l", "l", "o"]
 "hello"^@1     // "e"
+"hello"^@(1, 3) // ["e", "l", "l"]
 ```
 
 The first consumes the string and pushes an array of grapheme strings. The
@@ -41,6 +42,9 @@ Examples from this point use the standard string library:
 "hello" "he" !strings:startsWith
 "hello" "lo" !strings:endsWith
 "hello" "ell" !strings:contains
+"hello" "l" !strings:index
+"hello" "l" !strings:lastIndex
+"hello" "l" !strings:indexes
 ```
 
 The receiver is first on the stack. Additional positional inputs follow it.
@@ -54,6 +58,23 @@ parts "-" !strings:join    // "one-two-three"
 
 `join` requires an array whose elements are strings. A type mismatch is an
 error rather than an ignored value.
+
+### Search, repeat, split, and slice
+
+```sigils
+"hello" "l" !strings:index       // 2
+"hello" "l" !strings:lastIndex   // 3
+"hello" "l" !strings:indexes     // [2, 3]
+"ab" 3 !strings:repeat            // "ababab"
+"a-b--c-" "-" !strings:split     // ["a", "b", "", "c", ""]
+"hello" 1 3 !strings:slice       // "ell"
+"hello" 3 -3 !strings:slice      // "lle"
+```
+
+Absent searches return `.null`. `indexes` includes overlapping matches, and an
+empty needle matches every grapheme boundary. `repeat` accepts a finite whole
+nonnegative count. `split` preserves empty fields; an empty separator
+decomposes the string into graphemes.
 
 ## Unicode boundaries
 
@@ -83,16 +104,37 @@ words !collections:filter%{<1
 }>1
 ```
 
-## Not yet confirmed
+## Interpolation and multiline strings
 
-The next string chapter will cover the design of:
+Every quoted string supports private interpolation:
 
-- `repeat`
-- `split`
-- `slice`
-- regular expressions
-- interpolation
-- escaping and raw strings
+```sigils
+"Ada" ->name
+"Hello, {{name}}."
+"Sum: {{1 2 +}}"
+```
+
+The body executes with a fresh private stack and lexical binding access. It must
+leave exactly one value. Use triple braces for literal handlebars:
+
+```sigils
+"literal: {{{name}}}"  // literal: {{name}}
+```
+
+Triple quotes create normalized multiline text:
+
+```sigils
+    """
+    first
+      indented
+    last
+    """
+```
+
+This produces `"first\n  indented\nlast"`. Interpolation works inside both forms.
+
+Regular expressions, escape sequences, and alternate raw delimiters remain
+deferred.
 
 ## Challenge: preserve the grapheme
 

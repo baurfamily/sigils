@@ -913,6 +913,9 @@ operators remain pending.
 
 Runnable scripts live in [Samples](Samples):
 
+- [Records and structs](Samples/RecordsAndStructs) includes an invoice with
+  structurally dispatched methods and a service directory keyed by records.
+
 ```sh
 swift run sigils run Samples/Fibonacci/fibonacci.sigils
 swift run sigils run Samples/Factorial/factorial.sigils

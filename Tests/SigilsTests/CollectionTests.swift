@@ -2,6 +2,37 @@ import Foundation
 import Testing
 @testable import Sigils
 
+@Test(arguments: [
+    ("invoice", """
+    Invoice
+    Pens x3: 375 cents (office)
+    Notebook x1: 525 cents (general)
+    Folders x2: 400 cents (office)
+    Total: 1300 cents
+    Source category: office
+    Cast category lookup: not retained
+
+    """),
+    ("service-directory", """
+    200 ok
+    202 queued
+    404 not found
+    Equivalent route keys: .true
+
+    """),
+])
+func recordsAndStructsSamplesProduceDocumentedOutput(name: String, expected: String) throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/RecordsAndStructs/\(name).sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute(source) == expected)
+    #expect(interpreter.stack.isEmpty)
+}
+
 @Test func openBoundariesPersistAcrossSubmissionsWithoutBecomingNullData() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("99 |")

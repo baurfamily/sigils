@@ -1,0 +1,26 @@
+// A route key is itself a record. Reordering its fields does not change lookup.
+#(
+  #(method: "GET", path: "/health"): #(status: 200, body: "ok"),
+  #(method: "POST", path: "/jobs"): #(status: 202, body: "queued")
+) ->routes
+
+{render<1
+  ->response
+  "{{response.status}} {{response.body}}" !print
+}>0
+
+"GET" ->method
+// A shorthand field uses the current method binding.
+#(path: "/health", method) ->health
+routes^@health !render
+
+#(path: "/jobs", method: "POST") ->submit
+routes^@submit !render
+
+// Missing computed lookups return null, so the record fallback can supply
+// a complete response. Dot access on a missing field would instead fail.
+#(method: "DELETE", path: "/jobs") ->missing
+routes^@missing ~#(status: 404, body: "not found") !render
+
+health #(method: "GET", path: "/health") == ->equivalent
+"Equivalent route keys: {{equivalent}}" !print

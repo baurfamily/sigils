@@ -5,12 +5,42 @@ public struct StackEntry: Sendable {
     public let index: Int
     public let kind: String
     public let text: String
+    public let detail: String?
+}
+
+public enum InspectorColorKind: String, Sendable {
+    case text
+    case string
+    case number
+    case boolean
+    case null
+    case function
+    case `struct`
+    case module
+    case error
+    case `operator`
+
+    public init(valueKind: String) {
+        switch valueKind {
+        case "string": self = .string
+        case "number": self = .number
+        case "boolean": self = .boolean
+        case "null": self = .null
+        case "function", "method": self = .function
+        case "struct", "struct type": self = .struct
+        case "module": self = .module
+        case "error": self = .error
+        case "operator", "keyword": self = .operator
+        default: self = .text
+        }
+    }
 }
 
 public struct BindingEntry: Sendable {
     public let name: String
     public let kind: String
     public let text: String
+    public let detail: String?
 }
 
 public struct TypeEntry: Sendable {
@@ -96,11 +126,21 @@ public struct ScriptRun: Sendable {
                 kind = "boundary"
                 text = value.description
             }
-            return StackEntry(index: index, kind: kind, text: text)
+            let detail = if case .function(let function) = value {
+                function.source
+            } else {
+                nil as String?
+            }
+            return StackEntry(index: index, kind: kind, text: text, detail: detail)
         }
         let bindingEntries = bindings.map {
             let (kind, text) = display($0.value)
-            return BindingEntry(name: $0.key, kind: kind, text: text)
+            let detail = if case .function(let function) = $0.value {
+                function.source
+            } else {
+                nil as String?
+            }
+            return BindingEntry(name: $0.key, kind: kind, text: text, detail: detail)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         var typeEntries = bindings.compactMap { name, value -> TypeEntry? in
             switch value {

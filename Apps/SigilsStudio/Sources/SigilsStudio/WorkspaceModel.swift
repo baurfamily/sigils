@@ -16,6 +16,23 @@ struct RunSnapshot {
     let result: ScriptRun
 }
 
+enum WorkspaceDataGroups {
+    static func group(
+        _ symbols: [StudioSymbol]
+    ) -> [(url: URL, symbols: [StudioSymbol])] {
+        Dictionary(grouping: symbols, by: \.url)
+            .map {
+                (
+                    url: $0.key,
+                    symbols: $0.value.sorted {
+                        $0.line == $1.line ? $0.column < $1.column : $0.line < $1.line
+                    }
+                )
+            }
+            .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+    }
+}
+
 @MainActor
 final class OpenDocument: ObservableObject, Identifiable {
     let id: URL
@@ -112,6 +129,16 @@ final class WorkspaceModel: ObservableObject {
     private var documentSubscriptions: [URL: AnyCancellable] = [:]
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
+    var definitionSymbols: [StudioSymbol] {
+        projectSymbols.filter { symbol in
+            switch symbol.kind {
+            case .function, .struct, .method, .module:
+                return true
+            case .keyword, .operator, .variable:
+                return false
+            }
+        }
+    }
     var canRun: Bool {
         guard let document = activeDocument else { return false }
         return !isRunning && SigilsLanguage.supportedExtensions.contains(document.id.pathExtension.lowercased())
@@ -135,11 +162,15 @@ final class WorkspaceModel: ObservableObject {
 
     private enum PreferenceKey {
         static let editorFontSize = "SigilsStudio.editorFontSize"
+        static let projectURL = "SigilsStudio.projectURL"
+        static let openDocuments = "SigilsStudio.openDocuments"
+        static let activeDocument = "SigilsStudio.activeDocument"
     }
 
     init() {
         let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
         editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
+        restorePreviousWorkspace()
     }
 
     func increaseEditorFont() {
@@ -202,6 +233,7 @@ final class WorkspaceModel: ObservableObject {
             indexErrors = []
             projectModificationDates = [:]
             error = nil
+            persistWorkspace()
             reindexProject()
         } catch {
             self.error = "Unable to open project: \(error.localizedDescription)"
@@ -235,7 +267,7 @@ final class WorkspaceModel: ObservableObject {
         let url = url.standardizedFileURL
         if documents.contains(where: { $0.id == url }) {
             if pinned { pin(documentAt: url) }
-            activeID = url
+            activate(url)
             return
         }
         do {
@@ -248,15 +280,12 @@ final class WorkspaceModel: ObservableObject {
                 documents.append(document)
             }
             document.isPreview = !pinned
-            documentSubscriptions[document.id] = document.$text
-                .dropFirst()
-                .sink { [weak self] _ in
-                    self?.pin(documentAt: document.id)
-                }
+            observePreviewPinning(for: document)
             document.observeDefinitionNavigation { [weak self] symbol in
                 self?.navigate(to: symbol)
             }
             activeID = url
+            persistWorkspace()
             applyProjectSymbols()
             error = nil
         } catch {
@@ -268,8 +297,63 @@ final class WorkspaceModel: ObservableObject {
         open(url, pinned: false)
     }
 
+    func activate(_ url: URL) {
+        activeID = url
+        persistWorkspace()
+    }
+
     private func pin(documentAt url: URL) {
         documents.first(where: { $0.id == url })?.isPreview = false
+        persistWorkspace()
+    }
+
+    private func persistWorkspace() {
+        let defaults = UserDefaults.standard
+        defaults.set(root?.path, forKey: PreferenceKey.projectURL)
+        defaults.set(
+            documents.map { ["path": $0.id.path, "preview": $0.isPreview] },
+            forKey: PreferenceKey.openDocuments
+        )
+        defaults.set(activeID?.path, forKey: PreferenceKey.activeDocument)
+    }
+
+    private func restorePreviousWorkspace() {
+        let defaults = UserDefaults.standard
+        guard let path = defaults.string(forKey: PreferenceKey.projectURL) else { return }
+        let projectURL = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: projectURL.path) else { return }
+        do {
+            root = projectURL
+            entries = try ProjectFiles.entries(in: projectURL)
+            let stored = defaults.array(forKey: PreferenceKey.openDocuments) as? [[String: Any]] ?? []
+            for item in stored {
+                guard let path = item["path"] as? String else { continue }
+                let url = URL(fileURLWithPath: path)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                let document = try OpenDocument(url: url, data: Data(contentsOf: url))
+                document.isPreview = item["preview"] as? Bool ?? false
+                documents.append(document)
+            }
+            let activePath = defaults.string(forKey: PreferenceKey.activeDocument)
+            activeID = documents.first(where: { $0.id.path == activePath })?.id ?? documents.last?.id
+            for document in documents {
+                observePreviewPinning(for: document)
+                document.observeDefinitionNavigation { [weak self] symbol in
+                    self?.navigate(to: symbol)
+                }
+            }
+            reindexProject()
+        } catch {
+            self.error = "Unable to restore the previous workspace: \(error.localizedDescription)"
+        }
+    }
+
+    private func observePreviewPinning(for document: OpenDocument) {
+        documentSubscriptions[document.id] = document.$text
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.pin(documentAt: document.id)
+            }
     }
 
     @discardableResult
@@ -323,6 +407,7 @@ final class WorkspaceModel: ObservableObject {
         documentSubscriptions[document.id] = nil
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
+        persistWorkspace()
     }
 
     func runActive() {
@@ -412,6 +497,7 @@ final class WorkspaceModel: ObservableObject {
             verticalScrollPosition: 0
         )
         activeID = symbol.url
+        persistWorkspace()
     }
 
     private func reindexProject() {
@@ -503,7 +589,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             try document.languageService?.setExecutionLine(snapshot.failureLine ?? snapshot.nextLine)
             debugHighlightURL = sourceURL
-            activeID = sourceURL
+            activate(sourceURL)
             error = nil
         } catch {
             self.error = "Unable to update execution position: \(error.localizedDescription)"

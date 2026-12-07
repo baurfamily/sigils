@@ -317,24 +317,11 @@ struct WorkspaceView: View {
             }
             .padding(12)
             Divider()
-            List {
-                OutlineGroup(workspace.entries, children: \.children) { entry in
-                    if entry.children != nil {
-                        Label(entry.url.lastPathComponent, systemImage: "folder")
-                    } else {
-                        Label(entry.url.lastPathComponent, systemImage: "doc.text")
-                            .lineLimit(1)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                workspace.preview(entry.url)
-                            }
-                            .onTapGesture(count: 2) {
-                                workspace.open(entry.url, pinned: true)
-                            }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
+            ProjectNavigator(
+                entries: workspace.entries,
+                preview: workspace.preview,
+                pin: { workspace.open($0, pinned: true) }
+            )
         }
     }
 
@@ -345,7 +332,7 @@ struct WorkspaceView: View {
                     DocumentTab(
                         document: document,
                         active: document.id == workspace.activeID,
-                        select: { workspace.activeID = document.id },
+                        select: { workspace.activate(document.id) },
                         close: { workspace.close(document) }
                     )
                 }
@@ -431,6 +418,7 @@ struct WorkspaceView: View {
     private struct RuntimeInspector: View {
         @ObservedObject var workspace: WorkspaceModel
         @State private var mode: InspectorMode = .runtime
+        @State private var dataExplorerState = RuntimeDataExplorerState()
 
         private var result: ScriptRun? {
             if workspace.debugSnapshot != nil { return workspace.debugSnapshot?.result }
@@ -496,13 +484,19 @@ struct WorkspaceView: View {
                         .padding(.horizontal, 12).padding(.bottom, 8)
                 }
                 Divider()
-                Group {
-                    switch mode {
-                    case .runtime:
-                        RuntimeView(workspace: workspace, result: result)
-                    case .data:
-                        RuntimeDataExplorer(workspace: workspace, result: result)
-                    }
+                ZStack {
+                    RuntimeView(workspace: workspace, result: result)
+                        .opacity(mode == .runtime ? 1 : 0)
+                        .allowsHitTesting(mode == .runtime)
+                        .accessibilityHidden(mode != .runtime)
+                    RuntimeDataExplorer(
+                        workspace: workspace,
+                        result: result,
+                        state: $dataExplorerState
+                    )
+                    .opacity(mode == .data ? 1 : 0)
+                    .allowsHitTesting(mode == .data)
+                    .accessibilityHidden(mode != .data)
                 }
             }
         }
@@ -528,11 +522,13 @@ struct WorkspaceView: View {
                     if let stack = result?.stack, !stack.isEmpty {
                         List(stack.indices, id: \.self) { index in
                             let entry = stack[index]
-                            HStack(alignment: .top, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(entry.index)")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 24, alignment: .trailing)
-                                RuntimeValue(text: entry.text, kind: entry.kind)
+                                RuntimeValue(
+                                    text: entry.text, kind: entry.kind, source: entry.detail
+                                )
                             }
                         }
                     } else {
@@ -592,16 +588,24 @@ struct WorkspaceView: View {
         }
     }
 
+    private struct RuntimeDataExplorerState {
+        var expanded: Set<String> = []
+    }
+
     private struct RuntimeDataExplorer: View {
         @ObservedObject var workspace: WorkspaceModel
         let result: ScriptRun?
+        @Binding var state: RuntimeDataExplorerState
 
         var body: some View {
             List {
-                DisclosureGroup {
+                PersistentDisclosure(id: "bindings", state: $state) {
                     if let bindings = result?.bindings, !bindings.isEmpty {
                         ForEach(bindings, id: \.name) { entry in
-                            RuntimeDataRow(name: entry.name, detail: entry.text, kind: entry.kind)
+                            RuntimeDataRow(
+                                name: entry.name, detail: entry.text,
+                                kind: entry.kind, source: entry.detail
+                            )
                         }
                     } else {
                         Text("No bindings").foregroundStyle(.secondary)
@@ -610,26 +614,36 @@ struct WorkspaceView: View {
                     Label("Bindings (\(result?.bindings.count ?? 0))", systemImage: "folder")
                 }
 
-                DisclosureGroup {
-                    if let types = result?.types, !types.isEmpty {
-                        ForEach(types.indices, id: \.self) { index in
-                            let entry = types[index]
-                            RuntimeDataRow(name: entry.name, detail: entry.detail, kind: entry.kind)
-                            ForEach(entry.members, id: \.self) { member in
-                                Label(member, systemImage: "doc")
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .padding(.leading, 14)
+                PersistentDisclosure(id: "definitions", state: $state) {
+                    let definitions = workspace.definitionSymbols
+                    if !definitions.isEmpty {
+                        ForEach(groupedDefinitions, id: \.url) { group in
+                            PersistentDisclosure(id: "definitions:\(group.url.path)", state: $state) {
+                                ForEach(group.symbols) { symbol in
+                                    RuntimeDataRow(
+                                        name: symbol.name,
+                                        detail: "Line \(symbol.line), column \(symbol.column)",
+                                        kind: symbol.kind.rawValue
+                                    )
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        workspace.navigate(to: symbol)
+                                    }
+                                    .help("Double-click to go to \(symbol.url.lastPathComponent)")
+                                }
+                            } label: {
+                                Label("\(group.url.lastPathComponent) (\(group.symbols.count))",
+                                      systemImage: "doc")
                             }
                         }
                     } else {
                         Text("No runtime definitions").foregroundStyle(.secondary)
                     }
                 } label: {
-                    Label("Types & Functions (\(result?.types.count ?? 0))", systemImage: "folder")
+                    Label("Types & Functions (\(workspace.definitionSymbols.count))", systemImage: "folder")
                 }
 
-                DisclosureGroup {
+                PersistentDisclosure(id: "symbols", state: $state) {
                     ForEach(workspace.indexErrors, id: \.self) { indexError in
                         Label(indexError, systemImage: "exclamationmark.triangle")
                             .font(.caption)
@@ -640,7 +654,7 @@ struct WorkspaceView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(symbolsByFile, id: \.url) { group in
-                        DisclosureGroup {
+                        PersistentDisclosure(id: "symbols:\(group.url.path)", state: $state) {
                             ForEach(group.symbols) { symbol in
                                 RuntimeDataRow(
                                     name: symbol.name,
@@ -665,9 +679,47 @@ struct WorkspaceView: View {
         }
 
         private var symbolsByFile: [(url: URL, symbols: [StudioSymbol])] {
-            Dictionary(grouping: workspace.projectSymbols, by: \.url)
-                .map { (url: $0.key, symbols: $0.value.sorted { $0.line == $1.line ? $0.column < $1.column : $0.line < $1.line }) }
-                .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+            WorkspaceDataGroups.group(workspace.projectSymbols)
+        }
+
+        private struct PersistentDisclosure<Content: View>: View {
+            let id: String
+            @Binding var state: RuntimeDataExplorerState
+            @ViewBuilder let content: () -> Content
+            let label: () -> AnyView
+
+            init(
+                id: String,
+                state: Binding<RuntimeDataExplorerState>,
+                @ViewBuilder content: @escaping () -> Content,
+                @ViewBuilder label: @escaping () -> some View
+            ) {
+                self.id = id
+                _state = state
+                self.content = content
+                self.label = { AnyView(label()) }
+            }
+
+            var body: some View {
+                DisclosureGroup(
+                    isExpanded: Binding(
+                        get: { state.expanded.contains(id) },
+                        set: { expanded in
+                            if expanded { state.expanded.insert(id) }
+                            else { state.expanded.remove(id) }
+                        }
+                    )
+                ) {
+                    content()
+                } label: {
+                    label()
+                }
+                .id(id)
+            }
+        }
+
+        private var groupedDefinitions: [(url: URL, symbols: [StudioSymbol])] {
+            WorkspaceDataGroups.group(workspace.definitionSymbols)
         }
     }
 
@@ -675,36 +727,122 @@ struct WorkspaceView: View {
         let name: String
         let detail: String
         let kind: String
+        var source: String? = nil
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var showsPopover = false
 
         var body: some View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(.body, design: .monospaced))
+                    Text(name)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(inspectorColor(for: kind))
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
                 Spacer()
-                Text(kind).font(.caption2).foregroundStyle(.tertiary)
+                Text(kind)
+                    .font(.caption2)
+                    .foregroundStyle(inspectorColor(for: kind).opacity(0.8))
             }
+            .contentShape(Rectangle())
+            .help(source ?? detail)
+            .popover(isPresented: $showsPopover) {
+                DefinitionPopover(title: name, signature: detail, source: source)
+            }
+            .onTapGesture {
+                if source != nil { showsPopover = true }
+            }
+        }
+
+        private func inspectorColor(for kind: String) -> Color {
+            let theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
+            switch InspectorColorKind(valueKind: kind) {
+            case .string: return Color(theme.stringColour)
+            case .number, .boolean: return Color(theme.numberColour)
+            case .null: return Color(theme.keywordColour)
+            case .function: return Color(theme.identifierColour)
+            case .struct, .module: return Color(theme.typeColour)
+            case .error: return .red
+            case .operator: return Color(theme.operatorColour)
+            case .text: return Color(theme.textColour)
+            }
+        }
+    }
+
+    private struct DefinitionPopover: View {
+        let title: String
+        let signature: String
+        let source: String?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title)
+                    .font(.headline)
+                Text(signature)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                if let source, !source.isEmpty {
+                    Divider()
+                    ScrollView {
+                        Text(source)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minWidth: 280, maxHeight: 300)
+                }
+            }
+            .padding()
         }
     }
 
     private struct RuntimeValue: View {
         let text: String
         let kind: String
+        var source: String? = nil
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var showsPopover = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text)
                     .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(inspectorColor)
                     .textSelection(.enabled)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
                 Text(kind)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            .contentShape(Rectangle())
+            .help(source ?? text)
+            .popover(isPresented: $showsPopover) {
+                DefinitionPopover(title: kind, signature: text, source: source)
+            }
+            .onTapGesture {
+                if source != nil { showsPopover = true }
             }
         }
+
+        private var inspectorColor: Color {
+            let theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
+            switch InspectorColorKind(valueKind: kind) {
+            case .string: return Color(theme.stringColour)
+            case .number, .boolean: return Color(theme.numberColour)
+            case .null: return Color(theme.keywordColour)
+            case .function: return Color(theme.identifierColour)
+            case .struct, .module: return Color(theme.typeColour)
+            case .error: return .red
+            case .operator: return Color(theme.operatorColour)
+            case .text: return Color(theme.textColour)
+            }
+        }
+
     }
 
     private struct EmptyInspectorText: View {
@@ -752,6 +890,144 @@ struct WorkspaceView: View {
         .font(.caption)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+struct ProjectNavigator: NSViewRepresentable {
+    let entries: [ProjectEntry]
+    let preview: (URL) -> Void
+    let pin: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(entries: entries, preview: preview, pin: pin)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let outline = NSOutlineView()
+        outline.style = .sourceList
+        outline.headerView = nil
+        outline.rowHeight = 22
+        outline.dataSource = context.coordinator
+        outline.delegate = context.coordinator
+        outline.target = context.coordinator
+        outline.action = #selector(Coordinator.singleClick(_:))
+        outline.doubleAction = #selector(Coordinator.doubleClick(_:))
+        let column = NSTableColumn(identifier: .init("Project"))
+        column.resizingMask = .autoresizingMask
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        context.coordinator.outline = outline
+
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = outline
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.entries = entries
+        context.coordinator.preview = preview
+        context.coordinator.pin = pin
+        let expanded = context.coordinator.expandedPaths
+        context.coordinator.outline?.reloadData()
+        for path in expanded {
+            if let entry = entries.flattened.first(where: { $0.url.path == path }) {
+                context.coordinator.outline?.expandItem(entry)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+        var entries: [ProjectEntry]
+        var preview: (URL) -> Void
+        var pin: (URL) -> Void
+        weak var outline: NSOutlineView?
+        var expandedPaths: Set<String> = []
+
+        init(entries: [ProjectEntry], preview: @escaping (URL) -> Void, pin: @escaping (URL) -> Void) {
+            self.entries = entries
+            self.preview = preview
+            self.pin = pin
+        }
+
+        func outlineView(_ outline: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+            item.map { ($0 as! ProjectEntry).children?.count ?? 0 } ?? entries.count
+        }
+
+        func outlineView(_ outline: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+            item.map { ($0 as! ProjectEntry).children![index] } ?? entries[index]
+        }
+
+        func outlineView(_ outline: NSOutlineView, isItemExpandable item: Any) -> Bool {
+            (item as! ProjectEntry).children != nil
+        }
+
+        func outlineView(_ outline: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+            let entry = item as! ProjectEntry
+            let cell = NSTableCellView()
+            let image = NSImageView()
+            image.image = NSImage(
+                systemSymbolName: entry.children == nil ? "doc.text" : "folder",
+                accessibilityDescription: nil
+            )
+            image.translatesAutoresizingMaskIntoConstraints = false
+            let text = NSTextField(labelWithString: entry.url.lastPathComponent)
+            text.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(image)
+            cell.addSubview(text)
+            NSLayoutConstraint.activate([
+                image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                image.widthAnchor.constraint(equalToConstant: 16),
+                text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
+                text.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+                text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+            cell.textField = text
+            cell.imageView = image
+            return cell
+        }
+
+        func outlineViewItemDidExpand(_ notification: Notification) {
+            guard let entry = notification.userInfo?["NSObject"] as? ProjectEntry else { return }
+            expandedPaths.insert(entry.url.path)
+        }
+
+        func outlineViewItemDidCollapse(_ notification: Notification) {
+            guard let entry = notification.userInfo?["NSObject"] as? ProjectEntry else { return }
+            expandedPaths.remove(entry.url.path)
+        }
+
+        @objc func singleClick(_ sender: NSOutlineView) {
+            guard sender.clickedRow >= 0,
+                  let entry = sender.item(atRow: sender.clickedRow) as? ProjectEntry,
+                  entry.children == nil else { return }
+            preview(entry.url)
+        }
+
+        @objc func doubleClick(_ sender: NSOutlineView) {
+            guard sender.clickedRow >= 0,
+                  let entry = sender.item(atRow: sender.clickedRow) as? ProjectEntry else { return }
+            if entry.children != nil {
+                toggle(entry, in: sender)
+            } else {
+                pin(entry.url)
+            }
+        }
+
+        func toggle(_ entry: ProjectEntry, in outline: NSOutlineView) {
+            outline.isItemExpanded(entry)
+                ? outline.collapseItem(entry)
+                : outline.expandItem(entry)
+        }
+    }
+}
+
+private extension Array where Element == ProjectEntry {
+    var flattened: [ProjectEntry] {
+        flatMap { [$0] + ($0.children?.flattened ?? []) }
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ProjectEntry: Identifiable, Equatable {
+public struct ProjectEntry: Identifiable, Hashable {
     public let url: URL
     public let children: [ProjectEntry]?
     public var id: URL { url }

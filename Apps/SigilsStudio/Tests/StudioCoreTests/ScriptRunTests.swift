@@ -27,7 +27,8 @@ import Foundation
 @Test func functionValuesHaveTheirOwnStackDisplayType() {
     let run = ScriptRun.execute("{<0 10 }>1")
     #expect(run.stack.map(\.kind) == ["function"])
-    #expect(run.stack.map(\.text) == ["<function>"])
+    #expect(run.stack.map(\.text) == ["{<0 >1}"])
+    #expect(run.stack.first?.detail == "10")
     #expect(run.diagnostic == nil)
 }
 

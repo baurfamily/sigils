@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import StudioCore
 import Testing
 @testable import SigilsStudio
 
@@ -52,6 +53,34 @@ import Testing
     workspace.preview(first)
     #expect(workspace.documents.map(\.id) == [second, third, first])
     #expect(workspace.documents.last?.isPreview == true)
+}
+
+@Test @MainActor func workspaceRestoresPreviousProjectAndDocuments() throws {
+    let defaults = UserDefaults.standard
+    let keys = [
+        "SigilsStudio.projectURL",
+        "SigilsStudio.openDocuments",
+        "SigilsStudio.activeDocument",
+    ]
+    for key in keys { defaults.removeObject(forKey: key) }
+    defer { for key in keys { defaults.removeObject(forKey: key) } }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.sigils")
+    try Data("1".utf8).write(to: first)
+    try Data("2".utf8).write(to: second)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(first)
+    workspace.preview(second)
+    workspace.activate(second)
+    let restored = WorkspaceModel()
+    #expect(restored.root == directory.standardizedFileURL)
+    #expect(restored.documents.map(\.id) == [first, second])
+    #expect(restored.activeID == second)
+    #expect(restored.documents.last?.isPreview == true)
 }
 
 @Test @MainActor func workspaceRejectsInvalidTextWithoutOpeningATab() throws {
@@ -224,6 +253,52 @@ import Testing
     while workspace.isIndexing { await Task.yield() }
     #expect(workspace.projectSymbols.contains { $0.name == "after" })
     #expect(!workspace.projectSymbols.contains { $0.name == "before" })
+}
+
+@Test @MainActor func workspaceExposesStaticDefinitionsBeforeRun() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data("""
+    {:greet "hello" }
+    {#Person<#(name:string);
+      {:name name}
+    }
+    """.utf8).write(to: directory.appendingPathComponent("main.sigils"))
+    try Data("{:double<1 2 * }>1".utf8).write(
+        to: directory.appendingPathComponent("math.rune")
+    )
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    #expect(workspace.lastRun == nil)
+    #expect(workspace.definitionSymbols.contains { $0.name == "greet" && $0.kind == .function })
+    #expect(workspace.definitionSymbols.contains { $0.name == "Person" && $0.kind == .struct })
+    #expect(workspace.definitionSymbols.contains { $0.name == "name" && $0.kind == .method })
+    #expect(workspace.definitionSymbols.contains { $0.name == "math" && $0.kind == .module })
+    #expect(workspace.definitionSymbols.contains { $0.name == "double" && $0.kind == .function })
+}
+
+@Test func definitionGroupingPreservesFileCountsAndSourceOrder() {
+    let root = URL(fileURLWithPath: "/project")
+    let symbols = [
+        StudioSymbol(
+            name: "later", kind: .function, url: root.appendingPathComponent("b.sigils"),
+            line: 8, column: 2, range: NSRange(location: 0, length: 1)
+        ),
+        StudioSymbol(
+            name: "first", kind: .struct, url: root.appendingPathComponent("a.sigils"),
+            line: 2, column: 3, range: NSRange(location: 0, length: 1)
+        ),
+        StudioSymbol(
+            name: "second", kind: .function, url: root.appendingPathComponent("a.sigils"),
+            line: 4, column: 1, range: NSRange(location: 0, length: 1)
+        ),
+    ]
+    let groups = WorkspaceDataGroups.group(symbols)
+    #expect(groups.map { $0.url.lastPathComponent } == ["a.sigils", "b.sigils"])
+    #expect(groups[0].symbols.map(\.name) == ["first", "second"])
+    #expect(groups.map { $0.symbols.count } == [2, 1])
 }
 
 @Test @MainActor func workspaceAcceptsFinderFileAndFolderURLs() throws {

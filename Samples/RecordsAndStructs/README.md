@@ -1,8 +1,8 @@
 # Records and Structs
 
 - **invoice.sigils** — prepares ordinary records as line items, computes a
-  total through a collection callback, and contrasts direct method dispatch
-  with an explicit cast that drops extra keys.
+  total through a collection callback, uses an explicit optional field with a
+  seed default, and shows direct method dispatch plus an explicit cast.
 - **service-directory.sigils** — uses records as order-independent route keys,
   builds response records, and defaults a missing lookup.
 
@@ -22,7 +22,7 @@ Notebook x1: 525 cents (general)
 Folders x2: 400 cents (office)
 Total: 1300 cents
 Source category: office
-Cast category lookup: not retained
+Cast category lookup: office
 ```
 
 The service directory prints:

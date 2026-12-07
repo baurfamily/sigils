@@ -81,7 +81,7 @@ The first slice provides source-stable lexical token categories.
    line without causing a tokenizer failure.
 3. String interpolation delimiters and their enclosed expressions remain
    editable and receive a distinguishable category.
-4. Numeric tokens include integer, decimal, negative, and scientific forms
+4. Numeric tokens include the integer, decimal, and attached negative forms
    accepted by Sigils.
 5. Comments begin at the language's comment delimiter and extend to the end of
    the line.

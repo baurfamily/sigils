@@ -140,6 +140,25 @@ final class WorkspaceModel: ObservableObject {
         openProject(url)
     }
 
+    func openFromFinder(_ url: URL) {
+        let url = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            error = "Unable to open \(url.lastPathComponent): the file no longer exists."
+            return
+        }
+        if isDirectory.boolValue {
+            openProject(url)
+            return
+        }
+        let projectURL = url.deletingLastPathComponent()
+        if root == nil || url.path.hasPrefix(root?.path.appending("/") ?? "") == false {
+            openProject(projectURL)
+        }
+        guard root != nil else { return }
+        open(url)
+    }
+
     func openProject(_ url: URL) {
         do {
             let newEntries = try ProjectFiles.entries(in: url)

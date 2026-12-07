@@ -6,6 +6,8 @@
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>sigils-studio</string>
+    <key>CFBundleIconFile</key>
+    <string>SigilsStudio</string>
     <key>CFBundleIdentifier</key>
     <string>com.github.baurfamily.sigils.studio</string>
     <key>CFBundleName</key>
@@ -22,5 +24,50 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Sigils Source</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.github.baurfamily.sigils.source</string>
+                <string>com.github.baurfamily.sigils.rune</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.source-code</string></array>
+            <key>UTTypeDescription</key>
+            <string>Sigils Source</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.github.baurfamily.sigils.source</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>sigils</string></array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.source-code</string></array>
+            <key>UTTypeDescription</key>
+            <string>Sigils Rune</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.github.baurfamily.sigils.rune</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>rune</string></array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>

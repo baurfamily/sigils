@@ -197,3 +197,21 @@ import Testing
     #expect(workspace.projectSymbols.contains { $0.name == "after" })
     #expect(!workspace.projectSymbols.contains { $0.name == "before" })
 }
+
+@Test @MainActor func workspaceAcceptsFinderFileAndFolderURLs() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openFromFinder(file)
+    #expect(workspace.root == directory.standardizedFileURL)
+    #expect(workspace.activeID == file.standardizedFileURL)
+    let sibling = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: sibling) }
+    workspace.openFromFinder(sibling)
+    #expect(workspace.root == sibling.standardizedFileURL)
+    #expect(workspace.documents.isEmpty)
+}

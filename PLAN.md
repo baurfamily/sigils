@@ -67,6 +67,12 @@ and definition navigation are available. Interactive acceptance remains
 pending. The old parser/grid remains available in StudioCore as a reference
 implementation.
 
+The development packaging path creates a normal `.app` bundle, embeds the
+Grimoire resources under `Contents/Resources`, installs a Sigils Studio icon,
+registers `.sigils` and `.rune` file types, and ad-hoc signs the result. Public
+release signing and notarization remain a packaging/release operation rather
+than part of normal local iteration.
+
 The native Studio is macOS-only by design; Linux and Windows remain CLI
 platforms. CLI dependencies and language semantics remain unchanged. The full
 proposal and first-slice acceptance specification live in

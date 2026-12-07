@@ -13,6 +13,7 @@ struct StudioApp: App {
         Window("Sigils Studio", id: "studio") {
             WorkspaceView(workspace: workspace)
                 .onAppear { appDelegate.workspace = workspace }
+                .onOpenURL(perform: workspace.openFromFinder)
         }
         .defaultSize(width: 1100, height: 760)
         .commands {
@@ -25,6 +26,11 @@ struct StudioApp: App {
                     if let document = workspace.activeDocument { workspace.save(document) }
                 }
                 .keyboardShortcut("s")
+                .disabled(workspace.activeDocument == nil)
+                Button("Close Document") {
+                    if let document = workspace.activeDocument { workspace.close(document) }
+                }
+                .keyboardShortcut("w")
                 .disabled(workspace.activeDocument == nil)
             }
             CommandMenu("Run") {
@@ -129,6 +135,7 @@ struct WorkspaceView: View {
                 Button(action: workspace.chooseProject) {
                     Image(systemName: "folder.badge.plus")
                 }
+                .accessibilityLabel("Open Project")
                 .help("Open Project")
             }
             .padding(12)
@@ -170,38 +177,46 @@ struct WorkspaceView: View {
                 Button(action: workspace.runActive) {
                     Label("Run", systemImage: "play.fill")
                 }
+                .accessibilityLabel("Run Active File")
                 .disabled(!workspace.canRun)
                 .padding(.horizontal, 8)
                 if workspace.debugSnapshot != nil || workspace.isDebugRunning {
                     Button(action: workspace.continueDebug) {
                         Label("Continue", systemImage: "forward.fill")
                     }
+                    .accessibilityLabel("Continue Debugging")
                     .disabled(!workspace.canStepDebug)
                     Button(action: workspace.stepDebug) {
                         Label("Step", systemImage: "arrow.turn.down.right")
                     }
+                    .accessibilityLabel("Step Over")
                     .disabled(!workspace.canStepDebug)
                     Button(action: workspace.stepIntoDebug) {
                         Label("Into", systemImage: "arrow.down.to.line")
                     }
+                    .accessibilityLabel("Step Into")
                     .disabled(!workspace.canStepIntoDebug)
                     Button(action: workspace.stepOutDebug) {
                         Label("Out", systemImage: "arrow.up.to.line")
                     }
+                    .accessibilityLabel("Step Out")
                     .disabled(!workspace.canStepOutDebug)
                     Button(action: workspace.runDebugToCursor) {
                         Label("To Cursor", systemImage: "arrow.right.to.line")
                     }
+                    .accessibilityLabel("Run to Cursor")
                     .disabled(!workspace.canStepDebug)
                     Button(action: workspace.stopDebug) {
                         Label("Stop", systemImage: "stop.fill")
                     }
+                    .accessibilityLabel("Stop Debugging")
                     .disabled(!workspace.canStopDebug)
                     .help("Stop debugging")
                 } else {
                     Button(action: workspace.startDebug) {
                         Label("Debug", systemImage: "ant.fill")
                     }
+                    .accessibilityLabel("Start Debugging")
                     .disabled(!workspace.canStartDebug)
                     .padding(.trailing, 8)
                 }

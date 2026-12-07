@@ -62,8 +62,9 @@ open "bin/Sigils Studio.app"
 swift test --package-path Apps/SigilsStudio --build-system native
 ```
 
-The build script creates an unsigned development app; rerun it after changing
-Studio. This is not yet a signed or distributable release.
+The build script creates an ad-hoc-signed development app with an application
+icon and file associations; rerun it after changing Studio. Apple Developer
+signing and notarization are still required for public distribution.
 
 The current workspace includes:
 

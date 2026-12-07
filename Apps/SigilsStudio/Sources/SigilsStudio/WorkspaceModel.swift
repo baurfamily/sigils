@@ -27,8 +27,16 @@ final class OpenDocument: ObservableObject, Identifiable {
     private(set) var savedText: String
     private(set) var hasBOM: Bool
     let language: LanguageConfiguration
+    let languageService: SigilsLanguageService?
 
     var isDirty: Bool { text != savedText }
+    var currentLine: Int {
+        let offset = min(position.selections.first?.location ?? 0, (text as NSString).length)
+        let prefix = (text as NSString).substring(to: offset)
+        return prefix.reduce(into: 1) { line, character in
+            if character == "\n" { line += 1 }
+        }
+    }
 
     init(url: URL, data: Data) throws {
         let decoded = try ProjectFiles.decode(data, from: url)
@@ -38,8 +46,11 @@ final class OpenDocument: ObservableObject, Identifiable {
         savedData = data
         hasBOM = decoded.hasBOM
         if SigilsLanguage.supportedExtensions.contains(url.pathExtension.lowercased()) {
-            language = SigilsLanguage.configuration(service: SigilsLanguageService(sourceID: url.path))
+            let service = SigilsLanguageService(sourceID: url.path)
+            languageService = service
+            language = SigilsLanguage.configuration(service: service)
         } else {
+            languageService = nil
             language = .none
         }
     }
@@ -76,12 +87,31 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var consoleResult: ScriptRun?
     @Published private(set) var isConsoleRunning = false
     @Published var consoleInput = ""
+    @Published private(set) var debugSnapshot: StudioDebugSnapshot?
+    @Published private(set) var debugURL: URL?
+    @Published private(set) var isDebugRunning = false
+    private(set) var debugSource: String?
     private var runtime: StudioRuntime?
+    private var debugSession: StudioDebugSession?
+    private var debugTask: Task<Void, Never>?
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
     var canRun: Bool {
         guard let document = activeDocument else { return false }
         return !isRunning && SigilsLanguage.supportedExtensions.contains(document.id.pathExtension.lowercased())
+    }
+    var canStartDebug: Bool {
+        canRun && !isDebugRunning
+    }
+    var debugIsStale: Bool {
+        guard let debugURL, let document = documents.first(where: { $0.id == debugURL }) else {
+            return debugURL != nil
+        }
+        return document.text != debugSource
+    }
+    var canStepDebug: Bool {
+        debugSession != nil && !isDebugRunning && !debugIsStale &&
+            debugSnapshot?.isFinished == false
     }
 
     func chooseProject() {
@@ -102,6 +132,7 @@ final class WorkspaceModel: ObservableObject {
             entries = newEntries
             documents = []
             activeID = nil
+            stopDebug()
             runtime = nil
             consoleTranscript = ""
             consoleResult = nil
@@ -193,12 +224,14 @@ final class WorkspaceModel: ObservableObject {
 
     func close(_ document: OpenDocument) {
         guard resolveUnsaved(document) else { return }
+        if debugURL == document.id { stopDebug() }
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
     }
 
     func runActive() {
         guard canRun, let document = activeDocument else { return }
+        stopDebug()
         let url = document.id
         let source = document.text
         let importRoot = url.deletingLastPathComponent()
@@ -215,6 +248,80 @@ final class WorkspaceModel: ObservableObject {
             lastRun = RunSnapshot(url: url, source: source, result: result)
             consoleResult = result
             isRunning = false
+        }
+    }
+
+    func startDebug() {
+            guard canStartDebug, let document = activeDocument else { return }
+            stopDebug()
+            let session = StudioDebugSession(
+                source: document.text,
+                importRoot: document.id.deletingLastPathComponent(),
+                allowsFrontmatter: document.id.pathExtension.lowercased() == "rune"
+            )
+            debugSession = session
+            debugURL = document.id
+            debugSource = document.text
+            debugSnapshot = nil
+            consoleMode = .run
+            isDebugRunning = true
+            debugTask = Task {
+                publishDebug(await session.snapshot(), from: session)
+            }
+    }
+
+    func stepDebug() {
+        advanceDebug { await $0.step() }
+    }
+
+    func continueDebug() {
+        advanceDebug { await $0.continueExecution() }
+    }
+
+    func runDebugToCursor() {
+        guard let line = activeDocument?.currentLine else { return }
+        advanceDebug { await $0.runToLine(line) }
+    }
+
+    func stopDebug() {
+        debugTask?.cancel()
+        debugTask = nil
+        if let debugURL,
+           let document = documents.first(where: { $0.id == debugURL }) {
+            do { try document.languageService?.setExecutionLine(nil) }
+            catch { self.error = "Unable to clear execution position: \(error.localizedDescription)" }
+        }
+        debugSession = nil
+        debugURL = nil
+        debugSource = nil
+        debugSnapshot = nil
+        isDebugRunning = false
+    }
+
+    private func advanceDebug(
+        _ advance: @escaping @Sendable (StudioDebugSession) async -> StudioDebugSnapshot
+    ) {
+        guard canStepDebug, let session = debugSession else { return }
+        isDebugRunning = true
+        debugTask = Task {
+            let snapshot = await advance(session)
+            publishDebug(snapshot, from: session)
+        }
+    }
+
+    private func publishDebug(
+        _ snapshot: StudioDebugSnapshot, from session: StudioDebugSession
+    ) {
+        guard self.debugSession === session else { return }
+        debugSnapshot = snapshot
+        isDebugRunning = false
+        guard let debugURL,
+              let document = documents.first(where: { $0.id == debugURL }) else { return }
+        do {
+            try document.languageService?.setExecutionLine(snapshot.nextLine)
+            error = nil
+        } catch {
+            self.error = "Unable to update execution position: \(error.localizedDescription)"
         }
     }
 

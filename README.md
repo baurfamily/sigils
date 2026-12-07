@@ -72,6 +72,8 @@ The current workspace includes:
 - Run for the active `.sigils` or `.rune` file, an interactive debug console
   sharing the latest run state, output console, and top-first stack, bindings,
   and definition inspectors;
+- instruction-boundary debugging with Step, Continue, Run to Cursor, Stop,
+  and execution-line highlighting;
 - a native CodeEditorView-backed Sigils document;
 - wrapped editor lines and a light or dark theme matching macOS;
 - baseline lexical and semantic-token highlighting for Sigils source;
@@ -79,15 +81,16 @@ The current workspace includes:
 - standard macOS editor interaction and cursor/scroll state;
 - a Studio-owned language service for inline diagnostics;
 - initial keyword, operator, binding, and declaration completion;
-- execution-line message decoration for the future debugger.
+- execution-line message decoration.
 
 Studio prompts before overwriting a file changed outside the app. Run uses the
-active editor text, including unsaved edits; imports use files on disk. The REPL
-shares the completed Run interpreter, so it can inspect and manipulate the
+active editor text, including unsaved edits; imports use files on disk. The debug
+console shares the completed Run interpreter, so it can inspect and manipulate the
 stack and call definitions from that run. The console resets when a project
-opens or when Reset to Run is selected. Output appears
-when execution finishes; Stop is not yet available. File creation, project
-restoration, debugger controls, and other inspectors remain future work.
+opens or when Reset to Run is selected. Output appears when execution finishes.
+Debugger Step currently operates across complete top-level instructions; true
+Step Into and Step Out require resumable call frames and remain future work.
+File creation, project restoration, and live scope inspection remain future work.
 Interactive editor and workspace acceptance testing is still pending.
 See [`Apps/SigilsStudio/PROPOSAL.md`](Apps/SigilsStudio/PROPOSAL.md) and
 [`Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md`](Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md)

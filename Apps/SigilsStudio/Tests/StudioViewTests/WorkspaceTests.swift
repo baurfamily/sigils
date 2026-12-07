@@ -68,3 +68,27 @@ import Testing
     for await running in workspace.$isConsoleRunning.values where !running { break }
     #expect(workspace.consoleResult?.stack.map(\.text) == ["42"])
 }
+
+@Test @MainActor func workspaceTracksDebugCursorAndInvalidatesAfterEdits() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1\n2\n3".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    #expect(workspace.debugSnapshot?.nextLine == 1)
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.nextLine == 2)
+    #expect(!workspace.debugIsStale)
+    document.text = "99\n2\n3"
+    #expect(workspace.debugIsStale)
+    #expect(!workspace.canStepDebug)
+    workspace.stopDebug()
+    #expect(workspace.debugSnapshot == nil)
+}

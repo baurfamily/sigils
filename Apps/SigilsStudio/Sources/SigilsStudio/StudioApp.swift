@@ -57,6 +57,12 @@ struct StudioApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!workspace.canStopDebug)
             }
+            CommandMenu("View") {
+                Button("Increase Editor Font") { workspace.increaseEditorFont() }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Decrease Editor Font") { workspace.decreaseEditorFont() }
+                    .keyboardShortcut("-", modifiers: .command)
+            }
         }
     }
 }
@@ -72,31 +78,202 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
 
 struct WorkspaceView: View {
     @ObservedObject var workspace: WorkspaceModel
+    @SceneStorage("SigilsStudio.showNavigator") private var showNavigator = true
+    @SceneStorage("SigilsStudio.showInspector") private var showInspector = true
+    @SceneStorage("SigilsStudio.showREPL") private var showREPL = true
+    @SceneStorage("SigilsStudio.navigatorWidth") private var navigatorWidth = 280.0
+    @SceneStorage("SigilsStudio.inspectorWidth") private var inspectorWidth = 280.0
+    @SceneStorage("SigilsStudio.replHeight") private var replHeight = 180.0
+    @State private var navigatorDragStart: Double?
+    @State private var inspectorDragStart: Double?
+    @State private var replDragStart: Double?
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        HSplitView {
-            navigator
-                .frame(minWidth: 180, idealWidth: 240, maxWidth: 400)
-            VStack(spacing: 0) {
-                tabs
-                Divider()
-                VSplitView {
-                    editor
-                        .frame(minHeight: 180, maxHeight: .infinity)
-                        .layoutPriority(1)
-                    ConsoleView(workspace: workspace)
-                        .frame(minHeight: 150, idealHeight: 180)
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if showNavigator {
+                    navigator
+                        .frame(width: clampedNavigatorWidth(in: geometry.size.width))
+                    PaneDivider(axis: .horizontal) { translation in
+                        navigatorWidth = clamped(
+                            (navigatorDragStart ?? navigatorWidth) + translation,
+                            min: 180,
+                            max: maximumNavigatorWidth(in: geometry.size.width)
+                        )
+                    } onEnd: {
+                        navigatorDragStart = nil
+                    } onStart: {
+                        navigatorDragStart = navigatorWidth
+                    }
                 }
-                Divider()
-                footer
+                documentPane
+                    .frame(minWidth: 400, maxWidth: .infinity)
+                if showInspector {
+                    PaneDivider(axis: .horizontal) { translation in
+                        inspectorWidth = clamped(
+                            (inspectorDragStart ?? inspectorWidth) - translation,
+                            min: 180,
+                            max: maximumInspectorWidth(in: geometry.size.width)
+                        )
+                    } onEnd: {
+                        inspectorDragStart = nil
+                    } onStart: {
+                        inspectorDragStart = inspectorWidth
+                    }
+                    RuntimeInspector(workspace: workspace)
+                        .frame(width: clampedInspectorWidth(in: geometry.size.width))
+                }
             }
-            .frame(minWidth: 400)
-            RuntimeInspector(workspace: workspace)
-                .frame(minWidth: 180, idealWidth: 260, maxWidth: 400)
         }
         .frame(minWidth: 720, minHeight: 480)
         .onReceive(refreshTimer) { _ in workspace.refresh() }
+    }
+
+    private var documentPane: some View {
+        VStack(spacing: 0) {
+            documentToolbar
+            Divider()
+            tabs
+            Divider()
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    editor.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if showREPL {
+                        PaneDivider(axis: .vertical) { translation in
+                            replHeight = clamped(
+                                (replDragStart ?? replHeight) - translation,
+                                min: 110,
+                                max: max(140, geometry.size.height - 180)
+                            )
+                        } onEnd: {
+                            replDragStart = nil
+                        } onStart: {
+                            replDragStart = replHeight
+                        }
+                        REPLView(workspace: workspace)
+                            .frame(height: clamped(
+                                replHeight,
+                                min: 110,
+                                max: max(140, geometry.size.height - 180)
+                            ))
+                    }
+                }
+            }
+            Divider()
+            footer
+        }
+    }
+
+    private var documentToolbar: some View {
+        HStack(spacing: 6) {
+            Button(action: workspace.runActive) {
+                Label("Run", systemImage: "play.fill")
+            }
+            .disabled(!workspace.canRun)
+            .help("Run Active File (⌘R)")
+
+            if workspace.debugSnapshot != nil || workspace.isDebugRunning {
+                Button(action: workspace.continueDebug) {
+                    Label("Continue", systemImage: "forward.fill")
+                }
+                .disabled(!workspace.canStepDebug)
+                .help("Continue Debugging")
+                Button(action: workspace.stepDebug) {
+                    Label("Step", systemImage: "arrow.turn.down.right")
+                }
+                .disabled(!workspace.canStepDebug)
+                .help("Step Over (⇧⌘.)")
+                Button(action: workspace.stepIntoDebug) {
+                    Label("Into", systemImage: "arrow.down.to.line")
+                }
+                .disabled(!workspace.canStepIntoDebug)
+                .help("Step Into")
+                Button(action: workspace.stepOutDebug) {
+                    Label("Out", systemImage: "arrow.up.to.line")
+                }
+                .disabled(!workspace.canStepOutDebug)
+                .help("Step Out")
+                Button(action: workspace.runDebugToCursor) {
+                    Label("To Cursor", systemImage: "arrow.right.to.line")
+                }
+                .disabled(!workspace.canStepDebug)
+                .help("Run to Cursor")
+                Button(action: workspace.stopDebug) {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .disabled(!workspace.canStopDebug)
+                .help("Stop Debugging (⌘.)")
+            } else {
+                Button(action: workspace.startDebug) {
+                    Label("Debug", systemImage: "ant.fill")
+                }
+                .disabled(!workspace.canStartDebug)
+                .help("Start Debugging (⇧⌘R)")
+            }
+            Spacer()
+            if workspace.isRunning || workspace.isDebugRunning {
+                ProgressView()
+                    .controlSize(.small)
+                    .help(workspace.isDebugRunning ? "Debugging" : "Running")
+            }
+            Divider().frame(height: 18)
+            paneToggle("sidebar.leading", isShown: showNavigator, label: "Project Navigator") {
+                showNavigator.toggle()
+            }
+            paneToggle("sidebar.trailing", isShown: showInspector, label: "Inspector") {
+                showInspector.toggle()
+            }
+            paneToggle("rectangle.bottomthird.inset.filled", isShown: showREPL, label: "REPL") {
+                showREPL.toggle()
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(.bar)
+    }
+
+    private func paneToggle(
+        _ symbol: String,
+        isShown: Bool,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(isShown ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        .help("\(isShown ? "Hide" : "Show") \(label)")
+    }
+
+    private func clampedNavigatorWidth(in available: Double) -> Double {
+        clamped(navigatorWidth, min: 180, max: maximumNavigatorWidth(in: available))
+    }
+
+    private func clampedInspectorWidth(in available: Double) -> Double {
+        clamped(inspectorWidth, min: 180, max: maximumInspectorWidth(in: available))
+    }
+
+    private func maximumNavigatorWidth(in available: Double) -> Double {
+        let otherPane = showInspector
+            ? clampedInspectorWidth(in: available)
+            : 0
+        let dividers = 6.0 * Double((showNavigator ? 1 : 0) + (showInspector ? 1 : 0))
+        return max(180, min(available * 0.42, available - 400 - otherPane - dividers))
+    }
+
+    private func maximumInspectorWidth(in available: Double) -> Double {
+        let otherPane = showNavigator
+            ? clamped(navigatorWidth, min: 180, max: available * 0.42)
+            : 0
+        let dividers = 6.0 * Double((showNavigator ? 1 : 0) + (showInspector ? 1 : 0))
+        return max(180, min(available * 0.42, available - 400 - otherPane - dividers))
+    }
+
+    private func clamped(_ value: Double, min: Double, max: Double) -> Double {
+        Swift.min(Swift.max(value, min), max)
     }
 
     private var editor: some View {
@@ -112,7 +289,7 @@ struct WorkspaceView: View {
             } else {
                 ZStack {
                     ForEach(workspace.documents) { document in
-                        DocumentEditor(document: document)
+                        DocumentEditor(document: document, fontSize: workspace.editorFontSize)
                             .opacity(workspace.activeID == document.id ? 1 : 0)
                             .allowsHitTesting(workspace.activeID == document.id)
                             .accessibilityHidden(workspace.activeID != document.id)
@@ -145,13 +322,15 @@ struct WorkspaceView: View {
                     if entry.children != nil {
                         Label(entry.url.lastPathComponent, systemImage: "folder")
                     } else {
-                        Button {
-                            workspace.open(entry.url)
-                        } label: {
-                            Label(entry.url.lastPathComponent, systemImage: "doc.text")
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
+                        Label(entry.url.lastPathComponent, systemImage: "doc.text")
+                            .lineLimit(1)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                workspace.preview(entry.url)
+                            }
+                            .onTapGesture(count: 2) {
+                                workspace.open(entry.url, pinned: true)
+                            }
                     }
                 }
             }
@@ -171,108 +350,42 @@ struct WorkspaceView: View {
                     )
                 }
                 Spacer(minLength: 0)
-                if workspace.isRunning {
-                    ProgressView().controlSize(.small).padding(.horizontal, 8)
-                }
-                Button(action: workspace.runActive) {
-                    Label("Run", systemImage: "play.fill")
-                }
-                .accessibilityLabel("Run Active File")
-                .disabled(!workspace.canRun)
-                .padding(.horizontal, 8)
-                if workspace.debugSnapshot != nil || workspace.isDebugRunning {
-                    Button(action: workspace.continueDebug) {
-                        Label("Continue", systemImage: "forward.fill")
-                    }
-                    .accessibilityLabel("Continue Debugging")
-                    .disabled(!workspace.canStepDebug)
-                    Button(action: workspace.stepDebug) {
-                        Label("Step", systemImage: "arrow.turn.down.right")
-                    }
-                    .accessibilityLabel("Step Over")
-                    .disabled(!workspace.canStepDebug)
-                    Button(action: workspace.stepIntoDebug) {
-                        Label("Into", systemImage: "arrow.down.to.line")
-                    }
-                    .accessibilityLabel("Step Into")
-                    .disabled(!workspace.canStepIntoDebug)
-                    Button(action: workspace.stepOutDebug) {
-                        Label("Out", systemImage: "arrow.up.to.line")
-                    }
-                    .accessibilityLabel("Step Out")
-                    .disabled(!workspace.canStepOutDebug)
-                    Button(action: workspace.runDebugToCursor) {
-                        Label("To Cursor", systemImage: "arrow.right.to.line")
-                    }
-                    .accessibilityLabel("Run to Cursor")
-                    .disabled(!workspace.canStepDebug)
-                    Button(action: workspace.stopDebug) {
-                        Label("Stop", systemImage: "stop.fill")
-                    }
-                    .accessibilityLabel("Stop Debugging")
-                    .disabled(!workspace.canStopDebug)
-                    .help("Stop debugging")
-                } else {
-                    Button(action: workspace.startDebug) {
-                        Label("Debug", systemImage: "ant.fill")
-                    }
-                    .accessibilityLabel("Start Debugging")
-                    .disabled(!workspace.canStartDebug)
-                    .padding(.trailing, 8)
-                }
             }
         }
-        .frame(height: 36)
+        .frame(height: 28)
     }
 
-    private struct ConsoleView: View {
+    private struct REPLView: View {
         @ObservedObject var workspace: WorkspaceModel
 
         var body: some View {
             VStack(spacing: 0) {
                 HStack {
-                    Picker("Console", selection: $workspace.consoleMode) {
-                        ForEach(ConsoleMode.allCases, id: \.self) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 150)
+                    Label("Debug Console", systemImage: "terminal")
+                        .fontWeight(.medium)
                     Spacer()
-                    if workspace.consoleMode == .console {
-                        Button("Reset to Run", action: workspace.resetConsole)
-                            .disabled(
-                                workspace.lastRun == nil || workspace.debugURL != nil ||
-                                workspace.isConsoleRunning || workspace.isRunning
-                            )
+                    Button("Reset to Run", action: workspace.resetConsole)
+                        .disabled(
+                            workspace.lastRun == nil || workspace.debugURL != nil ||
+                            workspace.isConsoleRunning || workspace.isRunning
+                        )
+                    Button("Clear") {
+                        workspace.consoleMode = .console
+                        workspace.clearConsole()
                     }
-                    Button("Clear", action: workspace.clearConsole)
                 }
                 .padding(8)
                 Divider()
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
-                            if workspace.consoleMode == .run {
-                                if workspace.isRunning || workspace.isDebugRunning {
-                                    Text(workspace.isDebugRunning ? "Stepping..." : "Running...")
-                                        .foregroundStyle(.secondary)
-                                } else if let run = workspace.debugSnapshot?.result ?? workspace.lastRun?.result,
-                                          !workspace.runOutputCleared {
-                                    if !run.output.isEmpty { Text(run.output) }
-                                    if !run.notices.isEmpty {
-                                        Text(run.notices).foregroundStyle(.secondary)
-                                    }
-                                    if let diagnostic = run.diagnostic {
-                                        Text(diagnostic).foregroundStyle(.red)
-                                    }
-                                }
-                            } else {
-                                Text(workspace.consoleTranscript)
-                                if workspace.isConsoleRunning {
-                                    Text("Running...")
-                                        .foregroundStyle(.secondary)
-                                }
+                            Text(workspace.consoleTranscript)
+                            if workspace.isConsoleRunning {
+                                Text("Running...")
+                                    .foregroundStyle(.secondary)
+                            } else if workspace.lastRun == nil {
+                                Text("Run a file to attach the console to its execution state.")
+                                    .foregroundStyle(.secondary)
                             }
                             Color.clear.frame(height: 1).id("console-end")
                         }
@@ -288,56 +401,57 @@ struct WorkspaceView: View {
                         proxy.scrollTo("console-end", anchor: .bottom)
                     }
                 }
-                if workspace.consoleMode == .console {
-                    Divider()
-                    HStack(alignment: .bottom) {
-                        TextEditor(text: $workspace.consoleInput)
-                            .font(.system(.body, design: .monospaced))
-                            .frame(minHeight: 40, maxHeight: 80)
-                                .disabled(
-                                    workspace.lastRun == nil || workspace.debugURL != nil ||
-                                    workspace.isConsoleRunning || workspace.isRunning
-                                )
-                        Button("Send", action: workspace.submitConsole)
-                            .keyboardShortcut(.return, modifiers: .command)
+                Divider()
+                HStack(alignment: .bottom) {
+                    PlainTextInput(
+                        text: $workspace.consoleInput
+                    )
+                        .frame(minHeight: 40, maxHeight: 80)
                             .disabled(
                                 workspace.lastRun == nil || workspace.debugURL != nil ||
                                 workspace.isConsoleRunning || workspace.isRunning
                             )
-                    }
-                    .padding(8)
+                    Button("Send", action: workspace.submitConsole)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(
+                            workspace.lastRun == nil || workspace.debugURL != nil ||
+                            workspace.isConsoleRunning || workspace.isRunning
+                        )
                 }
+                .padding(8)
             }
         }
     }
 
     private enum InspectorMode: String, CaseIterable {
-        case stack = "Stack"
-        case bindings = "Bindings"
-        case types = "Types"
-        case symbols = "Symbols"
+        case runtime = "Runtime"
+        case data = "Data"
     }
 
     private struct RuntimeInspector: View {
         @ObservedObject var workspace: WorkspaceModel
-        @State private var mode: InspectorMode = .stack
+        @State private var mode: InspectorMode = .runtime
 
         private var result: ScriptRun? {
             if workspace.debugSnapshot != nil { return workspace.debugSnapshot?.result }
-            return workspace.consoleMode == .console
-                ? workspace.consoleResult
-                : workspace.lastRun?.result
+            return workspace.consoleResult ?? workspace.lastRun?.result
         }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
-                Picker("Inspector", selection: $mode) {
-                    ForEach(InspectorMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+                HStack {
+                    Picker("Inspector", selection: $mode) {
+                        ForEach(InspectorMode.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                .padding(12)
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+                .background(.bar)
+                Divider()
                 if let debugURL = workspace.debugURL {
                     let sourceURL = workspace.debugSnapshot?.sourceURL ?? debugURL
                     let state = if workspace.debugIsStale {
@@ -368,7 +482,7 @@ struct WorkspaceView: View {
                         .padding(.horizontal, 12)
                         .padding(.bottom, 8)
                     }
-                } else if workspace.consoleMode == .run, let run = workspace.lastRun {
+                } else if let run = workspace.lastRun {
                     if let document = workspace.documents.first(where: { $0.id == run.url }) {
                         RunSourceStatus(document: document, run: run)
                     } else {
@@ -376,7 +490,7 @@ struct WorkspaceView: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .padding(.horizontal, 12).padding(.bottom, 8)
                     }
-                } else if workspace.consoleMode == .console {
+                } else if workspace.consoleResult != nil {
                     Text(workspace.lastRun == nil ? "Run a file first" : "Debug console")
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.horizontal, 12).padding(.bottom, 8)
@@ -384,81 +498,195 @@ struct WorkspaceView: View {
                 Divider()
                 Group {
                     switch mode {
-                    case .stack:
-                        if let stack = result?.stack, !stack.isEmpty {
-                            List(stack.indices, id: \.self) { index in
-                                let entry = stack[index]
-                                HStack(alignment: .top, spacing: 8) {
-                                    Text("\(entry.index)")
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 24, alignment: .trailing)
-                                    RuntimeValue(text: entry.text, kind: entry.kind)
-                                }
-                            }
-                        } else {
-                            EmptyInspectorText("Empty stack")
-                        }
-                    case .bindings:
-                        if let bindings = result?.bindings, !bindings.isEmpty {
-                            List(bindings, id: \.name) { entry in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.name)
-                                        .font(.system(.body, design: .monospaced))
-                                        .fontWeight(.medium)
-                                    RuntimeValue(text: entry.text, kind: entry.kind)
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        } else {
-                            EmptyInspectorText("No bindings")
-                        }
-                    case .types:
-                        if let types = result?.types, !types.isEmpty {
-                            List(types.indices, id: \.self) { index in
-                                let entry = types[index]
-                                VStack(alignment: .leading, spacing: 4) {
-                                    RuntimeValue(text: entry.name, kind: entry.kind)
-                                    if !entry.members.isEmpty {
-                                        Text(entry.members.map { "- \($0)" }.joined(separator: "\n"))
-                                            .font(.system(.caption, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        } else {
-                            EmptyInspectorText("No functions, structs, or modules")
-                        }
-                    case .symbols:
-                        if workspace.projectSymbols.isEmpty && workspace.indexErrors.isEmpty {
-                            EmptyInspectorText(
-                                workspace.isIndexing ? "Indexing project..." : "No project symbols"
-                            )
-                        } else {
-                            List {
-                                ForEach(workspace.indexErrors, id: \.self) { indexError in
-                                    Label(indexError, systemImage: "exclamationmark.triangle")
-                                        .font(.caption)
-                                        .foregroundStyle(.orange)
-                                }
-                                ForEach(workspace.projectSymbols) { symbol in
-                                    Button {
-                                        workspace.navigate(to: symbol)
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            RuntimeValue(text: symbol.name, kind: symbol.kind.rawValue)
-                                            Text("\(symbol.url.lastPathComponent):\(symbol.line)")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                        }
+                    case .runtime:
+                        RuntimeView(workspace: workspace, result: result)
+                    case .data:
+                        RuntimeDataExplorer(workspace: workspace, result: result)
                     }
                 }
+            }
+        }
+    }
+
+    private struct RuntimeView: View {
+        @ObservedObject var workspace: WorkspaceModel
+        let result: ScriptRun?
+
+        var body: some View {
+            VSplitView {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Stack")
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    Divider()
+                    if let stack = result?.stack, !stack.isEmpty {
+                        List(stack.indices, id: \.self) { index in
+                            let entry = stack[index]
+                            HStack(alignment: .top, spacing: 8) {
+                                Text("\(entry.index)")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24, alignment: .trailing)
+                                RuntimeValue(text: entry.text, kind: entry.kind)
+                            }
+                        }
+                    } else {
+                        EmptyInspectorText("Empty stack")
+                    }
+                }
+                .frame(minHeight: 100)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Output")
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Clear") {
+                            workspace.consoleMode = .run
+                            workspace.clearConsole()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if workspace.isRunning || workspace.isDebugRunning {
+                                Label(workspace.isDebugRunning ? "Stepping..." : "Running...",
+                                      systemImage: "play.fill")
+                                    .foregroundStyle(.secondary)
+                            } else if let result, !workspace.runOutputCleared {
+                                if !result.output.isEmpty { Text(result.output) }
+                                if !result.notices.isEmpty {
+                                    Text(result.notices).foregroundStyle(.secondary)
+                                }
+                                if let diagnostic = result.diagnostic {
+                                    Label(diagnostic, systemImage: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.red)
+                                }
+                                if result.output.isEmpty,
+                                   result.notices.isEmpty,
+                                   result.diagnostic == nil {
+                                    EmptyInspectorText("No output")
+                                }
+                            } else {
+                                EmptyInspectorText("No output")
+                            }
+                        }
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                    }
+                }
+                .frame(minHeight: 100)
+            }
+        }
+    }
+
+    private struct RuntimeDataExplorer: View {
+        @ObservedObject var workspace: WorkspaceModel
+        let result: ScriptRun?
+
+        var body: some View {
+            List {
+                DisclosureGroup {
+                    if let bindings = result?.bindings, !bindings.isEmpty {
+                        ForEach(bindings, id: \.name) { entry in
+                            RuntimeDataRow(name: entry.name, detail: entry.text, kind: entry.kind)
+                        }
+                    } else {
+                        Text("No bindings").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Bindings (\(result?.bindings.count ?? 0))", systemImage: "folder")
+                }
+
+                DisclosureGroup {
+                    if let types = result?.types, !types.isEmpty {
+                        ForEach(types.indices, id: \.self) { index in
+                            let entry = types[index]
+                            RuntimeDataRow(name: entry.name, detail: entry.detail, kind: entry.kind)
+                            ForEach(entry.members, id: \.self) { member in
+                                Label(member, systemImage: "doc")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 14)
+                            }
+                        }
+                    } else {
+                        Text("No runtime definitions").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Types & Functions (\(result?.types.count ?? 0))", systemImage: "folder")
+                }
+
+                DisclosureGroup {
+                    ForEach(workspace.indexErrors, id: \.self) { indexError in
+                        Label(indexError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    if workspace.projectSymbols.isEmpty, workspace.indexErrors.isEmpty {
+                        Text(workspace.isIndexing ? "Indexing project..." : "No project symbols")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(symbolsByFile, id: \.url) { group in
+                        DisclosureGroup {
+                            ForEach(group.symbols) { symbol in
+                                RuntimeDataRow(
+                                    name: symbol.name,
+                                    detail: "Line \(symbol.line), column \(symbol.column)",
+                                    kind: symbol.kind.rawValue
+                                )
+                                .contentShape(Rectangle())
+                                .onTapGesture(count: 2) {
+                                    workspace.navigate(to: symbol)
+                                }
+                                .help("Double-click to go to \(symbol.url.lastPathComponent)")
+                            }
+                        } label: {
+                            Label("\(group.url.lastPathComponent) (\(group.symbols.count))",
+                                  systemImage: "doc")
+                        }
+                    }
+                } label: {
+                    Label("Project Symbols (\(workspace.projectSymbols.count))", systemImage: "folder")
+                }
+            }
+        }
+
+        private var symbolsByFile: [(url: URL, symbols: [StudioSymbol])] {
+            Dictionary(grouping: workspace.projectSymbols, by: \.url)
+                .map { (url: $0.key, symbols: $0.value.sorted { $0.line == $1.line ? $0.column < $1.column : $0.line < $1.line }) }
+                .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+        }
+    }
+
+    private struct RuntimeDataRow: View {
+        let name: String
+        let detail: String
+        let kind: String
+
+        var body: some View {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(.body, design: .monospaced))
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Text(kind).font(.caption2).foregroundStyle(.tertiary)
             }
         }
     }
@@ -527,6 +755,121 @@ struct WorkspaceView: View {
     }
 }
 
+private enum PaneAxis {
+    case horizontal, vertical
+}
+
+private struct PaneDivider: View {
+    let axis: PaneAxis
+    let onChange: (Double) -> Void
+    let onEnd: () -> Void
+    let onStart: () -> Void
+    @State private var started = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(
+                width: axis == .horizontal ? 6 : nil,
+                height: axis == .vertical ? 6 : nil
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !started {
+                            onStart()
+                            started = true
+                        }
+                        onChange(
+                            axis == .horizontal
+                                ? value.translation.width
+                                : value.translation.height
+                        )
+                    }
+                    .onEnded { _ in
+                        started = false
+                        onEnd()
+                    }
+            )
+    }
+}
+
+struct PlainTextInput: NSViewRepresentable {
+    @Binding var text: String
+    var fontSize: Double = 12
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let textView = PlainNSTextView()
+        textView.delegate = context.coordinator
+        textView.disableSmartTypography()
+        textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        textView.textContainerInset = NSSize(width: 4, height: 4)
+        textView.string = text
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = true
+        scroll.borderType = .bezelBorder
+        scroll.hasVerticalScroller = true
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let textView = scroll.documentView as? NSTextView,
+              (textView.string != text || Double(textView.font?.pointSize ?? 0) != fontSize) else { return }
+        context.coordinator.isUpdating = true
+        textView.string = text
+        textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        context.coordinator.isUpdating = false
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        @Binding var text: String
+        var isUpdating = false
+
+        init(text: Binding<String>) {
+            _text = text
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdating,
+                  let textView = notification.object as? NSTextView else { return }
+            text = textView.string
+        }
+    }
+}
+
+final class PlainNSTextView: NSTextView {
+    static func disableSmartTypography(on textView: NSTextView) {
+        textView.isRichText = false
+        textView.usesFontPanel = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+    }
+
+    func disableSmartTypography() {
+        Self.disableSmartTypography(on: self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.contains(.command),
+              event.keyCode == 36 else {
+            super.keyDown(with: event)
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
 private struct DocumentTab: View {
     @ObservedObject var document: OpenDocument
     let active: Bool
@@ -534,14 +877,15 @@ private struct DocumentTab: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Button(action: select) {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     if document.isDirty {
                         Circle().fill(.orange).frame(width: 7, height: 7)
                             .accessibilityLabel("Unsaved changes")
                     }
                     Text(document.id.lastPathComponent)
+                        .italic(document.isPreview)
                     if !document.diskStatus.isEmpty {
                         Image(systemName: "exclamationmark.triangle")
                             .help(document.diskStatus)
@@ -552,16 +896,18 @@ private struct DocumentTab: View {
             .help(document.id.path)
             Button(action: close) { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
+                .imageScale(.small)
                 .help("Close")
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
+        .padding(.horizontal, 9)
+        .frame(height: 27)
         .background(active ? Color.accentColor.opacity(0.15) : Color.clear)
     }
 }
 
 struct DocumentEditor: View {
     @ObservedObject var document: OpenDocument
+    var fontSize: Double = 13
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -575,6 +921,12 @@ struct DocumentEditor: View {
             \.codeEditorLayoutConfiguration,
             CodeEditor.LayoutConfiguration(showMinimap: true, wrapText: true)
         )
-        .environment(\.codeEditorTheme, colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight)
+        .environment(\.codeEditorTheme, editorTheme)
+    }
+
+    private var editorTheme: Theme {
+        var theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
+        theme.fontSize = fontSize
+        return theme
     }
 }

@@ -23,6 +23,7 @@ final class OpenDocument: ObservableObject, Identifiable {
     @Published var position = CodeEditor.Position()
     @Published var messages: Set<TextLocated<Message>> = []
     @Published var diskStatus = ""
+    @Published var isPreview = false
     private(set) var savedData: Data
     private(set) var savedText: String
     private(set) var hasBOM: Bool
@@ -94,6 +95,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var consoleResult: ScriptRun?
     @Published private(set) var isConsoleRunning = false
     @Published var consoleInput = ""
+    @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
     @Published private(set) var debugURL: URL?
     @Published private(set) var isDebugRunning = false
@@ -107,6 +109,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var isIndexing = false
     private var indexTask: Task<Void, Never>?
     private var projectModificationDates: [URL: Date] = [:]
+    private var documentSubscriptions: [URL: AnyCancellable] = [:]
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
     var canRun: Bool {
@@ -129,6 +132,28 @@ final class WorkspaceModel: ObservableObject {
     }
     var canStepIntoDebug: Bool { canStepDebug }
     var canStepOutDebug: Bool { canStepDebug && (debugSnapshot?.depth ?? 0) > 0 }
+
+    private enum PreferenceKey {
+        static let editorFontSize = "SigilsStudio.editorFontSize"
+    }
+
+    init() {
+        let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
+        editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
+    }
+
+    func increaseEditorFont() {
+        setEditorFont(editorFontSize + 1)
+    }
+
+    func decreaseEditorFont() {
+        setEditorFont(editorFontSize - 1)
+    }
+
+    private func setEditorFont(_ value: Double) {
+        editorFontSize = min(24, max(9, value))
+        UserDefaults.standard.set(editorFontSize, forKey: PreferenceKey.editorFontSize)
+    }
 
     func chooseProject() {
         let panel = NSOpenPanel()
@@ -156,7 +181,7 @@ final class WorkspaceModel: ObservableObject {
             openProject(projectURL)
         }
         guard root != nil else { return }
-        open(url)
+        open(url, pinned: true)
     }
 
     func openProject(_ url: URL) {
@@ -206,15 +231,28 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
-    func open(_ url: URL) {
+    func open(_ url: URL, pinned: Bool = true) {
         let url = url.standardizedFileURL
         if documents.contains(where: { $0.id == url }) {
+            if pinned { pin(documentAt: url) }
             activeID = url
             return
         }
         do {
             let document = try OpenDocument(url: url, data: Data(contentsOf: url))
-            documents.append(document)
+            if !pinned, let previewIndex = documents.firstIndex(where: \.isPreview) {
+                let replaced = documents[previewIndex]
+                documentSubscriptions[replaced.id] = nil
+                documents[previewIndex] = document
+            } else {
+                documents.append(document)
+            }
+            document.isPreview = !pinned
+            documentSubscriptions[document.id] = document.$text
+                .dropFirst()
+                .sink { [weak self] _ in
+                    self?.pin(documentAt: document.id)
+                }
             document.observeDefinitionNavigation { [weak self] symbol in
                 self?.navigate(to: symbol)
             }
@@ -224,6 +262,14 @@ final class WorkspaceModel: ObservableObject {
         } catch {
             self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
         }
+    }
+
+    func preview(_ url: URL) {
+        open(url, pinned: false)
+    }
+
+    private func pin(documentAt url: URL) {
+        documents.first(where: { $0.id == url })?.isPreview = false
     }
 
     @discardableResult
@@ -274,6 +320,7 @@ final class WorkspaceModel: ObservableObject {
     func close(_ document: OpenDocument) {
         guard resolveUnsaved(document) else { return }
         if debugURL == document.id || debugHighlightURL == document.id { discardDebug() }
+        documentSubscriptions[document.id] = nil
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
     }

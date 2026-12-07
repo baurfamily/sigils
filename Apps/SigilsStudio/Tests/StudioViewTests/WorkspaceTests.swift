@@ -26,6 +26,34 @@ import Testing
     #expect(workspace.documents[1].text == "second")
 }
 
+@Test @MainActor func workspacePreviewTabsReplaceUntilPinned() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.sigils")
+    let third = directory.appendingPathComponent("third.sigils")
+    try Data("1".utf8).write(to: first)
+    try Data("2".utf8).write(to: second)
+    try Data("3".utf8).write(to: third)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.preview(first)
+    #expect(workspace.documents.map(\.id) == [first])
+    #expect(workspace.activeDocument?.isPreview == true)
+    workspace.preview(second)
+    #expect(workspace.documents.map(\.id) == [second])
+    workspace.activeDocument?.text = "22"
+    #expect(workspace.activeDocument?.isPreview == false)
+    workspace.preview(third)
+    #expect(workspace.documents.map(\.id) == [second, third])
+    workspace.open(third, pinned: true)
+    #expect(workspace.documents.last?.isPreview == false)
+    workspace.preview(first)
+    #expect(workspace.documents.map(\.id) == [second, third, first])
+    #expect(workspace.documents.last?.isPreview == true)
+}
+
 @Test @MainActor func workspaceRejectsInvalidTextWithoutOpeningATab() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -214,4 +242,17 @@ import Testing
     workspace.openFromFinder(sibling)
     #expect(workspace.root == sibling.standardizedFileURL)
     #expect(workspace.documents.isEmpty)
+}
+
+@Test @MainActor func workspacePersistsEditorFontSize() {
+    let defaults = UserDefaults.standard
+    defaults.removeObject(forKey: "SigilsStudio.editorFontSize")
+    defer {
+        defaults.removeObject(forKey: "SigilsStudio.editorFontSize")
+    }
+    var workspace = WorkspaceModel()
+    workspace.increaseEditorFont()
+    #expect(workspace.editorFontSize == 14)
+    workspace = WorkspaceModel()
+    #expect(workspace.editorFontSize == 14)
 }

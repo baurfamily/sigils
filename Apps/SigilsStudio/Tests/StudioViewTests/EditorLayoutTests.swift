@@ -57,11 +57,77 @@ private func descendants(of view: NSView) -> [NSView] {
     defer { window.orderOut(nil) }
     try await Task.sleep(for: .milliseconds(500))
     hosting.layoutSubtreeIfNeeded()
-    let split = try #require(descendants(of: hosting).compactMap { $0 as? NSSplitView }.first { !$0.isVertical })
-    let initialConsoleHeight = split.subviews[1].frame.height
-    #expect(initialConsoleHeight <= split.bounds.height * 0.3)
-    #expect(initialConsoleHeight >= 150)
-    split.setPosition(split.bounds.height * 0.5, ofDividerAt: 0)
-    split.layoutSubtreeIfNeeded()
-    #expect(split.subviews[1].frame.height > initialConsoleHeight + 50)
+    #expect(window.toolbar == nil)
+}
+
+@Test @MainActor func workspaceUsesCompactTabsAndKeepsExecutionOutsideTheTabScrollView() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var files: [URL] = []
+    for index in 0..<16 {
+        let file = directory.appendingPathComponent("document-\(index).sigils")
+        try Data("1".utf8).write(to: file)
+        files.append(file)
+    }
+
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    for file in files { workspace.open(file) }
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+        styleMask: [.titled], backing: .buffered, defer: false
+    )
+    let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+    window.contentView = hosting
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(500))
+    hosting.layoutSubtreeIfNeeded()
+
+    let views = descendants(of: hosting)
+    let tabScrollViews = views.compactMap { $0 as? NSScrollView }.filter {
+        $0.hasHorizontalScroller && $0.documentVisibleRect.height <= 35
+    }
+    #expect(tabScrollViews.count == 1)
+    let tabScroll = try #require(tabScrollViews.first)
+    #expect(tabScroll.frame.height <= 28)
+    let tabContent = descendants(of: tabScroll.documentView ?? tabScroll)
+        .filter { $0 is NSButton }
+    #expect(tabContent.allSatisfy {
+        let label = $0.accessibilityLabel() ?? ""
+        return !label.contains("Run")
+            && !label.contains("Debug")
+            && !label.contains("Continue")
+    })
+
+    #expect(window.toolbar == nil)
+
+    let inspectorModeButtons = views.compactMap { $0 as? NSSegmentedControl }
+    #expect(inspectorModeButtons.contains { $0.segmentCount == 2 })
+}
+
+@Test @MainActor func runtimeInspectorHasStackAndOutputHeadings() async throws {
+    let workspace = WorkspaceModel()
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+        styleMask: [.titled], backing: .buffered, defer: false
+    )
+    let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+    window.contentView = hosting
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(500))
+    let segments = descendants(of: hosting).compactMap { $0 as? NSSegmentedControl }
+    #expect(segments.contains { $0.segmentCount == 2 })
+}
+
+@Test @MainActor func replInputDisablesSmartTypography() async throws {
+    let textView = NSTextView()
+    PlainNSTextView.disableSmartTypography(on: textView)
+    #expect(!textView.isAutomaticQuoteSubstitutionEnabled)
+    #expect(!textView.isAutomaticDashSubstitutionEnabled)
+    #expect(!textView.isAutomaticTextReplacementEnabled)
+    textView.insertText("\"hello\"", replacementRange: NSRange(location: 0, length: 0))
+    #expect(textView.string == "\"hello\"")
 }

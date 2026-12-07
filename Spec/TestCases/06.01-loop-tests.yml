@@ -8,7 +8,7 @@
 # are not settled by these cases.
 ---
 name: a first-position test gives pre-test repetition
-confidence: medium
+confidence: high
 code: |
   0 ->x
   (*?[x < 3]
@@ -23,7 +23,7 @@ output: |
 stack: [3]
 ---
 name: a false first-position test skips all remaining body instructions
-confidence: medium
+confidence: high
 code: |
   3 ->x
   (*?[x < 3]
@@ -34,7 +34,7 @@ output:
 stack: [3]
 ---
 name: a last-position test gives post-test repetition
-confidence: medium
+confidence: high
 code: |
   0 ->x
   (*
@@ -50,7 +50,7 @@ output: |
 stack: [3]
 ---
 name: post-test repetition executes once even when its test is initially false
-confidence: medium
+confidence: high
 code: |
   3 ->x
   (*
@@ -61,7 +61,7 @@ output: "3"
 stack: []
 ---
 name: a middle test preserves prefix effects and skips the body suffix
-confidence: medium
+confidence: high
 commentary: |
   At x=1 both messages print. At x=2 the before message and increment survive,
   but the false test skips after. Tests do not rewind already executed code.
@@ -81,7 +81,7 @@ output: |
 stack: [2]
 ---
 name: multiple tests can stop at different points in the same body
-confidence: medium
+confidence: high
 code: |
   0 ->x
   (*
@@ -97,7 +97,7 @@ output: |
 stack: [3]
 ---
 name: loop tests do not push their booleans into retained working values
-confidence: medium
+confidence: high
 commentary: |
   The false test exits after producing 7. >1 returns that scalar; a leaked
   test boolean would incorrectly become the selected return value.
@@ -107,7 +107,7 @@ output:
 stack: [99, 7]
 ---
 name: repetition can prune and carry working state between steps
-confidence: medium
+confidence: high
 commentary: |
   Each step appends its count above the previous carried count. >1 retains
   only the new count, including 3 from the step whose final test stops the loop.
@@ -122,7 +122,7 @@ output:
 stack: [3]
 ---
 name: a loop test must produce a boolean rather than a numeric result
-confidence: medium
+confidence: high
 code: |
   99 (* ?[1 + 2])
 output:
@@ -130,7 +130,7 @@ error: type-error
 stack: [99]
 ---
 name: explicit coercion can supply a boolean loop test
-confidence: medium
+confidence: high
 code: |
   2 ->remaining
   (*?[remaining]
@@ -143,7 +143,7 @@ output: |
 stack: []
 ---
 name: a failing test lookup is an error rather than normal loop termination
-confidence: medium
+confidence: high
 code: |
   99 (* "before" !print ?[missing == .true])
 output: "before"
@@ -151,7 +151,7 @@ error: undefined-variable
 stack: [99]
 ---
 name: collection exhaustion and an in-body test both limit iteration
-confidence: medium
+confidence: high
 commentary: |
   The source ends after 3 even though every test is true. A true test continues
   the current body; it does not immediately restart or manufacture another input.
@@ -164,7 +164,7 @@ output: |
 stack: []
 ---
 name: collection tests stop rather than skip failing elements
-confidence: medium
+confidence: high
 commentary: |
   3 is fetched and bound, then its test fails. 4 is unread and discarded with
   the consumed source; neither 3 nor 4 is printed.
@@ -177,7 +177,7 @@ output: |
 stack: [99, 3]
 ---
 name: explicit coercion can stop a numeric source at null
-confidence: medium
+confidence: high
 commentary: |
   [element] explicitly coerces these nonzero numbers to true and null to false.
   This also stops on zero; it is not a generic null predicate and does not change
@@ -195,7 +195,7 @@ output: |
 stack: [99, null]
 ---
 name: a stopped iteration still supplies its current fixed carry result
-confidence: medium
+confidence: high
 commentary: |
   1 is printed and retained. The next element 2 is fetched above it; the false
   test leaves both values in the working stack. >1 selects 2 before exiting.
@@ -209,7 +209,7 @@ output: "1"
 stack: [2]
 ---
 name: threshold reduction retains the crossing total and discards unread array input
-confidence: medium
+confidence: high
 commentary: |
   Array order reaches 15 at element 5. The false test still returns that step's
   top total, not the previous total 10. Elements 6 and 7 are not restored.
@@ -226,7 +226,7 @@ output:
 stack: [99, 15, 5]
 ---
 name: threshold reduction uses top-first segment order
-confidence: medium
+confidence: high
 commentary: |
   Segment order reaches 13 after 7 and 6. The loop retains only the current
   total each step; the enclosing caller receives 13 and can read final element 6.

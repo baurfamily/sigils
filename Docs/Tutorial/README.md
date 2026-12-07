@@ -1,7 +1,7 @@
 # Learning Sigils
 
 Sigils is stack-based, postfix, and intentionally symbol-oriented. The
-tutorial chapters now match the numbered teaching groups in `Spec/TestCases`:
+tutorial is organized by topic and draws on the cases in `Spec/TestCases`:
 
 1. [The stack and scalar values](01-stack.md)
 2. [Bindings and stack access](02-bindings.md)
@@ -12,7 +12,7 @@ tutorial chapters now match the numbered teaching groups in `Spec/TestCases`:
 7. [Recursion and carried state](07-recursion.md)
 8. [Imports and libraries](08-libraries.md)
 9. [Working with strings](09-strings.md)
-10. [Upcoming composite forms](10-composite-values.md)
+10. [Composite values and upcoming forms](10-composite-values.md)
 
 Each chapter introduces the visual idea behind its sigils. The goal is not
 to assign arbitrary mnemonics: the shapes are intended as cues for how data

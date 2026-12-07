@@ -1,0 +1,32 @@
+&:collections
+
+// Prices are integer cents so the total does not depend on decimal rounding.
+{#LineItem<#(name:string, quantity:integer~, unitCents:integer)
+  quantity~1 ->quantity
+;
+  {:lineTotal quantity unitCents *}
+  {:describe
+    .self^@"category" ~"general" ->category
+    "{{name}} x{{quantity}}: {{quantity unitCents *}} cents ({{category}})" !print
+  }
+}
+
+// These are ordinary records: direct method calls prepare them without
+// dropping the optional category, which is not part of the LineItem contract.
+| #(name: "Pens", quantity: 3, unitCents: 125, category: "office")
+  #(name: "Notebook", unitCents: 525)
+  #(name: "Folders", quantity: 2, unitCents: 200, category: "office")
+|>items
+
+"Invoice" !print
+items (->item item !describe)
+
+items !collections:map%{<1 !lineTotal }>1 !collections:sum ->total
+"Total: {{total}} cents" !print
+
+// A cast creates a typed snapshot with only fields in the contract.
+items^@0 ->source
+LineItem#source ->typed
+"Source category: {{source.category}}" !print
+typed^@"category" ~"not retained" ->castCategory
+"Cast category lookup: {{castCategory}}" !print

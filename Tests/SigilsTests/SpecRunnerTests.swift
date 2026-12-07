@@ -125,6 +125,127 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results.allSatisfy { $0.contains("stack expected") })
 }
 
+@Test func recordExpectationsMatchNestedValuesAndCompositeKeys() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: nested records and composite keys
+    code: |
+      #(#(y: 2, x: 1): ((#(name: "Ada")), .true),
+        (1, 2): "point", .null: "null key")
+    output:
+    stack:
+      - record:
+          ? {record: {x: 1, y: 2}}
+          : {tuple: [{tuple: [{record: {name: "Ada"}}]}, true]}
+          ? {tuple: [1, 2]}
+          : "point"
+          null: "null key"
+    ---
+    name: mismatching record
+    code: '#(value: 1)'
+    output:
+    stack: [{record: {value: 2}}]
+    """)
+    #expect(report.passed == 1)
+    #expect(report.failed == 1)
+    #expect(report.results.last?.contains("stack expected") == true)
+}
+
+@Test func structExpectationsAreDecodedButDoNotMatchRecords() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: struct is not a record
+    confidence: low
+    code: '#(sound: "Bark")'
+    output:
+    stack: [{"struct:Mammal": {sound: "Bark"}}]
+    ---
+    name: nested struct expectation
+    confidence: low
+    code: '| 1 |<'
+    output:
+    stack: [[{"struct:Mammal": {sound: "Bark"}}]]
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 2)
+    #expect(report.results.allSatisfy { $0.contains("stack expected") })
+}
+
+@Test func structExpectationsMatchNameAndNestedFields() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: typed instance in an array
+    code: |
+      {#Mammal<#(sound:string); }
+      | Mammal#(sound: "Bark") |<
+    output:
+    stack: [[{"struct:Mammal": {sound: "Bark"}}]]
+    ---
+    name: wrong type name
+    code: |
+      {#Mammal<#(sound:string); }
+      Mammal#(sound: "Bark")
+    output:
+    stack: [{"struct:Dog": {sound: "Bark"}}]
+    ---
+    name: wrong fields
+    code: |
+      {#Mammal<#(sound:string); }
+      Mammal#(sound: "Bark")
+    output:
+    stack: [{"struct:Mammal": {sound: "Meow"}}]
+    """)
+    #expect(report.passed == 1)
+    #expect(report.failed == 2)
+    #expect(report.results.dropFirst().allSatisfy { $0.contains("stack expected") })
+}
+
+@Test(arguments: [
+    "stack: [{\"struct:\": {}}]",
+    "stack: [{\"struct:Mammal\": []}]",
+    "stack: [{\"struct:Mammal\": {1: first, 1.0: second}}]",
+    """
+    stack:
+      - record:
+          ? {"struct:Point": {x: 1, y: 2}}
+          : first
+          ? {"struct:Point": {y: 2, x: 1}}
+          : second
+    """,
+])
+func invalidStructExpectationsRemainBlocking(fields: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid struct expectation
+    confidence: low
+    code: ""
+    output:
+    \(fields)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.lowFailed == 0)
+}
+
+@Test(arguments: [
+    "stack: [{record: []}]",
+    "stack: [{record: {1: first, 1.0: second}}]",
+    """
+    stack:
+      - record:
+          ? {record: {x: 1, y: 2}}
+          : first
+          ? {record: {y: 2, x: 1}}
+          : second
+    """,
+])
+func invalidRecordExpectationsRemainBlocking(fields: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid record expectation
+    confidence: low
+    code: ""
+    output:
+    \(fields)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.lowFailed == 0)
+}
+
 @Test(arguments: [
     "name: duplicate\ncode: \"\"\noutput:\nstack: []\nstack: [1]",
     "name: valid\ncode: \"\"\noutput:\nstack: []\n---\nstack: [",
@@ -300,10 +421,13 @@ func invalidErrorCategoriesFail(error: String) throws {
     #expect(report.lowFailed == 2)
 }
 
-@Test(arguments: ["invalid-stack-index", "stack-index-out-of-bounds"])
-func proposedIndexErrorCategoriesAreRecognized(error: String) throws {
+@Test(arguments: [
+    "invalid-stack-index", "stack-index-out-of-bounds", "argument-error", "initialization-error",
+    "immutable-struct-update",
+])
+func proposedErrorCategoriesAreRecognized(error: String) throws {
     let report = try SpecRunner.evaluate(yaml: """
-    name: proposed index error
+    name: proposed error
     confidence: medium
     code: missing
     error: \(error)

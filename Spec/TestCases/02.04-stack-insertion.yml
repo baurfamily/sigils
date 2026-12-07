@@ -1,4 +1,4 @@
-# Low-confidence sketches, not implemented or enforced.
+# Stack insertion cases are medium confidence.
 # Proposed ->?@index preserves destination entries by inserting instead of replacing.
 # The source is still consumed; the ? here would describe destination preservation.
 # Tentative gap convention, resolved BEFORE removing the top source:
@@ -8,28 +8,28 @@
 # Syntax, gap indexing, and how source preservation would combine remain open.
 ---
 name: insertion preserves the destination value rather than replacing it
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@2
 output:
 stack: [10, 30, 20]
 ---
 name: insertion at the top gap returns the source to top
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@0
 output:
 stack: [10, 20, 30]
 ---
 name: insertion immediately below its original source is a no-op
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@1
 output:
 stack: [10, 20, 30]
 ---
 name: the bottommost gap allows inserting below every remaining value
-confidence: low
+confidence: medium
 commentary: Gap 3 is valid on this original stack, although entry index 3 would be out of bounds.
 code: |
   10 20 30 ->?@3
@@ -37,21 +37,21 @@ output:
 stack: [30, 10, 20]
 ---
 name: negative one addresses the bottommost gap
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@-1
 output:
 stack: [30, 10, 20]
 ---
 name: negative two addresses the gap above the bottom entry
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@-2
 output:
 stack: [10, 30, 20]
 ---
 name: insertion accepts a variable gap index
-confidence: low
+confidence: medium
 code: |
   3 ->gap
   10 20 30 ->?@gap
@@ -59,28 +59,28 @@ output:
 stack: [30, 10, 20]
 ---
 name: insertion preserves null destination data
-confidence: low
+confidence: medium
 code: |
   10 5 0 / 30 ->?@2
 output:
 stack: [10, 30, null]
 ---
 name: insertion supports a single source value
-confidence: low
+confidence: medium
 code: |
   5 ->?@0
 output:
 stack: [5]
 ---
 name: insertion requires a source
-confidence: low
+confidence: medium
 code: |
   ->?@0
 error: stack-underflow
 stack: []
 ---
 name: an invalid insertion gap preserves the source and destination entries
-confidence: low
+confidence: medium
 code: |
   10 20 30 ->?@4
 error: stack-index-out-of-bounds

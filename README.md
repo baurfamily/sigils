@@ -43,7 +43,7 @@ bindings unchanged. Function calls have the ownership and side-effect rules
 described below. In the REPL, a structured error value is appended to the stack and the
 next prompt remains available. Its display is `err:<category, line>`; the diagnostic
 also includes a column and message. Scripts do not append the REPL-only error value.
-No try/rescue, automatic continuation, or general struct syntax is implemented yet.
+No try/rescue or automatic continuation is implemented yet.
 
 ## Experimental desktop workspace
 
@@ -147,6 +147,10 @@ navigation and the approved `!stack:clear` operation are still pending.
 | `| 1 2 |>items` | Consume the segment and boundary, storing the array directly in `items`. |
 | `items <|` | Consume the top array and expand its elements one level onto the stack. |
 | `(1, "two")` | Push one immutable tuple value. `()` and `(1)` are valid. |
+| `#(name: "Ada")` | Push one immutable anonymous record value. |
+| `Pet#(name: "Ada")` | Construct a named struct from a record. |
+| `person.name` | Read an existing named field; a missing field is an error. |
+| `person^@"name"` | Read a record key, producing null if it is missing. |
 | `1 2 ,` | Consume and splice two values into a tuple. |
 | `| 1 2 |!method` | Call a private-input function with explicitly selected stack segments. |
 | `"hello"^` | Decompose a string into an array of extended-grapheme strings. |
@@ -192,6 +196,7 @@ rule pending loop design. Live stack references and forward storage are deferred
 Definitions create callable values without executing their bodies. The colon in
 `{:name ...}` registers the callable in the **current** scope, not its parent.
 `!name` invokes it; bare `name` pushes its value for storage or passing as an input.
+Standalone postfix `!` invokes a callable value from the top of the stack.
 Anonymous `{ ... }` definitions push their value directly:
 
 ```text
@@ -842,6 +847,44 @@ Tuple arithmetic treats equal-arity `+` as recursive elementwise addition.
 Scalar `*` scales recursively, while tuple `*` tuple computes a flat numeric dot
 product. Shape and component failures are atomic `type-error`s.
 
+Anonymous records are immutable keyed snapshots. `#(name: "Ada", age: 36)`
+constructs one record; `#(name)` uses a matching binding for its value.
+Identifier keys are strings. Duplicate keys are errors, and records compare and
+hash by fields independent of order. Field order is not guaranteed. Keys may
+include numeric, boolean, null, tuple, or record literals, including records
+containing arrays and nested records.
+
+`person.name` reads the string key `"name"` and reports `undefined-field` if it
+is missing. `person^@"name"` selects by key and returns null if missing;
+`person^@"name" ~"unknown"` defaults both an absent key and a stored null.
+Record `^@` is keyed rather than positional: a tuple is an exact key, not a
+slice. Bare `^` is not supported on records, and key-existence checking remains
+undesigned.
+
+Named structs describe typed field contracts:
+
+```sigils
+{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  paws~legs ->paws
+;
+  {:report sound !print paws !print}
+}
+"Bark" ->sound
+Mammal#(sound) ->animal
+animal !report
+```
+
+The seed initializes omitted inputs before a struct is usable. Field types are
+`string`, `integer`, and `boolean`; supplied null or incorrectly typed values
+raise `argument-error`, and fields left unset by the seed raise
+`initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop
+additional keys, while direct method dispatch preserves them in `.self`.
+Method field bindings are read-only; `.type` identifies the declaring type,
+and `!!method` calls a sibling method on the current receiver. Methods may
+use ordinary input contracts and attached option records.
+`Mammal#attributes` casts a bound record. Struct equality compares fields of
+the same type. Factories, static methods, and collision rules remain deferred.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.
@@ -858,7 +901,7 @@ a display label; use `.null` for an explicit null literal.
 All quoted strings support `{{...}}` interpolation. The body executes as ordinary
 Sigils on a fresh private stack with the current lexical bindings. It must leave
 exactly one value; caller stack values are not available as body inputs. Numbers,
-strings, booleans, null, arrays, and tuples have display forms. A failed body
+strings, booleans, null, arrays, tuples, records, and structs have display forms. A failed body
 leaves no partial string, though explicit output from the body survives. Use
 `{{{` and `}}}` to insert literal braces.
 
@@ -867,12 +910,15 @@ and closing newlines are structural, and the opener's indentation is removed fro
 every content line while additional indentation remains. Interpolation and literal
 brace escaping work in both string forms. Ordinary text is still single-line, but
 an interpolation body may span lines. Backslash escapes, smart quotes, single
-quotes, and other alternate delimiters remain unimplemented. Records and other
-arithmetic operators remain pending.
+quotes, and other alternate delimiters remain unimplemented. Other arithmetic
+operators remain pending.
 
 ## Samples
 
 Runnable scripts live in [Samples](Samples):
+
+- [Records and structs](Samples/RecordsAndStructs) includes an invoice with
+  structurally dispatched methods and a service directory keyed by records.
 
 ```sh
 swift run sigils run Samples/Fibonacci/fibonacci.sigils
@@ -1023,6 +1069,10 @@ Boolean expectations use YAML `true`/`false`, not `.true`/`.false`:
 Tuples are distinguished from arrays with a one-field mapping. For example,
 `stack: [{tuple: [1, "two", {tuple: [3]}]}]` expects an outer tuple whose third
 element is another tuple.
+Records use a `record` mapping, such as `stack: [{record: {name: "Ada"}}]`;
+mapping order is ignored. YAML explicit keys support tuple and record keys.
+Struct expectations use `stack: [{"struct:Mammal": {sound: "Bark"}}]`, matching
+the struct name and fields independently of field order.
 
 For ordinary scalar output, comparison ignores at most one final newline on each
 side, never other whitespace. YAML block scalars (`|`, `|-`, `|+`, or `>`) compare

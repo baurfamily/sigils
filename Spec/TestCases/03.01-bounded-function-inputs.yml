@@ -5,7 +5,7 @@
 # Array expectations use nested YAML sequences. See 09.02 for value-input calls.
 ---
 name: bounded consuming function transfers its entire input segment
-confidence: medium
+confidence: high
 code: |
   {sum<| + }>1
   99 | 10 20 |!sum
@@ -13,7 +13,7 @@ output:
 stack: [99, 30]
 ---
 name: bounded inputs preserve ordinary left and right operand order
-confidence: medium
+confidence: high
 code: |
   {difference<| - }>1
   99 | 10 3 |!difference
@@ -21,7 +21,7 @@ output:
 stack: [99, 7]
 ---
 name: fixed return count discards remaining bounded private values
-confidence: medium
+confidence: high
 commentary: |
   The private stack starts as 1, 2, 3. The empty body leaves it unchanged,
   but }>1 returns only 3; 1 and 2 are discarded, not restored to the caller.
@@ -32,7 +32,7 @@ output:
 stack: [99, 3]
 ---
 name: consuming an empty bounded segment provides an empty private stack
-confidence: medium
+confidence: high
 code: |
   {produce<| 7 }>1
   99 | |!produce
@@ -40,7 +40,7 @@ output:
 stack: [99, 7]
 ---
 name: zero returns discard all consumed bounded input values
-confidence: medium
+confidence: high
 code: |
   {discard<| }>0
   99 | 1 2 3 |!discard
@@ -48,7 +48,7 @@ output:
 stack: [99]
 ---
 name: copied bounded function preserves its inputs and marker
-confidence: medium
+confidence: high
 commentary: |
   + consumes private copies of 10 and 20. Its returned 30 is appended above
   the original segment's retained marker, so collection includes all three.
@@ -61,7 +61,7 @@ output:
 stack: [99, [10, 20, 30]]
 ---
 name: copying an empty segment preserves its marker for collection
-confidence: medium
+confidence: high
 code: |
   {produce?<| 7 }>1
   99 | |!produce
@@ -71,7 +71,7 @@ output:
 stack: [99, [7]]
 ---
 name: copied bounded function with no returns preserves its original segment
-confidence: medium
+confidence: high
 code: |
   {inspect?<|
     "inspect" !print
@@ -83,7 +83,7 @@ output: "inspect"
 stack: [99, [10, 20]]
 ---
 name: bounded consumption stops at the nearest marker and preserves the outer segment
-confidence: medium
+confidence: high
 code: |
   {sum<| + }>1
   99 | 1 | 10 20 |!sum
@@ -92,7 +92,7 @@ output:
 stack: [99, [1, 30]]
 ---
 name: bounded consuming call without a marker transfers the entire stack
-confidence: medium
+confidence: high
 commentary: |
   All three values enter the private stack. + only adds the top two, producing
   30 above 99; }>1 returns 30 and discards 99. <| does not imply a reduction.
@@ -103,7 +103,7 @@ output:
 stack: [30]
 ---
 name: bounded copied call without a marker copies the entire stack and appends its return
-confidence: medium
+confidence: high
 commentary: |
   The private copy contains 99, 10, 20. + adds only 10 and 20; }>1 returns 30
   and discards the private 99. All three original caller values remain.
@@ -114,7 +114,7 @@ output:
 stack: [99, 10, 20, 30]
 ---
 name: bounded consuming call on an empty stack provides an empty private stack
-confidence: medium
+confidence: high
 commentary: |
   Printing entered proves that empty input is accepted and the body starts.
   The subsequent ->value fails because no private input value is available.
@@ -129,7 +129,7 @@ error: stack-underflow
 stack: []
 ---
 name: bounded copied call on an empty stack provides an empty private stack
-confidence: medium
+confidence: high
 commentary: |
   Printing entered proves that empty input is accepted and the body starts.
   The subsequent ->value fails because the copied private stack is empty.
@@ -144,7 +144,7 @@ error: stack-underflow
 stack: []
 ---
 name: consumed bounded inputs and marker remain consumed after a body failure
-confidence: medium
+confidence: high
 commentary: |
   ->last consumes 20, leaving only 10 in the private stack. + then fails
   because it needs two operands. Output already printed survives, but neither
@@ -161,7 +161,7 @@ output: "before"
 stack: [99]
 ---
 name: bounded output shortfall produces no partial return
-confidence: medium
+confidence: high
 commentary: |
   The call transfers 10 and 20 into its private stack and removes the boundary.
   ->a and ->b consume both inputs, leaving that stack empty. The body succeeds,
@@ -174,7 +174,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: copied bounded failure preserves prefix output
-confidence: medium
+confidence: high
 commentary: |
   ->last consumes the private copy of 20; + then fails with only 10 available.
   The earlier printed output survives even though the function returns nothing.
@@ -191,7 +191,7 @@ error: stack-underflow
 output: "before"
 ---
 name: copied bounded return selection appends results in bottom to top order
-confidence: medium
+confidence: high
 commentary: |
   }>2 selects 20 and 30 from the unchanged private copy, in that order.
   They are appended above the preserved originals; collection includes both
@@ -205,7 +205,7 @@ output:
 stack: [99, [10, 20, 30, 20, 30]]
 ---
 name: consuming bounded return selection preserves existing output order
-confidence: medium
+confidence: high
 code: |
   {pair<| }>2
   99 | 10 20 30 |!pair

@@ -5,9 +5,10 @@ change meaning when separated or combined.
 
 | Sigil | Example | Meaning / mnemonic |
 | --- | --- | --- |
-| `!` | `!square` | invoke; “make the named function happen” |
+| `!` | `!square`, `callback !` | invoke a named or stack callable |
 | `!print` | `"hello" !print` | consume and print one scalar |
 | `!!` | `n 1 - !!` | recurse into the currently active callable |
+| `!!method` | `!!describe` | call a sibling method on the current struct receiver |
 | `->` | `5 ->x` | arrow pushes the top value into a binding |
 | `?->` | `5 ?->x` | question asks to inspect/store without consuming |
 | `@` | `@1` | access “at” a live-stack position from the top |
@@ -17,7 +18,11 @@ change meaning when separated or combined.
 | <code>&#124;&gt;</code> | <code>&#124; 1 2 &#124;&gt;items</code> | collect directly into storage |
 | <code>&#124;!</code> | <code>&#124; 1 2 &#124;!sum</code> | call with a stack segment |
 | `^` | `"hello"^` | expose/raise a value into its sequence components |
-| `^@` | `"hello"^@1` | select within the exposed sequence |
+| `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
+| `#()` | `#(name: "Ada")` | construct an anonymous record |
+| `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
+| `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
+| `#` on a method | `!passes#(threshold: 75)` | supply a method's named options |
 | `{}` | `{ 1 2 + }` | capture executable text as a callable value |
 | `{:name` | `{:double<1 2 * }>1` | exported root definition |
 | `<N` | `{<2 + }>1` | take N private inputs |
@@ -30,14 +35,16 @@ change meaning when separated or combined.
 | `::` | `::x` | lexical root |
 | `&` | `&:math` | import a rune/module |
 | `=>` | `&:math =>m` | alias the imported module binding |
-| `.` | `.true`, `.null` | attached literal-value name |
+| `.` | `.true`, `.null`, `record.name` | literal-value name or strict record field access |
+| `.self` | `.self.name` | current receiver in a struct seed or method |
+| `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5` | default/fill only null or an empty segment |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |
 | `(*` | `(* body)` | repetition loop |
 | `?[]` | `?[count < 10]` | loop continuation test |
-| `;` | `(seed; body)>1` | once-only loop initialization |
+| `;` | `(seed; body)>1`, `{#Pet<#(name:string); ...}` | separate a loop initializer or struct seed from its body |
 | `&&` | `[a && b]` | logical and |
 | <code>&#124;&#124;</code> | <code>[a &#124;&#124; b]</code> | logical or |
 | `<>` | `a b <>` | inequality |
@@ -46,7 +53,9 @@ change meaning when separated or combined.
 
 ## Important distinctions
 
-- `@0` addresses the stack top; `^@0` addresses the first sequence element.
+- `@0` addresses the stack top; `^@0` selects the first sequence element or the
+  record value at numeric key `0`.
+- Missing record keys return null with `^@`, but raise `undefined-field` with dot access.
 - `|<` packages a segment; `<|` declares collection input.
 - `<N` belongs to function/private-input syntax; `<` alone is a comparison.
 - `|!` selects caller segments; `!` selects ordinary top inputs.

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct FunctionValue: Equatable, Sendable {
+public struct FunctionValue: Hashable, Sendable {
     internal let identity: UUID
     internal let name: String?
     /// Marked with the definition colon; meaningful at a library's root scope.
@@ -15,6 +15,10 @@ public struct FunctionValue: Equatable, Sendable {
 
     public static func == (lhs: FunctionValue, rhs: FunctionValue) -> Bool {
         lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
     }
 
     internal enum FunctionInputs: Equatable, Sendable {
@@ -48,15 +52,18 @@ internal struct FunctionBody: Sendable {
     var base: URL? = nil
 }
 
-/// A library's export table, bound by an import under the library name or an
-/// alias. Becomes a record of functions once anonymous records exist.
-public struct ModuleValue: Equatable, Sendable {
+/// A library's opaque export table, bound under the library name or an alias.
+public struct ModuleValue: Hashable, Sendable {
     internal let identity: UUID
     internal let name: String
     internal let table: [String: Value]
 
     public static func == (lhs: ModuleValue, rhs: ModuleValue) -> Bool {
         lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
     }
 
     public var description: String {
@@ -67,6 +74,7 @@ public struct ModuleValue: Equatable, Sendable {
 internal struct LexicalScope: Sendable {
     var bindings: [String: Value]
     let parent: Int?
+    var immutableStructFields: Set<String> = []
 }
 
 internal struct FunctionContext: Sendable {
@@ -104,6 +112,18 @@ internal struct FunctionContext: Sendable {
                 switch value {
                 case .array(let elements), .tuple(let elements):
                     values.append(contentsOf: elements)
+                case .record(let record):
+                    values.append(contentsOf: record.fields.keys)
+                    values.append(contentsOf: record.fields.values)
+                case .structure(let instance):
+                    values.append(.structType(instance.definition))
+                    values.append(.record(instance.fields))
+                case .structType(let definition):
+                    values.append(contentsOf: definition.captured.values)
+                    values.append(contentsOf: definition.methods.values.map { .function($0.function) })
+                    if reachable.insert(definition.parentScope).inserted {
+                        scopeQueue.append(definition.parentScope)
+                    }
                 case .module(let module) where modules.insert(module.identity).inserted:
                     values.append(contentsOf: module.table.values)
                 case .function(let function) where functions.insert(function.identity).inserted:

@@ -2,7 +2,7 @@
 # ignored during execution and read by `sigils runes` for discovery.
 ---
 name: rune frontmatter is ignored during import
-confidence: medium
+confidence: high
 code: |
   &mathy
   5 !mathy:double
@@ -19,7 +19,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: rune frontmatter accepts a single usage string
-confidence: medium
+confidence: high
 code: |
   &mathy
   6 !mathy:double
@@ -33,7 +33,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: line and block comments are ignored inside runes
-confidence: medium
+confidence: high
 code: |
   &mathy
   4 !mathy:double
@@ -46,7 +46,7 @@ files:
     {:double<1 !twice /* the private helper is lexically visible */ }>1
 ---
 name: malformed rune metadata is a syntax error
-confidence: medium
+confidence: high
 code: |
   &mathy
 error: syntax-error
@@ -59,7 +59,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: frontmatter markers below the first line are executable and fail
-confidence: medium
+confidence: high
 code: |
   &mathy
 error: stack-underflow
@@ -73,7 +73,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: leading whitespace disqualifies frontmatter
-confidence: medium
+confidence: high
 code: |
   &mathy
 error: stack-underflow

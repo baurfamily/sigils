@@ -1,11 +1,11 @@
 # 10. Composite values and upcoming forms
 
-This chapter distinguishes implemented tuple behavior from the composite forms
-still under design.
+This chapter covers implemented tuples, records, and structs alongside
+composite forms still under design.
 
 ## Overview
 
-This chapter covers current tuples and previews records, structured arguments,
+This chapter covers tuples, records, and structs and previews structured arguments,
 callable dispatch, mutable values, and asynchronous execution.
 
 ## Tuples
@@ -13,10 +13,10 @@ callable dispatch, mutable values, and asynchronous execution.
 Tuples are immutable ordered snapshots:
 
 ```sigils
-()                    # empty tuple
-(1)                   # singleton
-(1, "two", .true)     # fixed heterogeneous value
-1 2 ,                 # constructs (1, 2)
+()                    // empty tuple
+(1)                   // singleton
+(1, "two", .true)     // fixed heterogeneous value
+1 2 ,                 // constructs (1, 2)
 ```
 
 Comma splices tuple operands one level. Tuple `^` materializes an array, and
@@ -24,34 +24,141 @@ Comma splices tuple operands one level. Tuple `^` materializes an array, and
 arithmetic are supported:
 
 ```sigils
-(1, 2) (3, 4) +  # (4, 6)
-(1, 2) 3 *       # (3, 6)
-(1, 2) (3, 4) *  # 11, a flat dot product
+(1, 2) (3, 4) +  // (4, 6)
+(1, 2) 3 *       // (3, 6)
+(1, 2) (3, 4) *  // 11, a flat dot product
 ```
 
-## Records and structs
+## Anonymous records
 
-Records may provide named secondary fields:
+Records are immutable values with keys and values:
 
 ```sigils
-source !strings:contains<<needle: "x">>
+"Ada" ->name
+#(name, age: 36) ->person
+person.name              // "Ada"
+person^@"age"            // 36
 ```
 
-The primary receiver stays on the stack. The inline record supplies named
-secondary arguments.
+`name` is shorthand for `name: name`: the key is the string `"name"` and the
+value is read from the binding. Fields are separated by commas; duplicate keys
+are errors. Values can include other records, tuples, and bound arrays. Numeric,
+boolean, null, tuple, and record literals can also be keys.
 
-Future work must decide construction, field access, copying, defaults,
-privacy, and type behavior before defining this syntax.
+```sigils
+| 10 20 30 |<^@1           // sequence position 1: 20
+#(1: "one", 0: "zero")^@1  // numeric key 1: "one", not the second field
+
+| 10 20 30 40 |<^@(1, 2)   // sequence slice: [20, 30]
+#((1, 2): "point")^@(1, 2) // tuple key: "point"
+```
+
+For records, dot access is strict: a missing field raises `undefined-field`.
+Computed `^@` lookup instead returns `.null` for a missing key, so
+`person^@"age" ~18` can supply a default. The same default also replaces an
+explicitly stored `.null`. In contrast, `person.age ~18` still fails if `age`
+is absent, before `~` runs.
+
+Record equality and hashing ignore field order, and records can themselves be
+keys. Implementations may respect construction order, but it is not guaranteed;
+a numeric selector does not access a field by position. Bare `^` on records
+is not supported.
+
+## Structs
+
+A struct names a field contract and can prepare omitted inputs in a seed:
+
+```sigils
+{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  paws~legs ->paws
+;
+  {:report sound !print paws !print}
+}
+
+"Bark" ->sound
+Mammal#(sound) ->dog
+dog !report
+```
+
+The seed runs between the contract and `;`. Without a seed, the separator can
+be omitted and the remaining body contains only method definitions. A postfix `~` permits an omitted
+input, and `~4` supplies a default; any omitted typed field must be initialized
+before the seed finishes. `string`, `integer`, and `boolean` are supported field
+types. A supplied `.null` is not a valid value for these types.
+
+`Mammal#(sound)` is shorthand for `#(sound) !Mammal`. If `attributes` is a
+bound record, `Mammal#attributes` is shorthand for `attributes !Mammal`.
+Explicit casting constructs a new typed value and drops keys outside the
+contract; it does not change the original record.
+
+Direct method dispatch can prepare a matching record without discarding its
+extra keys. Methods see declared fields as read-only bindings and the prepared
+receiver as `.self`. Assigning a field binding in a method raises
+`immutable-struct-update`; seed assignments are allowed. A seed
+runs whenever a conversion is needed, including repeated
+calls on the original record. Calls on an already matching struct do not
+re-run its seed. A supplied value of the wrong type raises `argument-error`;
+an uninitialized field after the seed raises `initialization-error`.
+
+In a seed, `.self` reflects the current fields, including temporarily null
+omitted inputs; saved values remain snapshots. An incomplete receiver cannot
+be used to call a method. In seeds and methods, `.type` is the declaring type,
+and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
+raise `invalid-context` elsewhere and are not implicitly captured by nested
+functions.
+
+Same-type structs compare by completed fields. Factory overloads, static
+methods, and general method collision rules remain under design.
+
+### Methods and immutable updates
+
+Methods that produce an updated struct can return it for the next operation
+instead of changing the original. A method takes its receiver from the top of
+the stack; its ordinary input contract applies to the remaining values. For
+example, a collection method can update a running total and explicitly rebind it:
+
+```sigils
+{#TestStats<#(base:integer)
+  {:collectScores<|
+    |< (0; +)>1 ->total
+    .type#(base: [base + total])
+  }>1
+}
+TestStats#(base: 10) ->stats
+```
+
+```sigils
+| 1 2 3 stats |!collectScores ->stats
+| 4 5 stats |!collectScores ->stats
+```
+
+Each call consumes its marked score segment and returns a new value; any other
+binding to an earlier value remains unchanged.
+
+Methods can declare named options in an attached record contract:
+
+```sigils
+{#Result<#(score:integer)
+  {:passes#(threshold:integer~75)<0 [score >= threshold] }>1
+}
+Result#(score: 80) !passes#(threshold: 90)
+```
+
+Options can use the primitive types or a named struct type. Unknown options
+and option names that collide with fields are rejected. `!!method` calls a
+sibling method on the current receiver; bare `!!` still calls the current
+function recursively.
 
 ## Structured call arguments
 
-The likely long-term call channels are:
+The possible long-term call channels are:
 
 1. ordinary stack inputs;
 2. attached `%` callbacks;
-3. named `<<...>>` secondary arguments.
+3. method options attached as `#(...)` records.
 
 Keep these visually and semantically distinct.
+The earlier proposed `<<...>>` syntax and general function options are not implemented.
 
 ## Multiple callable clauses
 
@@ -63,7 +170,7 @@ A later binding model may hold more than one clause:
 - value pattern
 - runtime type
 
-No dispatch, rebinding, or overload behavior is implemented yet.
+General callable overload and rebinding behavior is not implemented yet.
 
 ## Async and mutable values
 
@@ -103,7 +210,10 @@ coexist with current receiver-first calls.
 
 ## Go deeper
 
-- [String design notes](../../Spec/strings.md)
+- [String design notes](../../Spec/Brainstorming/strings.md)
+- [Anonymous record specs](../../Spec/TestCases/09.00-anonymous-records.yml)
+- [Struct contract specs](../../Spec/TestCases/09.01-struct-contracts.yml)
+- [Struct method call specs](../../Spec/TestCases/09.02-struct-method-calls.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

@@ -4,7 +4,7 @@
 # Names do not add expressions, implicit bindings, or variable function arity.
 ---
 name: batcher factories capture independent widths and reuse a stored source array
-confidence: medium
+confidence: high
 commentary: |
   <1 leaves the input array intact for the loop. The loop's >1 carries and
   returns the accumulated batches; the function's >1 returns that array directly.
@@ -32,7 +32,7 @@ output:
 stack: [[[1, 2], [3, 4], [5, 6], [7]], [[1, 2, 3, 4, 5], [6, 7]], [1, 2, 3, 4, 5, 6, 7]]
 ---
 name: negative named widths reverse array traversal
-confidence: medium
+confidence: high
 code: |
   -2 ->width
   | 1 2 3 4 5 |< (<width |< ->last)
@@ -41,7 +41,7 @@ output:
 stack: [[1]]
 ---
 name: negative named widths reverse segment traversal
-confidence: medium
+confidence: high
 code: |
   -2 ->width
   99 | 1 2 3 |(<width !print)
@@ -51,7 +51,7 @@ output: |
 stack: [99]
 ---
 name: changing a named width in the body affects only later loop entries
-confidence: medium
+confidence: high
 commentary: |
   The first loop keeps width two even after rebinding width to one. The second
   loop resolves the updated value and supplies one element per iteration.
@@ -68,7 +68,7 @@ output: |
 stack: []
 ---
 name: width resolution precedes initialization effects
-confidence: medium
+confidence: high
 code: |
   2 ->width
   | 1 2 3 4 5 |< (<width 1 ->width; !print)
@@ -80,7 +80,7 @@ output: |
 stack: [1]
 ---
 name: captured and parent-scoped names retain ordinary snapshot and live lookup
-confidence: medium
+confidence: high
 code: |
   {make<1
     ->width
@@ -100,7 +100,7 @@ output: |
 stack: []
 ---
 name: root-scoped names resolve the current root value
-confidence: medium
+confidence: high
 code: |
   2 ->width
   {walk<1 (<::width !print) }>0
@@ -112,14 +112,14 @@ output: |
 stack: []
 ---
 name: missing width bindings fail before source transfer
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 3 |< (<missing !print)
 error: undefined-variable
 stack: [99, [1, 2, 3]]
 ---
 name: zero-valued named widths fail before even empty source initialization
-confidence: medium
+confidence: high
 code: |
   0 ->width
   99 | |< (<width "must not print" !print; !missing)
@@ -128,7 +128,7 @@ output:
 stack: [99, []]
 ---
 name: fractional named widths are rejected without rounding
-confidence: medium
+confidence: high
 code: |
   1.5 ->width
   99 7 (<width)
@@ -136,7 +136,7 @@ error: type-error
 stack: [99, 7]
 ---
 name: nonnumeric named widths are rejected without coercion
-confidence: medium
+confidence: high
 code: |
   "2" ->width
   99 7 (<width)
@@ -144,7 +144,7 @@ error: type-error
 stack: [99, 7]
 ---
 name: out-of-range named widths fail without integer conversion traps
-confidence: medium
+confidence: high
 code: |
   100000000000000000000 ->width
   99 7 (<width)
@@ -152,7 +152,7 @@ error: type-error
 stack: [99, 7]
 ---
 name: function input declarations still require literal counts
-confidence: medium
+confidence: high
 code: |
   2 ->width
   99 7 !{<width }>0

@@ -17,6 +17,14 @@ internal indirect enum ParsedExpression: Sendable {
     case literal(Value, Int)
     case dot(String, Int)
     case reference(String, Int, Int)
+    case record([ParsedRecordField], Int)
+    case structConstruction(ParsedExpression, ParsedExpression, Int)
+    case field(ParsedExpression, String, Int)
     case binary(BinaryOperation, ParsedExpression, ParsedExpression, Int)
     case boolean(ParsedExpression, Int)
+}
+
+internal struct ParsedRecordField: Sendable {
+    let key: ParsedExpression
+    let value: ParsedExpression
 }

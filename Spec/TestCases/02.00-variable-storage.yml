@@ -110,6 +110,32 @@ error: missing-attached-destination
 stack:
   - 5
 ---
+name: an attached field path is not a storage destination
+confidence: medium
+commentary: |
+  Record fields are immutable. Reject the entire attached destination before
+  consuming the value or rebinding record. The runner checks the stack here;
+  implementation tests must also verify that record retains its original value.
+code: |
+  #(score: 1) ->record
+  record 9 ->record.score
+output:
+error: invalid-destination
+stack:
+  - record: {score: 1}
+  - 9
+---
+name: whitespace separates storage from a following dot value
+confidence: medium
+commentary: |
+  Rejecting an attached field destination must not reject a separate
+  instruction following an ordinary storage destination.
+code: |
+  5 ->x .null
+  x
+output:
+stack: [null, 5]
+---
 name: bare storage arrow is an error
 confidence: high
 commentary: A bare arrow is not a discard instruction.
@@ -118,7 +144,7 @@ code: |
 error: missing-attached-destination
 ---
 name: storage requires a stack value
-confidence: medium
+confidence: high
 code: |
   ->x
 error: stack-underflow

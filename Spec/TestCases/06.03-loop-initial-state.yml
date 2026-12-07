@@ -10,7 +10,7 @@
 # and ~ defaulting semantics are outside this first case set.
 ---
 name: seeded array reduction supplies the first arithmetic operand
-confidence: medium
+confidence: high
 commentary: |
   Initialization leaves 0 before the first element arrives. The body then sees
   [0, 1], [1, 2], and [3, 3]. >1 carries each sum and finally returns scalar 6.
@@ -20,7 +20,7 @@ output:
 stack: [99, 6]
 ---
 name: seeded reduction returns its initial value for an empty array
-confidence: medium
+confidence: high
 commentary: |
   Initialization runs even though no body iterations occur. Its 0 satisfies
   >1 without changing the unseeded empty-loop output-shortfall rule.
@@ -30,7 +30,7 @@ output:
 stack: [99, 0]
 ---
 name: a product reduction chooses its own identity rather than an implicit zero
-confidence: medium
+confidence: high
 code: |
   | 2 3 4 |< (1; *)>1
   | |< (1; *)>1
@@ -38,7 +38,7 @@ output:
 stack: [24, 1]
 ---
 name: initialized segment loops retain top-first traversal
-confidence: medium
+confidence: high
 commentary: |
   Appending digits makes order visible: 0 becomes 3, then 32, then 321.
   Initialization is not another element of the unread source.
@@ -48,7 +48,7 @@ output:
 stack: [99, 321]
 ---
 name: initialization runs exactly once before nonempty iteration
-confidence: medium
+confidence: high
 code: |
   | 1 2 3 |< (
     "initialize" !print
@@ -59,7 +59,7 @@ output: "initialize"
 stack: [6]
 ---
 name: empty input still executes initializer effects without executing the body
-confidence: medium
+confidence: high
 code: |
   | |< (
     "initialize" !print
@@ -70,7 +70,7 @@ output: "initialize"
 stack: [7]
 ---
 name: multiple initial values support sum and count as carried state
-confidence: medium
+confidence: high
 commentary: |
   Initial state is [sum, count] = [0, 0]. Each new element is pushed on top.
   The body consumes the three values and reconstructs [updated sum, updated count].
@@ -86,14 +86,14 @@ output:
 stack: [21, 3]
 ---
 name: empty input returns multiple initial values in their original order
-confidence: medium
+confidence: high
 code: |
   | |< (10 20; !missing)>2
 output:
 stack: [10, 20]
 ---
 name: array collection returns include retained initial state
-confidence: medium
+confidence: high
 commentary: |
   >| retains everything, including the initial value. It is not a special
   accumulator slot that disappears when results are packaged.
@@ -103,14 +103,14 @@ output:
 stack: [[99, 1, 4, 9]]
 ---
 name: empty array collection returns package the initial working stack
-confidence: medium
+confidence: high
 code: |
   | |< (10 20; !missing)>|
 output:
 stack: [[10, 20]]
 ---
 name: empty segment collection returns bound the initial values
-confidence: medium
+confidence: high
 commentary: |
   The result gets its own boundary even though there were no source elements.
   The final |< must collect 7 without also collecting the caller's 99.
@@ -120,7 +120,7 @@ output:
 stack: [99, [7]]
 ---
 name: initialization uses surrounding bindings even when the source is empty
-confidence: medium
+confidence: high
 commentary: |
   The initializer creates initialized in the surrounding lexical scope.
   The repeated-body binding element is never created.
@@ -134,7 +134,7 @@ output:
 stack: [42]
 ---
 name: source selection precedes initialization and missing input prevents its effects
-confidence: medium
+confidence: high
 code: |
   ("initialize" !print 0; +)>1
 output:
@@ -142,7 +142,7 @@ error: stack-underflow
 stack: []
 ---
 name: initialization has no access to unread source values
-confidence: medium
+confidence: high
 commentary: |
   Selecting the source consumes its array, but does not put its elements on the
   working stack yet. + therefore fails in initialization. Neither the array nor
@@ -154,7 +154,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: initialization errors preserve preceding effects but return no partial state
-confidence: medium
+confidence: high
 code: |
   99 | |< (
     7 ->initialized
@@ -168,7 +168,7 @@ error: unknown-function
 stack: [99]
 ---
 name: initialization does not waive an unsatisfied final return count
-confidence: medium
+confidence: high
 commentary: |
   The initializer supplies only one value. Empty input executes no body that
   could supply another, so >2 still reports a shortfall rather than padding null.

@@ -96,6 +96,7 @@ also returns `1`.
 ## Compose with collections
 
 ```sigils
+&:collections
 | "level" "Sigils" "élan" |>words
 
 words !collections:filter%{<1
@@ -165,6 +166,6 @@ a separate Unicode scalar.
 
 - [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
 - [strings library specs](../../Sources/Sigils/Resources/Grimoire/strings.spec.yml)
-- [string design notes](../../Spec/strings.md)
+- [string design notes](../../Spec/Brainstorming/strings.md)
 
-Next: [upcoming composite forms](10-composite-values.md).
+Next: [composite values and upcoming forms](10-composite-values.md).

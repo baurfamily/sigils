@@ -56,7 +56,7 @@ sequence view”:
 
 produces:
 
-```sigils
+```text
 ["h", "e", "l", "l", "o"]
 ```
 

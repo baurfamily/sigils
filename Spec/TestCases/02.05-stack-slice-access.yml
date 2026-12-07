@@ -5,14 +5,14 @@
 # aliases when retreating from the top.
 ---
 name: tuple access moves one top entry like scalar access
-confidence: medium
+confidence: high
 code: |
   1 2 3 4 5 @(0, 1)
 output:
 stack: [1, 2, 3, 4, 5]
 ---
 name: tuple access moves a positive width in increasing index order
-confidence: medium
+confidence: high
 commentary: |
   The selector resolves all positions against one snapshot of the original
   stack, then removes each selected entry and appends values in traversal order.
@@ -24,7 +24,7 @@ output:
 stack: [1, 2, 3, 6, 5, 4]
 ---
 name: tuple access with negative width retreats toward lower stack indexes
-confidence: medium
+confidence: high
 commentary: |
   Both positions are resolved before mutation: @2 selects 3 and @1 selects 4.
   The already-selected value 3 therefore cannot disturb the second lookup.
@@ -34,14 +34,14 @@ output:
 stack: [1, 2, 5, 3, 4]
 ---
 name: tuple access preserves selected traversal order
-confidence: medium
+confidence: high
 code: |
   1 2 3 4 5 @(1, 3)
 output:
 stack: [1, 5, 4, 3, 2]
 ---
 name: tuple access accepts a bound selector tuple
-confidence: medium
+confidence: high
 code: |
   (1, 2) ->range
   1 2 3 4 5 6 @range
@@ -49,28 +49,28 @@ output:
 stack: [1, 2, 3, 6, 5, 4]
 ---
 name: tuple copy preserves originals and appends selected entries
-confidence: medium
+confidence: high
 code: |
   1 2 3 4 5 6 ?@(1, 2)
 output:
 stack: [1, 2, 3, 4, 5, 6, 5, 4]
 ---
 name: zero width moves no stack entries
-confidence: medium
+confidence: high
 code: |
   1 2 3 4 5 @(2, 0)
 output:
 stack: [1, 2, 3, 4, 5]
 ---
 name: zero width copies no stack entries
-confidence: medium
+confidence: high
 code: |
   1 2 3 4 5 ?@(2, 0)
 output:
 stack: [1, 2, 3, 4, 5]
 ---
 name: tuple access supports the scalar negative start convention
-confidence: medium
+confidence: high
 commentary: |
   On a five-value stack, scalar @-2 resolves to normalized position 3. Width 2
   then selects positions 3 and 4, values 2 and 1.
@@ -80,35 +80,35 @@ output:
 stack: [3, 4, 5, 2, 1]
 ---
 name: tuple access cannot cross the top boundary
-confidence: medium
+confidence: high
 code: |
   1 2 3 @(0, -2)
 error: stack-index-out-of-bounds
 stack: [1, 2, 3]
 ---
 name: tuple access cannot cross the bottom boundary
-confidence: medium
+confidence: high
 code: |
   1 2 3 @(2, 2)
 error: stack-index-out-of-bounds
 stack: [1, 2, 3]
 ---
 name: tuple access is atomic when the selector is invalid
-confidence: medium
+confidence: high
 code: |
   1 2 3 @(1.5, 1)
 error: invalid-stack-index
 stack: [1, 2, 3]
 ---
 name: tuple access rejects a tuple with the wrong arity
-confidence: medium
+confidence: high
 code: |
   1 2 3 @(1)
 error: type-error
 stack: [1, 2, 3]
 ---
 name: tuple access rejects fractional width
-confidence: medium
+confidence: high
 code: |
   1 2 3 @(1, 1.5)
 error: invalid-stack-index

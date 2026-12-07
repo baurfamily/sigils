@@ -42,7 +42,7 @@ source element    body result    retained working state
 
 The final result is one array value:
 
-```sigils
+```text
 [1, 4, 9]
 ```
 
@@ -129,7 +129,7 @@ each body invocation receives up to N raw values instead.
 
 ```sigils
 | 1 2 3 4 5 |< (<2
-  |<                # collect this iteration's raw batch
+  |<                // collect this iteration's raw batch
 )>|
 ```
 
@@ -145,7 +145,7 @@ iteration  private input       |< result
 The final batch is shorter than two; it is not padded. With `>|`, those three
 iteration results become:
 
-```sigils
+```text
 [[1, 2], [3, 4], [5]]
 ```
 
@@ -430,7 +430,7 @@ Predict the nested result:
 
 The result is:
 
-```sigils
+```text
 [[5, 4], [3, 2], [1]]
 ```
 

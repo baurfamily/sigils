@@ -55,10 +55,15 @@ libraries.
 From the repository root:
 
 ```sh
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio
+Apps/SigilsStudio/build-app.sh
+# Open bin/Sigils Studio.app in Finder, or:
+open "bin/Sigils Studio.app"
 # Test the workspace:
 swift test --package-path Apps/SigilsStudio --build-system native
 ```
+
+The build script creates an unsigned development app; rerun it after changing
+Studio. This is not yet a signed or distributable release.
 
 The current editor integration slice includes:
 

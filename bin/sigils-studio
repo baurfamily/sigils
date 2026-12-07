@@ -1,3 +1,1 @@
-#!sh
-
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio
+../Apps/SigilsStudio/.build/debug/sigils-studio

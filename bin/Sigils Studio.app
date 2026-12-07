@@ -1,0 +1,1 @@
+../Apps/SigilsStudio/.build/Sigils Studio.app

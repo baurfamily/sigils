@@ -459,7 +459,10 @@ public struct SigilsCompletionProvider: Sendable {
         let prefixRange = completionPrefix(in: source, at: cursor)
         let prefix = (source as NSString).substring(with: prefixRange)
         let sourceCandidates = documentDeclarations(in: source)
-        let available = candidates + sourceCandidates + Self.languageCandidates
+        var seen = Set<String>()
+        let available = (candidates + sourceCandidates + Self.languageCandidates).filter {
+            seen.insert("\($0.kind.rawValue):\($0.label)").inserted
+        }
         return available
             .filter { candidate in
                 prefix.isEmpty || candidate.filterText.lowercased().hasPrefix(prefix.lowercased())
@@ -569,7 +572,7 @@ public enum StudioExecutionDecoration {
     }
 }
 
-private extension Array where Element == Character {
+extension Array where Element == Character {
     func utf16Offsets() -> [Int] {
         var result = [Int]()
         result.reserveCapacity(count + 1)
@@ -583,7 +586,7 @@ private extension Array where Element == Character {
     }
 }
 
-private extension Character {
+extension Character {
     var isSigilsDigit: Bool { self >= "0" && self <= "9" }
     var isSigilsIdentifierStart: Bool { isLetter || self == "_" }
     var isSigilsIdentifierPart: Bool { isSigilsIdentifierStart || isSigilsDigit }

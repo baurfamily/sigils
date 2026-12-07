@@ -28,6 +28,7 @@ final class OpenDocument: ObservableObject, Identifiable {
     private(set) var hasBOM: Bool
     let language: LanguageConfiguration
     let languageService: SigilsLanguageService?
+    private var definitionCancellable: AnyCancellable?
 
     var isDirty: Bool { text != savedText }
     var currentLine: Int {
@@ -70,6 +71,12 @@ final class OpenDocument: ObservableObject, Identifiable {
         messages = []
         diskStatus = ""
     }
+
+    func observeDefinitionNavigation(_ navigate: @escaping @MainActor (StudioSymbol) -> Void) {
+        definitionCancellable = languageService?.definitionRequests.sink { symbol in
+            Task { @MainActor in navigate(symbol) }
+        }
+    }
 }
 
 @MainActor
@@ -95,6 +102,11 @@ final class WorkspaceModel: ObservableObject {
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
     private var debugHighlightURL: URL?
+    @Published private(set) var projectSymbols: [StudioSymbol] = []
+    @Published private(set) var indexErrors: [String] = []
+    @Published private(set) var isIndexing = false
+    private var indexTask: Task<Void, Never>?
+    private var projectModificationDates: [URL: Date] = [:]
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
     var canRun: Bool {
@@ -142,7 +154,11 @@ final class WorkspaceModel: ObservableObject {
             consoleResult = nil
             isConsoleRunning = false
             isRunning = false
+            projectSymbols = []
+            indexErrors = []
+            projectModificationDates = [:]
             error = nil
+            reindexProject()
         } catch {
             self.error = "Unable to open project: \(error.localizedDescription)"
         }
@@ -152,7 +168,12 @@ final class WorkspaceModel: ObservableObject {
         guard let root else { return }
         do {
             let updated = try ProjectFiles.entries(in: root)
-            if updated != entries { entries = updated }
+            if updated != entries {
+                entries = updated
+                reindexProject()
+            } else if projectIndexChanged() {
+                reindexProject()
+            }
             for document in documents {
                 if !FileManager.default.fileExists(atPath: document.id.path) {
                     document.diskStatus = "File missing"
@@ -175,7 +196,11 @@ final class WorkspaceModel: ObservableObject {
         do {
             let document = try OpenDocument(url: url, data: Data(contentsOf: url))
             documents.append(document)
+            document.observeDefinitionNavigation { [weak self] symbol in
+                self?.navigate(to: symbol)
+            }
             activeID = url
+            applyProjectSymbols()
             error = nil
         } catch {
             self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
@@ -192,6 +217,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             try ProjectFiles.save(data, to: document.id, expected: expected)
             document.acceptSaved(data)
+            updateProjectSymbols(for: document)
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -310,6 +336,69 @@ final class WorkspaceModel: ObservableObject {
         debugURL = nil
         debugSource = nil
         debugSnapshot = nil
+    }
+
+    func navigate(to symbol: StudioSymbol) {
+        open(symbol.url)
+        guard let document = documents.first(where: { $0.id == symbol.url }) else { return }
+        document.position = CodeEditor.Position(
+            selections: [symbol.range],
+            verticalScrollPosition: 0
+        )
+        activeID = symbol.url
+    }
+
+    private func reindexProject() {
+        guard let root else { return }
+        indexTask?.cancel()
+        isIndexing = true
+        indexTask = Task {
+            let result = await Task.detached {
+                ProjectSymbolIndex.build(at: root)
+            }.value
+            guard !Task.isCancelled, self.root == root else { return }
+            projectSymbols = result.symbols
+            projectModificationDates = result.modificationDates
+            applyProjectSymbols()
+            indexErrors = result.errors
+            isIndexing = false
+        }
+    }
+
+    private func updateProjectSymbols(for document: OpenDocument) {
+        guard root != nil, SigilsLanguage.supportedExtensions.contains(
+            document.id.pathExtension.lowercased()
+        ) else { return }
+        projectSymbols.removeAll { $0.url == document.id }
+        projectSymbols.append(contentsOf: ProjectSymbolIndex.scan(document.text, url: document.id))
+        projectSymbols.sort {
+            if $0.name != $1.name {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.id < $1.id
+        }
+        if let values = try? document.id.resourceValues(forKeys: [.contentModificationDateKey]) {
+            projectModificationDates[document.id.standardizedFileURL] = values.contentModificationDate
+        }
+        applyProjectSymbols()
+    }
+
+    private func applyProjectSymbols() {
+        guard let root else { return }
+        for document in documents {
+            document.languageService?.setProjectSymbols(projectSymbols, completionRoot: root)
+        }
+    }
+
+    private func projectIndexChanged() -> Bool {
+        for (url, previous) in projectModificationDates {
+            guard let current = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate else {
+                return true
+            }
+            if current != previous { return true }
+        }
+        return false
     }
 
     private func clearDebugHighlight() {

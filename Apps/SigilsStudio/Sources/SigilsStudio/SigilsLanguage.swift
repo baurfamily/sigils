@@ -37,6 +37,7 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
     public let diagnostics = CurrentValueSubject<Set<TextLocated<Message>>, Never>([])
     public let completionTriggerCharacters = CurrentValueSubject<[Character], Never>(["!", ".", ":"])
     public let extraActions = CurrentValueSubject<[ExtraAction], Never>([])
+    public let definitionRequests = PassthroughSubject<StudioSymbol, Never>()
 
     private let lock = NSLock()
     private var source = ""
@@ -45,6 +46,8 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
     private var completionProvider: SigilsCompletionProvider
     private var storedDiagnostics: [StudioDiagnostic] = []
     private var executionLine: StudioExecutionLine?
+    private var projectSymbols: [StudioSymbol] = []
+    private var projectCompletionCandidates: [StudioCompletionCandidate] = []
 
     public var isOpen: Bool {
         lock.withLock { locationService != nil }
@@ -110,8 +113,12 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
     public func completions(
         at location: Int, reason: CompletionTriggerReason
     ) async throws -> Completions {
-        let (source, provider) = lock.withLock { (self.source, completionProvider) }
-        let items = provider.completions(in: source, at: location)
+        let (source, provider, projectCandidates) = lock.withLock {
+            (self.source, completionProvider, projectCompletionCandidates)
+        }
+        var projectProvider = provider
+        projectProvider.candidates.append(contentsOf: projectCandidates)
+        let items = projectProvider.completions(in: source, at: location)
         return Completions(
             isIncomplete: false,
             items: items.enumerated().map { index, item in
@@ -147,7 +154,7 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
     public func tokens(
         for lineRange: Range<Int>
     ) async throws -> [[(token: LanguageConfiguration.Token, range: NSRange)]] {
-        let source = lock.withLock { self.source }
+        let (source, symbols) = lock.withLock { (self.source, self.projectSymbols) }
         let lineStarts = source.lineStartsUTF16
         let tokens = SigilsTokenization.tokens(in: source)
         return lineRange.map { line in
@@ -162,8 +169,12 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
                     NSRange(location: lineStart, length: lineEnd - lineStart)
                 )
                 guard let intersection, intersection.length > 0 else { return nil }
+                let text = (source as NSString).substring(with: token.range)
+                let symbol = symbols.first {
+                    $0.name == text
+                }
                 return (
-                    token.kind.languageToken,
+                    symbol.map(\.kind.languageToken) ?? token.kind.languageToken,
                     NSRange(
                         location: intersection.location - lineStart,
                         length: intersection.length
@@ -176,7 +187,23 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
     public func info(
         at location: Int
     ) async throws -> (view: any View, anchor: NSRange?)? {
-        nil
+        let (source, symbols) = lock.withLock { (self.source, projectSymbols) }
+        guard let identifier = source.identifierRange(containing: location),
+              let symbol = symbols.first(where: {
+                  $0.name == (source as NSString).substring(with: identifier)
+              }) else {
+            return nil
+        }
+        let view = VStack(alignment: .leading, spacing: 6) {
+            Text(symbol.name).font(.headline.monospaced())
+            Text("\(symbol.kind.rawValue) · \(symbol.url.lastPathComponent):\(symbol.line)")
+                .foregroundStyle(.secondary)
+            Button("Go to Definition") {
+                self.definitionRequests.send(symbol)
+            }
+        }
+        .padding(8)
+        return (view, identifier)
     }
 
     public func capabilities() async throws -> (any View)? {
@@ -198,6 +225,19 @@ public final class SigilsLanguageService: LanguageService, @unchecked Sendable {
         lock.withLock {
             completionProvider.candidates = candidates
         }
+    }
+
+    public func setProjectSymbols(
+        _ symbols: [StudioSymbol],
+        completionRoot: URL
+    ) {
+        lock.withLock {
+            projectSymbols = symbols
+            projectCompletionCandidates = symbols.map {
+                $0.completionCandidate(relativeTo: completionRoot)
+            }
+        }
+        events.send(.tokensAvailable(lineRange: nil))
     }
 
     public func setExecutionLine(_ oneBasedLine: Int?) throws {
@@ -272,6 +312,18 @@ private extension StudioCompletionKind {
         case .module: "folder"
         }
     }
+
+    var languageToken: LanguageConfiguration.Token {
+        switch self {
+        case .variable: .identifier(.variable)
+        case .function: .identifier(.function)
+        case .struct: .identifier(.type(.struct))
+        case .method: .identifier(.method)
+        case .module: .identifier(.module)
+        case .keyword: .keyword
+        case .operator: .operator(nil)
+        }
+    }
 }
 
 private extension StudioDiagnosticSeverity {
@@ -314,5 +366,38 @@ private extension String {
             if scalar == "\n" { starts.append(offset) }
         }
         return starts
+    }
+
+    func identifierRange(containing offset: Int) -> NSRange? {
+        let ns = self as NSString
+        guard offset >= 0, offset <= ns.length else { return nil }
+        let candidate = min(offset, max(0, ns.length - 1))
+        guard ns.length > 0 else { return nil }
+        let utf16Index = String.Index(utf16Offset: candidate, in: self)
+        guard
+              utf16Index < endIndex else {
+            return nil
+        }
+        func isIdentifierStart(_ character: Character) -> Bool {
+            character.isLetter || character == "_"
+        }
+        func isIdentifierPart(_ character: Character) -> Bool {
+            isIdentifierStart(character) || character.isNumber
+        }
+        var cursor = utf16Index
+        if !isIdentifierPart(self[cursor]), offset > 0,
+           let previous = index(cursor, offsetBy: -1, limitedBy: startIndex) {
+            cursor = previous
+        }
+        guard isIdentifierPart(self[cursor]) else { return nil }
+        var start = cursor
+        while start > startIndex {
+            let previous = index(before: start)
+            guard isIdentifierPart(self[previous]) else { break }
+            start = previous
+        }
+        var end = index(after: cursor)
+        while end < endIndex, isIdentifierPart(self[end]) { end = index(after: end) }
+        return NSRange(start..<end, in: self)
     }
 }

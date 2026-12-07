@@ -123,6 +123,9 @@ struct WorkspaceView: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
+                if workspace.isIndexing {
+                    ProgressView().controlSize(.mini)
+                }
                 Button(action: workspace.chooseProject) {
                     Image(systemName: "folder.badge.plus")
                 }
@@ -297,6 +300,7 @@ struct WorkspaceView: View {
         case stack = "Stack"
         case bindings = "Bindings"
         case types = "Types"
+        case symbols = "Symbols"
     }
 
     private struct RuntimeInspector: View {
@@ -409,6 +413,34 @@ struct WorkspaceView: View {
                             }
                         } else {
                             EmptyInspectorText("No functions, structs, or modules")
+                        }
+                    case .symbols:
+                        if workspace.projectSymbols.isEmpty && workspace.indexErrors.isEmpty {
+                            EmptyInspectorText(
+                                workspace.isIndexing ? "Indexing project..." : "No project symbols"
+                            )
+                        } else {
+                            List {
+                                ForEach(workspace.indexErrors, id: \.self) { indexError in
+                                    Label(indexError, systemImage: "exclamationmark.triangle")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+                                ForEach(workspace.projectSymbols) { symbol in
+                                    Button {
+                                        workspace.navigate(to: symbol)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            RuntimeValue(text: symbol.name, kind: symbol.kind.rawValue)
+                                            Text("\(symbol.url.lastPathComponent):\(symbol.line)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.vertical, 2)
+                                }
+                            }
                         }
                     }
                 }

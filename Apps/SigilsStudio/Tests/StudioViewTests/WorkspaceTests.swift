@@ -144,3 +144,56 @@ import Testing
     #expect(workspace.activeID == library)
     #expect(workspace.documents.contains { $0.id == library })
 }
+
+@Test @MainActor func workspaceIndexesProjectSymbolsAndNavigatesDefinitions() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    let library = directory.appendingPathComponent("math.rune")
+    try Data("1".utf8).write(to: main)
+    try Data("{:double<1 2 * }>1".utf8).write(to: library)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    let symbol = try #require(workspace.projectSymbols.first { $0.name == "double" })
+    #expect(workspace.projectSymbols.contains { $0.name == "math" && $0.kind == .module })
+    workspace.navigate(to: symbol)
+    #expect(workspace.activeID == library)
+    #expect(workspace.activeDocument?.position.selections.first == symbol.range)
+}
+
+@Test @MainActor func workspaceRefreshesProjectSymbolsAfterSaving() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("{:before .null }".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    document.text = "{:after .null }"
+    #expect(workspace.save(document))
+    #expect(!workspace.projectSymbols.contains { $0.name == "before" })
+    #expect(workspace.projectSymbols.contains { $0.name == "after" })
+}
+
+@Test @MainActor func workspaceRefreshesIndexAfterExternalFileChanges() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("library.rune")
+    try Data("{:before .null }".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    try Data("{:after .null }".utf8).write(to: file)
+    let modified = Date(timeIntervalSinceNow: 60)
+    try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+    workspace.refresh()
+    while workspace.isIndexing { await Task.yield() }
+    #expect(workspace.projectSymbols.contains { $0.name == "after" })
+    #expect(!workspace.projectSymbols.contains { $0.name == "before" })
+}

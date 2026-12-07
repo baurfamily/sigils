@@ -93,6 +93,39 @@ import Testing
     #expect(!service.diagnostics.value.contains { $0.entity.category == .live })
 }
 
+@Test func projectSymbolsEnrichCompletionAndSemanticTokens() async throws {
+    let service = SigilsLanguageService()
+    let source = "dou"
+    try await service.openDocument(
+        with: source,
+        locationService: TestLocationService(source: source)
+    )
+    service.setProjectSymbols(
+        [
+            StudioSymbol(
+                name: "double", kind: .function,
+                url: URL(fileURLWithPath: "/project/math.rune"),
+                line: 2, column: 3, range: NSRange(location: 2, length: 6)
+            )
+        ],
+        completionRoot: URL(fileURLWithPath: "/project")
+    )
+    let completions = try await service.completions(at: 3, reason: .standard)
+    #expect(completions.items.map(\.filterText) == ["double"])
+    #expect(completions.items.first?.sortText == "double")
+
+    let tokenSource = "double 1"
+    try await service.documentDidChange(
+        position: 0,
+        changeInLength: tokenSource.utf16.count - source.utf16.count,
+        lineChange: 0,
+        columnChange: 0,
+        newText: tokenSource
+    )
+    let tokens = try await service.tokens(for: 0..<1)
+    #expect(tokens[0].contains { $0.token == .identifier(.function) })
+}
+
 private final class TestLocationService: LocationService {
     private let source: String
 

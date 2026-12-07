@@ -74,6 +74,8 @@ The current workspace includes:
   and definition inspectors;
 - instruction-boundary debugging with Step, Step Into, Step Out, Continue,
   Run to Cursor, Stop, call-stack display, and execution-line highlighting;
+- background project symbol indexing, project-aware completion and semantic
+  highlighting, definition navigation, and a symbol browser;
 - a native CodeEditorView-backed Sigils document;
 - wrapped editor lines and a light or dark theme matching macOS;
 - baseline lexical and semantic-token highlighting for Sigils source;

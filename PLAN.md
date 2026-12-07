@@ -62,9 +62,10 @@ saving, lexical/semantic highlighting, diagnostics, and completion through a
 Studio-owned language service. Run, a debug console sharing the latest run
 state, console output, stack, bindings, and definition views, plus resumable
 instruction stepping, Step Into, Step Out, Run to Cursor, source-aware call
-stacks, and imported-file navigation are available. Interactive acceptance
-remains pending. The old parser/grid remains available in StudioCore as a
-reference implementation.
+stacks, imported-file navigation, project indexing, semantic completion,
+and definition navigation are available. Interactive acceptance remains
+pending. The old parser/grid remains available in StudioCore as a reference
+implementation.
 
 The native Studio is macOS-only by design; Linux and Windows remain CLI
 platforms. CLI dependencies and language semantics remain unchanged. The full

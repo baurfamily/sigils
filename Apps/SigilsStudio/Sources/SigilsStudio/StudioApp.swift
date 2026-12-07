@@ -67,7 +67,7 @@ struct WorkspaceView: View {
                 footer
             }
             .frame(minWidth: 400)
-            StackInspector(workspace: workspace)
+            RuntimeInspector(workspace: workspace)
                 .frame(minWidth: 180, idealWidth: 260, maxWidth: 400)
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -231,19 +231,31 @@ struct WorkspaceView: View {
         }
     }
 
-    private struct StackInspector: View {
-        @ObservedObject var workspace: WorkspaceModel
+    private enum InspectorMode: String, CaseIterable {
+        case stack = "Stack"
+        case bindings = "Bindings"
+        case types = "Types"
+    }
 
-        private var stack: [StackEntry] {
-            if workspace.consoleMode == .console { return workspace.consoleResult?.stack ?? [] }
-            return workspace.lastRun?.result.stack ?? []
+    private struct RuntimeInspector: View {
+        @ObservedObject var workspace: WorkspaceModel
+        @State private var mode: InspectorMode = .stack
+
+        private var result: ScriptRun? {
+            workspace.consoleMode == .console
+                ? workspace.consoleResult
+                : workspace.lastRun?.result
         }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Stack")
-                    .font(.headline)
-                    .padding(12)
+                Picker("Inspector", selection: $mode) {
+                    ForEach(InspectorMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(12)
                 if workspace.consoleMode == .run, let run = workspace.lastRun {
                     if let document = workspace.documents.first(where: { $0.id == run.url }) {
                         RunSourceStatus(document: document, run: run)
@@ -258,29 +270,84 @@ struct WorkspaceView: View {
                         .padding(.horizontal, 12).padding(.bottom, 8)
                 }
                 Divider()
-                if stack.isEmpty {
-                    Text("Empty stack")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List(stack.indices, id: \.self) { index in
-                        let entry = stack[index]
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("\(entry.index)")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24, alignment: .trailing)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.text)
-                                    .font(.system(.body, design: .monospaced))
-                                    .textSelection(.enabled)
-                                Text(entry.kind)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                Group {
+                    switch mode {
+                    case .stack:
+                        if let stack = result?.stack, !stack.isEmpty {
+                            List(stack.indices, id: \.self) { index in
+                                let entry = stack[index]
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text("\(entry.index)")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, alignment: .trailing)
+                                    RuntimeValue(text: entry.text, kind: entry.kind)
+                                }
                             }
+                        } else {
+                            EmptyInspectorText("Empty stack")
+                        }
+                    case .bindings:
+                        if let bindings = result?.bindings, !bindings.isEmpty {
+                            List(bindings, id: \.name) { entry in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.name)
+                                        .font(.system(.body, design: .monospaced))
+                                        .fontWeight(.medium)
+                                    RuntimeValue(text: entry.text, kind: entry.kind)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        } else {
+                            EmptyInspectorText("No bindings")
+                        }
+                    case .types:
+                        if let types = result?.types, !types.isEmpty {
+                            List(types.indices, id: \.self) { index in
+                                let entry = types[index]
+                                VStack(alignment: .leading, spacing: 4) {
+                                    RuntimeValue(text: entry.name, kind: entry.kind)
+                                    if !entry.members.isEmpty {
+                                        Text(entry.members.map { "- \($0)" }.joined(separator: "\n"))
+                                            .font(.system(.caption, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        } else {
+                            EmptyInspectorText("No functions, structs, or modules")
                         }
                     }
                 }
             }
+        }
+    }
+
+    private struct RuntimeValue: View {
+        let text: String
+        let kind: String
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                Text(kind)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private struct EmptyInspectorText: View {
+        let text: String
+
+        init(_ text: String) { self.text = text }
+
+        var body: some View {
+            Text(text)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

@@ -7,8 +7,23 @@ public struct StackEntry: Sendable {
     public let text: String
 }
 
+public struct BindingEntry: Sendable {
+    public let name: String
+    public let kind: String
+    public let text: String
+}
+
+public struct TypeEntry: Sendable {
+    public let name: String
+    public let kind: String
+    public let detail: String
+    public let members: [String]
+}
+
 public struct ScriptRun: Sendable {
     public let stack: [StackEntry]
+    public let bindings: [BindingEntry]
+    public let types: [TypeEntry]
     public let output: String
     public let diagnostic: String?
     public let notices: String
@@ -28,13 +43,14 @@ public struct ScriptRun: Sendable {
         interpreter.allowsFrontmatter = allowsFrontmatter
         let result = interpreter.evaluate(source)
         return snapshot(
-            stack: interpreter.stack, output: result.output,
+            stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             diagnostic: result.error?.description, notices: result.diagnostics
         )
     }
 
     public static func snapshot(
-        stack: [Value], output: String, diagnostic: String?, notices: String = ""
+        stack: [Value], bindings: [String: Value] = [:],
+        output: String, diagnostic: String?, notices: String = ""
     ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
@@ -82,6 +98,67 @@ public struct ScriptRun: Sendable {
             }
             return StackEntry(index: index, kind: kind, text: text)
         }
-        return ScriptRun(stack: entries, output: output, diagnostic: diagnostic, notices: notices)
+        let bindingEntries = bindings.map {
+            let (kind, text) = display($0.value)
+            return BindingEntry(name: $0.key, kind: kind, text: text)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var typeEntries = bindings.compactMap { name, value -> TypeEntry? in
+            switch value {
+            case .function:
+                return TypeEntry(name: name, kind: "function", detail: value.description, members: [])
+            case .structType(let definition):
+                return TypeEntry(
+                    name: definition.name, kind: "struct",
+                    detail: "<struct \(definition.name)>", members: definition.methodNames
+                )
+            case .module:
+                return TypeEntry(name: name, kind: "module", detail: value.description, members: [])
+            default:
+                return nil
+            }
+        }
+        typeEntries.append(contentsOf: stack.compactMap { value -> TypeEntry? in
+            switch value {
+            case .structType(let definition):
+                return TypeEntry(
+                    name: definition.name, kind: "struct",
+                    detail: "<struct \(definition.name)>", members: definition.methodNames
+                )
+            case .structure(let structure):
+                return TypeEntry(
+                    name: structure.name, kind: "struct",
+                    detail: structure.name, members: []
+                )
+            case .function:
+                return TypeEntry(name: value.description, kind: "function", detail: value.description, members: [])
+            default:
+                return nil
+            }
+        })
+        let types = typeEntries.reduce(into: [String: TypeEntry]()) { result, entry in
+            result["\(entry.kind):\(entry.name)"] = entry
+        }.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return ScriptRun(
+            stack: entries, bindings: bindingEntries, types: types,
+            output: output, diagnostic: diagnostic, notices: notices
+        )
+    }
+
+    private static func display(_ value: Value) -> (kind: String, text: String) {
+        switch value {
+        case .number: ("number", value.description)
+        case .string(let string): ("string", String(reflecting: string))
+        case .null: ("null", "null")
+        case .error: ("error", value.description)
+        case .function: ("function", value.description)
+        case .module: ("module", value.description)
+        case .boolean: ("boolean", value.description)
+        case .array: ("array", value.description)
+        case .tuple: ("tuple", value.description)
+        case .record: ("record", value.description)
+        case .structType: ("struct type", value.description)
+        case .structure: ("struct", value.description)
+        case .boundary: ("boundary", value.description)
+        }
     }
 }

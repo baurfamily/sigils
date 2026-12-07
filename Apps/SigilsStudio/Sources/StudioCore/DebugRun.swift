@@ -12,7 +12,7 @@ public struct DebugRun: Sendable {
     public var isFinished: Bool { session.isFinished }
     public var result: ScriptRun {
         .snapshot(
-            stack: session.stack, output: session.output,
+            stack: session.stack, bindings: session.variables, output: session.output,
             diagnostic: session.error?.description, notices: session.diagnostics
         )
     }

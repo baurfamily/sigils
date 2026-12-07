@@ -70,7 +70,8 @@ The current workspace includes:
 - a project folder navigator and document tabs;
 - saving UTF-8 files, dirty indicators, and external-change warnings;
 - Run for the active `.sigils` or `.rune` file, an interactive debug console
-  sharing the latest run state, output console, and top-first stack inspector;
+  sharing the latest run state, output console, and top-first stack, bindings,
+  and definition inspectors;
 - a native CodeEditorView-backed Sigils document;
 - wrapped editor lines and a light or dark theme matching macOS;
 - baseline lexical and semantic-token highlighting for Sigils source;

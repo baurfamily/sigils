@@ -59,6 +59,19 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func scriptRunSnapshotsRootBindingsAndDefinitions() {
+    let run = ScriptRun.execute("""
+    3 ->threshold
+    {:double<1 2 * }>1
+    {#Animal<#(name:string); {:speak name !print} } Animal
+    """)
+    #expect(run.bindings.contains { $0.name == "threshold" && $0.kind == "number" && $0.text == "3" })
+    #expect(run.types.contains { $0.name == "double" && $0.kind == "function" })
+    #expect(run.types.contains {
+        $0.name == "Animal" && $0.kind == "struct" && $0.members == ["speak"]
+    })
+}
+
 @Test func scriptImportsResolveAgainstTheOpenedFileDirectory() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("sigils-studio-import-\(UUID().uuidString)")

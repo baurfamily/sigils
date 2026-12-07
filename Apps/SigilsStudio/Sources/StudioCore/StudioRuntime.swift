@@ -18,7 +18,7 @@ public actor StudioRuntime {
         let result = freshInterpreter.evaluate(source)
         interpreter = freshInterpreter
         return ScriptRun.snapshot(
-            stack: interpreter.stack, output: result.output,
+            stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             diagnostic: result.error?.description, notices: result.diagnostics
         )
     }
@@ -26,7 +26,7 @@ public actor StudioRuntime {
     public func evaluate(_ source: String) -> ScriptRun {
         let result = interpreter.executeInteractive(source)
         return ScriptRun.snapshot(
-            stack: interpreter.stack, output: result.output,
+            stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             diagnostic: result.error?.description, notices: result.diagnostics
         )
     }

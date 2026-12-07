@@ -57,12 +57,11 @@ output/diagnostics, instruction/line stepping, Run to Cursor, and
 execution-position semantics.
 
 The approved replacement is a native macOS 14+ SwiftUI application using
-CodeEditorView. The current implementation slice replaces the active editor
-surface and proves Sigils document state, lexical/semantic highlighting,
-diagnostics, completion, and execution-line messages through a Studio-owned
-language service. The old parser/grid, script execution, and debugger primitives
-remain available in StudioCore while project navigation and the full debugger UI
-are rebuilt.
+CodeEditorView. The active editor supports a project navigator, document tabs,
+saving, lexical/semantic highlighting, diagnostics, and completion through a
+Studio-owned language service. Interactive acceptance remains pending. The old
+parser/grid, script execution, and debugger primitives remain available in
+StudioCore while the full debugger UI is rebuilt.
 
 The native Studio is macOS-only by design; Linux and Windows remain CLI
 platforms. CLI dependencies and language semantics remain unchanged. The full

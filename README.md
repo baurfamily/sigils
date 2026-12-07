@@ -65,18 +65,21 @@ swift test --package-path Apps/SigilsStudio --build-system native
 The build script creates an unsigned development app; rerun it after changing
 Studio. This is not yet a signed or distributable release.
 
-The current editor integration slice includes:
+The current workspace includes:
 
+- a project folder navigator and document tabs;
+- saving UTF-8 files, dirty indicators, and external-change warnings;
 - a native CodeEditorView-backed Sigils document;
 - baseline lexical and semantic-token highlighting for Sigils source;
 - incremental document state with dirty/saved tracking;
 - standard macOS editor interaction and cursor/scroll state;
-- inline diagnostics through a Studio-owned language service;
+- a Studio-owned language service for inline diagnostics;
 - initial keyword, operator, binding, and declaration completion;
 - execution-line message decoration for the future debugger.
 
-Project navigation, file persistence, Run, the REPL, and debugger controls are
-subsequent milestones. They are not part of the current editor integration.
+Studio prompts before overwriting a file changed outside the app. File creation,
+project restoration, Run, the REPL, and debugger controls remain future work.
+Interactive editor and workspace acceptance testing is still pending.
 See [`Apps/SigilsStudio/PROPOSAL.md`](Apps/SigilsStudio/PROPOSAL.md) and
 [`Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md`](Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md)
 for the approved architecture and acceptance criteria.

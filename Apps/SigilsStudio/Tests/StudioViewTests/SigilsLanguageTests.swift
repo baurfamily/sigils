@@ -93,25 +93,6 @@ import Testing
     #expect(!service.diagnostics.value.contains { $0.entity.category == .live })
 }
 
-@Test @MainActor func workspaceTracksEditingSavingAndNativeMessages() async throws {
-    let workspace = WorkspaceModel(sourceID: "sample.sigils", source: "one\ntwo\nthree\nfour")
-    #expect(!workspace.document.isDirty)
-
-    workspace.sourceDidChange("one\ntwo changed\nthree\nfour")
-    #expect(workspace.document.isDirty)
-
-    workspace.markSaved()
-    #expect(!workspace.document.isDirty)
-
-    let position = CodeEditor.Position(
-        selections: [NSRange(location: 4, length: 3)],
-        verticalScrollPosition: 18
-    )
-    workspace.editorPositionDidChange(position)
-    #expect(workspace.document.selections == position.selections)
-    #expect(workspace.document.verticalScrollPosition == 18)
-}
-
 private final class TestLocationService: LocationService {
     private let source: String
 

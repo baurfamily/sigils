@@ -1,96 +1,193 @@
-import Combine
+import AppKit
 import CodeEditorView
+import Combine
 import Foundation
 import LanguageSupport
 import StudioCore
 
 @MainActor
-final class WorkspaceModel: ObservableObject {
-    @Published private(set) var document: StudioDocument
-    @Published var editorPosition: CodeEditor.Position
-    @Published var editorMessages: Set<TextLocated<Message>> = []
-    @Published private(set) var error: String?
-    @Published private(set) var executionLine: Int?
-    let languageService: SigilsLanguageService
+final class OpenDocument: ObservableObject, Identifiable {
+    let id: URL
+    @Published var text: String
+    @Published var position = CodeEditor.Position()
+    @Published var messages: Set<TextLocated<Message>> = []
+    @Published var diskStatus = ""
+    private(set) var savedData: Data
+    private(set) var savedText: String
+    private(set) var hasBOM: Bool
     let language: LanguageConfiguration
 
-    init(sourceID: String = "untitled.sigils", source: String? = nil) {
-        let service = SigilsLanguageService(sourceID: sourceID)
-        service.setCompletionCandidates([
-            .init(
-                id: "variable:message",
-                label: "message",
-                kind: .variable,
-                documentation: "A visible example binding."
-            ),
-            .init(
-                id: "function:printGreeting",
-                label: "printGreeting",
-                kind: .function,
-                detail: "function",
-                documentation: "Example function available to the completion spike."
-            ),
-        ])
-        document = StudioDocument(source: source ?? WorkspaceModel.sampleSource)
-        editorPosition = CodeEditor.Position()
-        languageService = service
-        language = SigilsLanguage.configuration(service: service)
-    }
+    var isDirty: Bool { text != savedText }
 
-    func sourceDidChange(_ source: String) {
-        document.replaceSource(source)
-    }
-
-    func markSaved() {
-        document.markSaved()
-    }
-
-    func replaceSource(_ source: String) {
-        document.replaceSource(source)
-        editorMessages = []
-    }
-
-    func editorPositionDidChange(_ position: CodeEditor.Position) {
-        editorPosition = position
-        document.selections = position.selections
-        document.verticalScrollPosition = position.verticalScrollPosition
-    }
-
-    func showSampleDiagnostic() {
-        do {
-            try languageService.setDiagnostics([
-                StudioDiagnostic(
-                    sourceID: "untitled.sigils",
-                    line: 4,
-                    column: 1,
-                    severity: .informational,
-                    summary: "Editor diagnostic integration is active.",
-                    detail: "This message is produced by the Studio language service."
-                ),
-            ])
-            error = nil
-        } catch {
-            self.error = "Unable to present diagnostic: \(error)"
+    init(url: URL, data: Data) throws {
+        let decoded = try ProjectFiles.decode(data, from: url)
+        id = url
+        text = decoded.text
+        savedText = decoded.text
+        savedData = data
+        hasBOM = decoded.hasBOM
+        if SigilsLanguage.supportedExtensions.contains(url.pathExtension.lowercased()) {
+            language = SigilsLanguage.configuration(service: SigilsLanguageService(sourceID: url.path))
+        } else {
+            language = .none
         }
     }
 
-    func toggleExecutionLine() {
+    func acceptSaved(_ data: Data) {
+        savedData = data
+        savedText = text
+        diskStatus = ""
+    }
+
+    func reload(_ data: Data) throws {
+        let decoded = try ProjectFiles.decode(data, from: id)
+        text = decoded.text
+        savedText = decoded.text
+        savedData = data
+        hasBOM = decoded.hasBOM
+        messages = []
+        diskStatus = ""
+    }
+}
+
+@MainActor
+final class WorkspaceModel: ObservableObject {
+    @Published private(set) var root: URL?
+    @Published private(set) var entries: [ProjectEntry] = []
+    @Published private(set) var documents: [OpenDocument] = []
+    @Published var activeID: URL?
+    @Published var error: String?
+
+    var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
+
+    func chooseProject() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openProject(url)
+    }
+
+    func openProject(_ url: URL) {
         do {
-            executionLine = executionLine == nil ? 4 : nil
-            try languageService.setExecutionLine(executionLine)
+            let newEntries = try ProjectFiles.entries(in: url)
+            guard resolveUnsavedDocuments() else { return }
+            root = url
+            entries = newEntries
+            documents = []
+            activeID = nil
             error = nil
         } catch {
-            self.error = "Unable to update execution decoration: \(error)"
+            self.error = "Unable to open project: \(error.localizedDescription)"
         }
     }
 
-    static let sampleSource = """
-    // Native Sigils Studio
-    {:greet<1
-      ->name
-      "Hello, {{name}}!" !print
-    }>0
+    func refresh() {
+        guard let root else { return }
+        do {
+            let updated = try ProjectFiles.entries(in: root)
+            if updated != entries { entries = updated }
+            for document in documents {
+                if !FileManager.default.fileExists(atPath: document.id.path) {
+                    document.diskStatus = "File missing"
+                } else {
+                    let data = try Data(contentsOf: document.id)
+                    document.diskStatus = data == document.savedData ? "" : "Changed on disk"
+                }
+            }
+        } catch {
+            self.error = "Unable to refresh project: \(error.localizedDescription)"
+        }
+    }
 
-    "World" !greet
-    """
+    func open(_ url: URL) {
+        let url = url.standardizedFileURL
+        if documents.contains(where: { $0.id == url }) {
+            activeID = url
+            return
+        }
+        do {
+            let document = try OpenDocument(url: url, data: Data(contentsOf: url))
+            documents.append(document)
+            activeID = url
+            error = nil
+        } catch {
+            self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    func save(_ document: OpenDocument) -> Bool {
+        let data = ProjectFiles.encode(document.text, hasBOM: document.hasBOM)
+        return save(document, data: data, expected: document.savedData)
+    }
+
+    private func save(_ document: OpenDocument, data: Data, expected: Data?) -> Bool {
+        do {
+            try ProjectFiles.save(data, to: document.id, expected: expected)
+            document.acceptSaved(data)
+            error = nil
+            return true
+        } catch ProjectFileError.changed {
+            return resolveConflict(document, data: data)
+        } catch ProjectFileError.missing {
+            return resolveConflict(document, data: data)
+        } catch {
+            self.error = "Unable to save \(document.id.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func resolveConflict(_ document: OpenDocument, data: Data) -> Bool {
+        let current: Data?
+        do {
+            current = FileManager.default.fileExists(atPath: document.id.path)
+                ? try Data(contentsOf: document.id) : nil
+        } catch {
+            self.error = "Unable to check \(document.id.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+        let missing = current == nil
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = missing ? "File no longer exists" : "File changed on disk"
+        alert.informativeText = missing
+            ? "\(document.id.lastPathComponent) was removed or renamed. Recreate it?"
+            : "\(document.id.lastPathComponent) was changed outside Studio. Overwrite those changes?"
+        alert.addButton(withTitle: missing ? "Recreate" : "Overwrite")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        return save(document, data: data, expected: current)
+    }
+
+    func close(_ document: OpenDocument) {
+        guard resolveUnsaved(document) else { return }
+        documents.removeAll { $0.id == document.id }
+        if activeID == document.id { activeID = documents.last?.id }
+    }
+
+    func resolveUnsavedDocuments() -> Bool {
+        for document in documents where document.isDirty {
+            guard resolveUnsaved(document) else { return false }
+        }
+        return true
+    }
+
+    private func resolveUnsaved(_ document: OpenDocument) -> Bool {
+        guard document.isDirty else { return true }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Save changes to \(document.id.lastPathComponent)?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Don't Save")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return save(document)
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
 }

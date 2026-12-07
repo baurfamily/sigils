@@ -5,9 +5,10 @@ change meaning when separated or combined.
 
 | Sigil | Example | Meaning / mnemonic |
 | --- | --- | --- |
-| `!` | `!square` | invoke; “make the named function happen” |
+| `!` | `!square`, `callback !` | invoke a named or stack callable |
 | `!print` | `"hello" !print` | consume and print one scalar |
 | `!!` | `n 1 - !!` | recurse into the currently active callable |
+| `!!method` | `!!describe` | call a sibling method on the current struct receiver |
 | `->` | `5 ->x` | arrow pushes the top value into a binding |
 | `?->` | `5 ?->x` | question asks to inspect/store without consuming |
 | `@` | `@1` | access “at” a live-stack position from the top |
@@ -21,6 +22,7 @@ change meaning when separated or combined.
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
+| `#` on a method | `!passes#(threshold: 75)` | supply a method's named options |
 | `{}` | `{ 1 2 + }` | capture executable text as a callable value |
 | `{:name` | `{:double<1 2 * }>1` | exported root definition |
 | `<N` | `{<2 + }>1` | take N private inputs |
@@ -34,13 +36,15 @@ change meaning when separated or combined.
 | `&` | `&:math` | import a rune/module |
 | `=>` | `&:math =>m` | alias the imported module binding |
 | `.` | `.true`, `.null`, `record.name` | literal-value name or strict record field access |
+| `.self` | `.self.name` | current receiver in a struct seed or method |
+| `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5` | default/fill only null or an empty segment |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |
 | `(*` | `(* body)` | repetition loop |
 | `?[]` | `?[count < 10]` | loop continuation test |
-| `;` | `(seed; body)>1` | once-only loop initialization |
+| `;` | `(seed; body)>1`, `{#Pet<#(name:string); ...}` | separate a loop initializer or struct seed from its body |
 | `&&` | `[a && b]` | logical and |
 | <code>&#124;&#124;</code> | <code>[a &#124;&#124; b]</code> | logical or |
 | `<>` | `a b <>` | inequality |

@@ -25,8 +25,9 @@ the boolean `.false`. The available postfix comparisons are:
 <  <=  >  >=  ==  <>
 ```
 
-Ordering comparisons require numbers. Equality supports matching number,
-string, boolean, or null values. `<>` is inequality:
+Ordering comparisons require numbers. Equality also supports immutable
+composite values, including tuples, records, and same-type structs. `<>` is
+inequality:
 
 ```sigils
 99 10 20 <=
@@ -60,9 +61,9 @@ The two forms therefore answer different layout needs:
 A single operand explicitly coerces:
 
 ```sigils
-[0]       # false
-[7]       # true
-["text"]  # true
+[0]       // false
+[7]       // true
+["text"]  // true
 ```
 
 Nested brackets replace precedence. They are not general instruction blocks,

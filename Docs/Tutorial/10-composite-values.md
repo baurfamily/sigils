@@ -210,9 +210,10 @@ coexist with current receiver-first calls.
 
 ## Go deeper
 
-- [String design notes](../../Spec/strings.md)
+- [String design notes](../../Spec/Brainstorming/strings.md)
 - [Anonymous record specs](../../Spec/TestCases/09.00-anonymous-records.yml)
 - [Struct contract specs](../../Spec/TestCases/09.01-struct-contracts.yml)
+- [Struct method call specs](../../Spec/TestCases/09.02-struct-method-calls.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

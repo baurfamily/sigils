@@ -257,6 +257,7 @@ signature-incompatible callbacks fail before ordinary private inputs transfer.
 ## Try it
 
 ```sigils
+&:collections
 {offset<1 ->x x 10 + }>1
 | 1 2 3 |< !collections:map%offset
 ```

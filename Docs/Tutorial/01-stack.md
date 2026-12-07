@@ -28,9 +28,9 @@ Instructions consume from the top.
 .null
 ```
 
-Whitespace separates values and instructions. It otherwise has no semantic
-meaning to the stack: a space, newline, or indentation does not create an
-operation or scope boundary.
+Whitespace separates values and instructions. A space, newline, or indentation
+does not itself create an operation or scope boundary, but some syntax must
+remain attached, such as `->five` and `!print`.
 
 These programs are equivalent:
 
@@ -49,7 +49,8 @@ Both push `2`, push `3`, add the two top values, and store the result as
 `five`. Formatting is for the reader; execution remains the same left-to-right
 stream of instructions.
 
-Strings currently use double quotes and stay on one source line.
+Ordinary strings use double quotes and stay on one source line. Triple-quoted
+multiline strings are introduced in [working with strings](09-strings.md).
 
 ## Postfix operations
 
@@ -108,8 +109,8 @@ binary arithmetic, comparison, or logical operation. Compound expressions use
 explicit nesting rather than precedence:
 
 ```sigils
-[1 + 2 * 3]          # invalid: two operations in one bracket
-[[1 + 2] * 3]        # valid: each bracket has one operation
+[1 + 2 * 3]          // invalid: two operations in one bracket
+[[1 + 2] * 3]        // valid: each bracket has one operation
 ```
 
 Operands may be literals, binding reads, or other bracketed expressions. Calls
@@ -118,9 +119,9 @@ single operand has a special meaning: it explicitly coerces that value to a
 boolean.
 
 ```sigils
-[0]       # .false
-["text"]  # .true
-[.null]   # .false
+[0]       // .false
+["text"]  // .true
+[.null]   // .false
 ```
 
 See [decisions and defaults](05-control.md) for comparison, coercion,
@@ -139,8 +140,8 @@ top stack values into a new stack value. `!` has a different role: it calls a
 function or another callable value.
 
 ```sigils
-3 4 +       # operator: transforms the stack to 7
-7 !print    # invocation: calls print with the top value
+3 4 +       // operator: transforms the stack to 7
+!print      // invocation: calls print with the top value
 ```
 
 `!print` is a call whose effect is visible outside the stack: it consumes the

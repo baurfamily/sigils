@@ -196,6 +196,7 @@ rule pending loop design. Live stack references and forward storage are deferred
 Definitions create callable values without executing their bodies. The colon in
 `{:name ...}` registers the callable in the **current** scope, not its parent.
 `!name` invokes it; bare `name` pushes its value for storage or passing as an input.
+Standalone postfix `!` invokes a callable value from the top of the stack.
 Anonymous `{ ... }` definitions push their value directly:
 
 ```text
@@ -877,7 +878,10 @@ The seed initializes omitted inputs before a struct is usable. Field types are
 `string`, `integer`, and `boolean`; supplied null or incorrectly typed values
 raise `argument-error`, and fields left unset by the seed raise
 `initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop
-additional keys, while direct method dispatch preserves them in `self`.
+additional keys, while direct method dispatch preserves them in `.self`.
+Method field bindings are read-only; `.type` identifies the declaring type,
+and `!!method` calls a sibling method on the current receiver. Methods may
+use ordinary input contracts and attached option records.
 `Mammal#attributes` casts a bound record. Struct equality compares fields of
 the same type. Factories, static methods, and collision rules remain deferred.
 

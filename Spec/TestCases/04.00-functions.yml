@@ -1,6 +1,41 @@
 # Function behavior; confidence is specified per case.
 # Review convention: {name ...} defines a function in its current lexical scope.
 # Private functions declare >N outputs; shared functions omit that annotation.
+#
+# A standalone postfix ! invokes a callable value popped from the stack.
+# Attached !name and bare !! retain their existing invocation meanings.
+---
+name: standalone postfix invocation calls a callable from the stack
+confidence: medium
+code: |
+  {double<1 2 * }>1
+  99 3 double !
+output:
+stack: [99, 6]
+---
+name: standalone postfix invocation calls a returned callable
+confidence: medium
+code: |
+  {factory<0 {<1 2 * }>1 }>1
+  99 3 !factory !
+output:
+stack: [99, 6]
+---
+name: standalone postfix invocation requires a callable
+confidence: medium
+code: |
+  99 3 !
+output:
+error: type-error
+stack: [99, 3]
+---
+name: standalone postfix invocation on an empty stack fails
+confidence: medium
+code: |
+  !
+output:
+error: stack-underflow
+stack: []
 ---
 name: defining a function does not execute its body
 confidence: high

@@ -102,8 +102,11 @@ and `legs` may be omitted and defaults to `4`. An omitted typed field without a
 default must be initialized by the seed before `;`.
 `Mammal#(sound: "Bark")` and `#(sound: "Bark") !Mammal` construct the same
 typed value; a bound record also works as `Mammal#attributes`. Explicit casts
-drop extra keys, while direct method dispatch preserves them in `self`.
+drop extra keys, while direct method dispatch preserves them in `.self`.
 Struct values support keyed access and equality within the same struct type.
+Struct fields are immutable in methods. `.type` identifies the declaring type;
+`!!method` invokes a sibling method on the current receiver. Methods can use
+ordinary input contracts and attached `#(...)` option records.
 
 ## Functions
 

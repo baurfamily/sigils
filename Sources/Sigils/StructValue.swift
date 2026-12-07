@@ -19,12 +19,24 @@ internal struct StructField: Sendable {
     let defaultValue: FunctionBody?
 }
 
+internal struct StructOption: Sendable {
+    let name: String
+    let typeName: String
+    let optional: Bool
+    let defaultValue: FunctionBody?
+}
+
+internal struct StructMethod: Sendable {
+    let function: FunctionValue
+    let options: [StructOption]?
+}
+
 public struct StructDefinition: Hashable, Sendable {
     internal let identity: UUID
     public let name: String
     internal let fields: [StructField]
     internal let seed: FunctionBody
-    internal let methods: [String: FunctionValue]
+    internal let methods: [String: StructMethod]
     internal let captured: [String: Value]
     internal let parentScope: Int
 

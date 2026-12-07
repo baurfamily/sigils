@@ -1,0 +1,289 @@
+# Proposed struct method calls, for designer review.
+# The top stack value is always the receiver. Once selected and prepared, it
+# is consumed separately; the method's ordinary input contract applies to
+# the remaining stack exactly as it does for a function.
+# ! selects ordinary value inputs; |! selects marked segments. In particular,
+# <| with plain ! accepts a top array or scalar, while |! uses the nearest
+# segment (or the whole stack if there is no boundary).
+#
+# A #(...) clause attached to a method declares its named options, and an
+# attached record supplies them. The declaration uses the same typed field,
+# omitted-input, and default notation as struct contracts. These cases do not
+# decide unknown-option handling, name collisions, or general method lookup
+# and overload resolution.
+#
+# !!name explicitly invokes a method on the current prepared receiver;
+# bare !! retains its existing meaning of current-function recursion.
+---
+name: a fixed input method consumes a value beneath its receiver
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:collectOneScore<1 base + }>1
+  }
+  99 1 2 3 TestStats#(base: 10) !collectOneScore
+output:
+stack: [99, 1, 2, 13]
+---
+name: a collection method consumes the segment beneath its receiver
+confidence: medium
+commentary: |
+  The collection is reduced inside the method, which returns a new struct.
+  The original remains unchanged and 99 stays below the consumed segment.
+  .type constructs a value of the method's declaring type.
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores<|
+      |< (0; +)>1 ->total
+      .type#(base: [base + total])
+    }>1
+  }
+  TestStats#(base: 10) ->original
+  99 | 1 2 3 original |!collectScores ->updated
+  original updated
+output:
+stack:
+  - 99
+  - "struct:TestStats": {base: 10}
+  - "struct:TestStats": {base: 16}
+---
+name: a collection method accepts an empty marked input
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores<| base }>1
+  }
+  99 | TestStats#(base: 10) |!collectScores
+output:
+stack: [99, 10]
+---
+name: an unmarked segment method uses the entire remaining stack
+confidence: medium
+commentary: |
+  This is the existing |! behavior when there is no boundary, applied after
+  the receiver is selected; it is not unmarked collection input through !.
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores<| + + base + }>1
+  }
+  1 2 3 TestStats#(base: 10) |!collectScores
+output:
+stack: [16]
+---
+name: plain collection method input unpacks an array beneath the receiver
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores<| + + base + }>1
+  }
+  99 | 1 2 3 |< TestStats#(base: 10) !collectScores
+output:
+stack: [99, 16]
+---
+name: plain collection method input accepts one scalar beneath the receiver
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores<| base + }>1
+  }
+  99 3 TestStats#(base: 10) !collectScores
+output:
+stack: [99, 13]
+---
+name: collection method returns preserve the ordinary segment boundary
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:scores<| }>|
+  }
+  99 | 1 2 3 TestStats#(base: 10) |!scores |<
+output:
+stack: [99, [1, 2, 3]]
+---
+name: a method result can produce a new struct without changing the original
+confidence: medium
+code: |
+  {#TestStats<#(score:integer);
+    {:addScore<1
+      ->added
+      #(score: [score + added])
+    }>1
+  }
+  TestStats#(score: 10) ->original
+  5 original !addScore !TestStats ->updated
+  original updated
+output:
+stack:
+  - "struct:TestStats": {score: 10}
+  - "struct:TestStats": {score: 15}
+---
+name: a method reads a required typed option
+confidence: medium
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(threshold:integer)<0 [score >= threshold] }>1
+  }
+  TestStats#(score: 90) !passes#(threshold: 75)
+output:
+stack: [true]
+---
+name: a method option can use a typed default
+confidence: medium
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(threshold:integer~75)<0 [score >= threshold] }>1
+  }
+  TestStats#(score: 80) !passes
+  TestStats#(score: 80) !passes#()
+  TestStats#(score: 80) !passes#(threshold: 90)
+output:
+stack: [true, true, false]
+---
+name: method options can use a bound record and shorthand fields
+confidence: medium
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(threshold:integer)<0 [score >= threshold] }>1
+  }
+  75 ->threshold
+  #(threshold) ->options
+  TestStats#(score: 80) !passes#options
+  TestStats#(score: 70) !passes#(threshold)
+output:
+stack: [true, false]
+---
+name: an explicitly null typed method option is an argument error
+confidence: medium
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(threshold:integer~75)<0 "body" !print [score >= threshold] }>1
+  }
+  TestStats#(score: 80) !passes#(threshold: .null)
+output:
+error: argument-error
+---
+name: a required method option cannot be omitted
+confidence: medium
+commentary: |
+  Like a missing required field in a struct contract, this proposes type-error
+  for a missing option. The method body must not run.
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(threshold:integer)<0 "body" !print [score >= threshold] }>1
+  }
+  TestStats#(score: 80) !passes#()
+output:
+error: type-error
+---
+name: a marked collection call can also supply method options
+confidence: medium
+code: |
+  {#TestStats<#(base:integer);
+    {:collectScores#(offset:integer)<| + + base + offset + }>1
+  }
+  99 | 1 2 3 TestStats#(base: 10) |!collectScores#(offset: 5)
+output:
+stack: [99, 21]
+---
+name: a method can receive another instance as a typed option
+confidence: medium
+code: |
+  {#Compares<#(value:integer);
+    {:greaterThan#(other:Compares)<0 [value > other.value] }>1
+  }
+  Compares#(value: 2) ->two
+  Compares#(value: 3) ->three
+  two !greaterThan#(other: three)
+  three !greaterThan#(other: two)
+output:
+stack: [false, true]
+---
+name: a matching record option is prepared for its declared struct type
+confidence: medium
+commentary: |
+  Structural matching of a typed option prepares the supplied record, just
+  as method dispatch does. The original record remains unchanged.
+code: |
+  {#Compares<#(value:integer, weight:integer~)
+    weight~2 ->weight
+  ;
+    {:otherWeight#(other:Compares)<0 other.weight }>1
+  }
+  #(value: 3) ->other
+  Compares#(value: 2) !otherWeight#(other)
+  other^@"weight"
+output:
+stack: [2, null]
+---
+name: sibling calls distinguish the current receiver from another instance
+confidence: medium
+code: |
+  {#Compares<#(value:integer);
+    {:double<0 value 2 * }>1
+    {:greaterDoubled#(other:Compares)<0
+      !!double ->ourDouble
+      other !double ->theirDouble
+      [ourDouble > theirDouble]
+    }>1
+  }
+  Compares#(value: 2) ->two
+  Compares#(value: 3) ->three
+  two !greaterDoubled#(other: three)
+  three !greaterDoubled#(other: two)
+output:
+stack: [false, true]
+---
+name: an attached self method call uses the prepared receiver without reseeding
+confidence: medium
+code: |
+  {#Thing<#(value:integer)
+    "seed" !print
+  ;
+    {:inner value !print .self^@"extra" !print}
+    {:outer !!inner}
+  }
+  #(value: 7, extra: "kept") !outer
+output: |
+  seed
+  7
+  kept
+stack: []
+---
+name: an attached self method call requires a method context
+confidence: medium
+code: |
+  99 !!missing
+output:
+error: invalid-context
+stack: [99]
+---
+name: bare self invocation still recurses inside a method
+confidence: medium
+commentary: |
+  Bare !! invokes the current method again with its normal input contract.
+  Its receiver remains the current receiver, rather than becoming an input.
+code: |
+  {#Thing<#(value:integer);
+    {:count<1
+      ->n
+      (? [n == 0] .self.value)
+      (? [n > 0] n 1 - !! 1 +)
+    }>1
+  }
+  3 Thing#(value: 10) !count
+output:
+stack: [13]
+---
+name: a sibling call restores the original receiver after it returns
+confidence: medium
+code: |
+  {#Compares<#(value:integer);
+    {:double<0 value 2 * }>1
+    {:compare#(other:Compares)<0
+      other !double ->result
+      .self.value result +
+    }>1
+  }
+  Compares#(value: 2) !compare#(other: Compares#(value: 3))
+output:
+stack: [8]

@@ -80,7 +80,8 @@ Mammal#(sound) ->dog
 dog !report
 ```
 
-The seed runs between the contract and `;`. A postfix `~` permits an omitted
+The seed runs between the contract and `;`. Without a seed, the separator can
+be omitted and the remaining body contains only method definitions. A postfix `~` permits an omitted
 input, and `~4` supplies a default; any omitted typed field must be initialized
 before the seed finishes. `string`, `integer`, and `boolean` are supported field
 types. A supplied `.null` is not a valid value for these types.
@@ -91,15 +92,62 @@ Explicit casting constructs a new typed value and drops keys outside the
 contract; it does not change the original record.
 
 Direct method dispatch can prepare a matching record without discarding its
-extra keys. Methods see declared fields as bindings and the prepared receiver
-as `self`; structs with methods cannot declare a field named `self`. A seed
+extra keys. Methods see declared fields as read-only bindings and the prepared
+receiver as `.self`. Assigning a field binding in a method raises
+`immutable-struct-update`; seed assignments are allowed. A seed
 runs whenever a conversion is needed, including repeated
 calls on the original record. Calls on an already matching struct do not
 re-run its seed. A supplied value of the wrong type raises `argument-error`;
 an uninitialized field after the seed raises `initialization-error`.
 
+In a seed, `.self` reflects the current fields, including temporarily null
+omitted inputs; saved values remain snapshots. An incomplete receiver cannot
+be used to call a method. In seeds and methods, `.type` is the declaring type,
+and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
+raise `invalid-context` elsewhere and are not implicitly captured by nested
+functions.
+
 Same-type structs compare by completed fields. Factory overloads, static
-methods, and method collision rules remain under design.
+methods, and general method collision rules remain under design.
+
+### Methods and immutable updates
+
+Methods that produce an updated struct can return it for the next operation
+instead of changing the original. A method takes its receiver from the top of
+the stack; its ordinary input contract applies to the remaining values. For
+example, a collection method can update a running total and explicitly rebind it:
+
+```sigils
+{#TestStats<#(base:integer)
+  {:collectScores<|
+    |< (0; +)>1 ->total
+    .type#(base: [base + total])
+  }>1
+}
+TestStats#(base: 10) ->stats
+```
+
+```sigils
+| 1 2 3 stats |!collectScores ->stats
+| 4 5 stats |!collectScores ->stats
+```
+
+Each call consumes its marked score segment and returns a new value; any other
+binding to an earlier value remains unchanged.
+
+Methods can declare named options in an attached record contract:
+
+```sigils
+{#Result<#(score:integer)
+  {:passes#(threshold:integer~75)<0 [score >= threshold] }>1
+}
+Result#(score: 80) !passes#(threshold: 90)
+```
+
+Options can use the primitive types or a named struct type. Unknown options
+and option names that collide with fields are rejected. `!!method` calls a
+sibling method on the current receiver; bare `!!` still calls the current
+function recursively.
 
 ## Structured call arguments
 
@@ -107,10 +155,10 @@ The possible long-term call channels are:
 
 1. ordinary stack inputs;
 2. attached `%` callbacks;
-3. named `<<...>>` secondary arguments.
+3. method options attached as `#(...)` records.
 
 Keep these visually and semantically distinct.
-The attached named-argument syntax is not implemented.
+The earlier proposed `<<...>>` syntax and general function options are not implemented.
 
 ## Multiple callable clauses
 

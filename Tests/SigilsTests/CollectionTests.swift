@@ -2,6 +2,77 @@ import Foundation
 import Testing
 @testable import Sigils
 
+@Test(arguments: ["->original.value", "?->original.value"])
+func fieldDestinationsPreserveBindingsAndStack(destination: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Thing<#(value:integer);}
+    Thing#(value: 1) ->original
+    9
+    """)
+    let original = try #require(interpreter.variables["original"])
+    let result = interpreter.evaluate(destination)
+    #expect(result.error?.code == .invalidDestination)
+    #expect(interpreter.variables["original"] == original)
+    #expect(interpreter.stack == [.number(9)])
+}
+
+@Test func collectionStorageCannotRebindStructFields() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Thing<#(value:integer);
+      {:change | 1 |>value}
+    }
+    99 Thing#(value: 3)
+    """)
+    let result = interpreter.evaluate("!change")
+    #expect(result.error?.code == .immutableStructUpdate)
+    #expect(interpreter.stack == [.number(99), .boundary, .number(1)])
+}
+
+@Test func escapedClosureCannotRebindAMethodField() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Thing<#(value:integer);
+      {:writer<0 {<0 9 ->:value }>0 }>1
+    }
+    Thing#(value: 3) !writer ->writer
+    """)
+    let result = interpreter.evaluate("!writer")
+    #expect(result.error?.code == .immutableStructUpdate)
+}
+
+@Test func siblingMethodOptionDefaultsUseTheCurrentReceiver() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Thing<#(value:integer);
+      {:inner#(bonus:integer~[.self.value + 1])<0 bonus }>1
+      {:outer<0 !!inner }>1
+    }
+    Thing#(value: 4) !outer
+    """)
+    #expect(interpreter.stack == [.number(5)])
+}
+
+@Test(arguments: ["!!", "!!count"])
+func recursiveMethodsRespectDepthLimits(call: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Thing<#(value:integer);
+      {:count<1
+        ->n
+        n
+        (? [n > 0] | n 1 - |< (\(call))>1 +)
+      }>1
+    }
+    Thing#(value: 1) ->receiver
+    """)
+    _ = try interpreter.execute("15 receiver !count")
+    #expect(interpreter.stack == [.number(120)])
+    let result = interpreter.evaluate("16 receiver !count")
+    #expect(result.error?.code == .typeError)
+}
+
 @Test(arguments: [
     ("invoice", """
     Invoice
@@ -264,7 +335,7 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     let output = try interpreter.execute("""
     "outer" ->color
     {#Animal<#(sound:string);
-      {:show color !print self^@"color" !print}
+      {:show color !print .self^@"color" !print}
     }
     #(sound: "Bark", color: "brown") !show
     """)
@@ -285,10 +356,36 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     #expect(output == "seed\nBark\nBark\n")
 }
 
-@Test func structMethodsRejectAFieldThatWouldShadowTheReceiver() {
+@Test func methodFieldWritesFailWithoutChangingStructBindings() throws {
     var interpreter = Interpreter()
-    let result = interpreter.evaluate("{#Animal<#(self:string); {:show self !print} }")
-    #expect(result.error?.code == .syntaxError)
+    _ = try interpreter.execute("""
+    {#Animal<#(value:integer);
+      {:change 42 ->value}
+    }
+    Animal#(value: 1) ->original
+    original ->alias
+    """)
+    let original = try #require(interpreter.variables["original"])
+    let result = interpreter.evaluate("original !change")
+    #expect(result.error?.code == .immutableStructUpdate)
+    #expect(interpreter.variables["original"] == original)
+    #expect(interpreter.variables["alias"] == original)
+}
+
+@Test func methodContextSurvivesLoopsInterpolationAndFallbacks() throws {
+    var interpreter = Interpreter()
+    let output = try interpreter.execute("""
+    {#Thing<#(value:integer);
+      {:get<0 value }>1
+      {:show
+        | 1 |< (.self.value !print)
+        "{{.self.value}}" !print
+        .null ~!!get !print
+      }
+    }
+    Thing#(value: 7) !show
+    """)
+    #expect(output == "7\n7\n7\n")
 }
 
 @Test func structValuesHashByTypeAndFields() throws {

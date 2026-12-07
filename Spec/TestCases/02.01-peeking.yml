@@ -66,6 +66,20 @@ error: missing-attached-destination
 stack:
   - 5
 ---
+name: a peek cannot store into an attached field path
+confidence: medium
+commentary: |
+  Reject the destination before rebinding record. The source stays on the
+  stack; implementation tests must also verify the original binding.
+code: |
+  #(score: 1) ->record
+  record 9 ?->record.score
+output:
+error: invalid-destination
+stack:
+  - record: {score: 1}
+  - 9
+---
 name: peek on an empty stack is an underflow
 confidence: high
 code: |

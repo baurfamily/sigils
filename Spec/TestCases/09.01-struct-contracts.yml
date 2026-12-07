@@ -5,12 +5,20 @@
 # bindings. field:type~ marks an input that may be omitted and initialized by
 # the seed; field:type~value supplies an input default; ->field assigns a seed
 # field. Backslash is left undefined for possible future uses.
+# A top-level ; separates a seed from methods. Without it, there is no seed
+# and the body contains only method definitions; the body may also be empty.
+# Semicolons inside nested constructs and strings are not separators.
 # An omitted input is available as null within the seed, but explicit null is
 # not valid input for a non-nullable typed field.
 #
 # !Mammal below is an explicit cast from a matching record, not a factory call.
 # Direct !report dispatch instead prepares a matching receiver and retains
-# extra fields. "self" provides access to that prepared receiver.
+# extra fields. .self provides access to the receiver in its seed and methods.
+# In a seed, each read reflects the current fields, including temporarily null
+# omitted inputs. A saved read is an immutable snapshot. An incomplete seed
+# receiver cannot be used to call a method.
+# .type is the declaring struct type in its seed and methods. Neither .self
+# nor .type is implicitly available to nested functions.
 #
 # A typed stack value is encoded as {"struct:Mammal": {field: value}}. The
 # type and fields are both significant; YAML mapping order is not asserted.
@@ -184,11 +192,72 @@ error: argument-error
 name: named construction rejects an uninitialized typed field
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
-  ;}
+  {#Mammal<#(sound:string, paws:integer~)}
   Mammal#(sound: "Bark")
 output:
 error: initialization-error
+---
+name: a struct without a seed or methods can omit the separator
+confidence: medium
+code: |
+  {#Mammal<#(sound:string)}
+  Mammal#(sound: "Bark")
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: a struct without a seed can define methods without a separator
+confidence: medium
+code: |
+  {#Mammal<#(sound:string)
+    {:speak sound !print}
+  }
+  Mammal#(sound: "Bark") !speak
+output: |
+  Bark
+stack: []
+---
+name: a semicolon inside an unseeded method is not a struct separator
+confidence: medium
+code: |
+  {#Mammal<#(sound:string)
+    {:speak "sound; " sound + !print}
+  }
+  Mammal#(sound: "Bark") !speak
+output: |
+  sound; Bark
+stack: []
+---
+name: an empty seed may still use the separator
+confidence: medium
+code: |
+  {#Mammal<#(sound:string, paws:integer~);}
+  Mammal#(sound: "Bark")
+output:
+error: initialization-error
+---
+name: a seed must end with a top-level separator
+confidence: medium
+code: |
+  {#Mammal<#(sound:string, paws:integer~)
+    paws~4 ->paws
+  }
+output:
+error: syntax-error
+---
+name: a semicolon in a seed string does not end the seed
+confidence: medium
+code: |
+  {#Mammal<#(sound:string, paws:integer~)
+    "setting; paws" !print
+    paws~4 ->paws
+  ;
+    {:report paws !print}
+  }
+  Mammal#(sound: "Bark") !report
+output: |
+  setting; paws
+  4
+stack: []
 ---
 name: an explicit null does not satisfy an integer input
 confidence: medium
@@ -283,13 +352,13 @@ error: argument-error
 name: direct method dispatch retains extra receiver fields
 confidence: medium
 commentary: |
-  self provides access to the prepared receiver. The method is declared by
+  .self provides access to the prepared receiver. The method is declared by
   only one struct, so this case does not choose a collision rule.
 code: |
   {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
     paws~legs ->paws
   ;
-    {:report paws !print self^@"color" !print}
+    {:report paws !print .self^@"color" !print}
   }
   #(sound: "Bark", color: "brown") !report
 output: |
@@ -337,3 +406,269 @@ output: |
   seed
   4
 stack: [null]
+---
+name: self is an ordinary field and binding name
+confidence: medium
+commentary: |
+  The system-provided receiver is .self, not an implicit binding named self.
+  A declared field named self remains available as an ordinary field binding.
+code: |
+  {#Thing<#(self:string);
+    {:show self !print .self.self !print}
+  }
+  Thing#(self: "field") !show
+output: |
+  field
+  field
+stack: []
+---
+name: rebinding a method field is an immutable struct update error
+confidence: medium
+commentary: |
+  Field bindings are read-only in a method. Use a different local name for
+  temporary values. Seed assignments remain permitted during initialization.
+code: |
+  {#Thing<#(value:integer);
+    {:change 42 ->value}
+  }
+  Thing#(value: 1) ->original
+  original !change
+output:
+error: immutable-struct-update
+---
+name: an attached struct field is not a storage destination
+confidence: medium
+commentary: |
+  Reject the destination before consuming the value or rebinding original.
+  The stack check preserves a snapshot; implementation tests must also verify
+  that the original binding remains the struct after the error.
+code: |
+  {#Thing<#(value:integer);}
+  Thing#(value: 1) ->original
+  original 9 ->original.value
+output:
+error: invalid-destination
+stack:
+  - "struct:Thing": {value: 1}
+  - 9
+---
+name: a method does not overwrite a captured binding named self
+confidence: medium
+code: |
+  "outer" ->self
+  {#Thing<#(value:integer);
+    {:show self !print .self.value !print}
+  }
+  Thing#(value: 7) !show
+output: |
+  outer
+  7
+stack: []
+---
+name: self outside a struct method is an invalid context
+confidence: medium
+code: |
+  99 .self
+output:
+error: invalid-context
+stack: [99]
+---
+name: type outside a struct context is an invalid context
+confidence: medium
+code: |
+  99 .type
+output:
+error: invalid-context
+stack: [99]
+---
+name: type in a seed can be saved as an ordinary type binding
+confidence: medium
+commentary: |
+  The seed explicitly stores its declaring type in the defining scope. The
+  saved type can construct another value after the seed has completed.
+code: |
+  .null ->capturedType
+  {#Thing<#(value:integer)
+    .type ->:capturedType
+  ;}
+  Thing#(value: 1) ->first
+  first capturedType#(value: 2)
+output:
+stack:
+  - "struct:Thing": {value: 1}
+  - "struct:Thing": {value: 2}
+---
+name: type is an ordinary field name alongside the system type value
+confidence: medium
+code: |
+  {#Thing<#(type:string, value:integer);
+    {:copy .type#(type, value)}
+  }
+  Thing#(type: "example", value: 3) !copy
+output:
+stack:
+  - "struct:Thing": {type: "example", value: 3}
+---
+name: type construction accepts a bound record
+confidence: medium
+code: |
+  {#Thing<#(value:integer);
+    {:copy<0
+      #(value) ->attributes
+      .type#attributes
+    }>1
+  }
+  Thing#(value: 3) !copy
+output:
+stack:
+  - "struct:Thing": {value: 3}
+---
+name: a method may retain its declaring type under an ordinary name
+confidence: medium
+commentary: |
+  A closure can capture a type value explicitly stored in an ordinary
+  binding, without implicitly capturing the .type context.
+code: |
+  {#Thing<#(value:integer);
+    {:factory<0
+      .type ->Kind
+      {<0 Kind#(value: 2) }>1
+    }>1
+  }
+  Thing#(value: 1) !factory ->make
+  !make
+output:
+stack:
+  - "struct:Thing": {value: 2}
+---
+name: type is not implicitly captured by a nested closure
+confidence: medium
+code: |
+  {#Thing<#(value:integer);
+    {:factory<0 {<0 .type }>1 }>1
+  }
+  Thing#(value: 1) !factory ->make
+  !make
+output:
+error: invalid-context
+---
+name: a nested closure does not inherit type from an active caller
+confidence: medium
+code: |
+  {#Thing<#(value:integer);
+    {:run<0
+      {<0 .type }>1 ->readType
+      !readType
+    }>1
+  }
+  Thing#(value: 1) !run
+output:
+error: invalid-context
+---
+name: a method may retain its receiver under an ordinary name
+confidence: medium
+commentary: |
+  A closure captures ordinary bindings, including fields and an explicitly
+  named receiver, even after the method has returned.
+code: |
+  {#Thing<#(value:integer);
+    {:reader<0
+      .self ->receiver
+      {<0 value receiver.value + }>1
+    }>1
+  }
+  Thing#(value: 7) !reader ->read
+  !read
+output:
+stack: [14]
+---
+name: self in a seed reflects current fields without changing earlier snapshots
+confidence: medium
+commentary: |
+  Omitted typed inputs may be null during the seed. A later .self read sees
+  the initialized value, while an earlier saved value remains unchanged.
+code: |
+  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+    .self ->before
+    paws~legs ->paws
+    [before.paws == .null] !print
+    .self.paws !print
+  ;}
+  Mammal#(sound: "Bark")
+output: |
+  .true
+  4
+stack: [{"struct:Mammal": {sound: "Bark", legs: 4, paws: 4}}]
+---
+name: a seed cannot invoke a method on its incomplete receiver
+confidence: medium
+commentary: |
+  The receiver has an uninitialized integer field, so the method must not
+  run. initialization-error is proposed for this broken struct definition.
+code: |
+  {#Thing<#(value:integer~)
+    .self !report
+    7 ->value
+  ;
+    {:report "method ran" !print}
+  }
+  Thing#()
+output:
+error: initialization-error
+---
+name: self is not implicitly captured by a nested closure
+confidence: medium
+commentary: |
+  Capturing ordinary field bindings does not implicitly give the nested
+  function a .self context, even when the closure escapes the method.
+code: |
+  {#Thing<#(value:integer);
+    {:reader<0 {<0 .self }>1 }>1
+  }
+  Thing#(value: 7) !reader ->read
+  !read
+output:
+error: invalid-context
+---
+name: a nested closure does not inherit self from an active caller
+confidence: medium
+code: |
+  {#Thing<#(value:integer);
+    {:run<0
+      {<0 .self }>1 ->reader
+      !reader
+    }>1
+  }
+  Thing#(value: 7) !run
+output:
+error: invalid-context
+---
+name: direct calls on the prepared receiver do not repeat the seed
+confidence: medium
+commentary: |
+  .self retains the prepared receiver's struct identity and extra fields.
+  Calling another method on it does not coerce it again or rerun the seed.
+code: |
+  {#Thing<#(value:integer)
+    "seed" !print
+  ;
+    {:inner value !print .self^@"extra" !print}
+    {:outer .self !inner}
+  }
+  #(value: 7, extra: "kept") !outer
+output: |
+  seed
+  7
+  kept
+stack: []
+---
+name: prepared self is a typed value retaining extra fields
+confidence: medium
+code: |
+  {#Thing<#(value:integer);
+    {:receiver .self}
+  }
+  #(value: 7, extra: "kept") !receiver
+output:
+stack:
+  - "struct:Thing": {value: 7, extra: "kept"}

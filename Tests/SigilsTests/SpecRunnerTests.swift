@@ -423,6 +423,7 @@ func invalidErrorCategoriesFail(error: String) throws {
 
 @Test(arguments: [
     "invalid-stack-index", "stack-index-out-of-bounds", "argument-error", "initialization-error",
+    "immutable-struct-update",
 ])
 func proposedErrorCategoriesAreRecognized(error: String) throws {
     let report = try SpecRunner.evaluate(yaml: """

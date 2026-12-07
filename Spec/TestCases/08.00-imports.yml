@@ -134,6 +134,37 @@ files:
     {helper<1 1 + }>1
     {:bump_twice<1 !helper !helper }>1
 ---
+name: struct methods share live bindings in their defining rune
+confidence: medium
+commentary: |
+  Both struct types are local to the rune. Their methods explicitly access
+  the same live defining-scope counter; the instances themselves are not
+  mutated. Exported functions exercise them without deciding how struct types
+  are exported from runes.
+files:
+  pairs.rune: |
+    0 ->counter
+
+    {#FirstCounter<#();
+      {:increment :counter 1 + ->:counter :counter}
+    }
+    {#SecondCounter<#();
+      {:increment :counter 1 + ->:counter :counter}
+    }
+
+    FirstCounter#() ->one
+    FirstCounter#() ->otherOne
+    SecondCounter#() ->two
+
+    {:first<0 one !increment }>1
+    {:otherFirst<0 otherOne !increment }>1
+    {:second<0 two !increment }>1
+code: |
+  &pairs
+  !pairs:first !pairs:otherFirst !pairs:second
+output:
+stack: [1, 2, 3]
+---
 name: an alias clause binds only the alias
 confidence: high
 commentary: |

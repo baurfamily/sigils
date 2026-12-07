@@ -6,7 +6,7 @@
 ;
   {:lineTotal quantity unitCents *}
   {:describe
-    self^@"category" ~"general" ->category
+    .self^@"category" ~"general" ->category
     "{{name}} x{{quantity}}: {{quantity unitCents *}} cents ({{category}})" !print
   }
 }

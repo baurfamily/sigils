@@ -11,15 +11,31 @@ public struct ScriptRun: Sendable {
     public let stack: [StackEntry]
     public let output: String
     public let diagnostic: String?
+    public let notices: String
 
-    public static func execute(_ source: String, importRoot: URL? = nil) -> ScriptRun {
+    public static func execute(
+        _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+    ) -> ScriptRun {
+        if allowsFrontmatter {
+            do {
+                _ = try RuneCatalog.metadata(in: source)
+            } catch {
+                return snapshot(stack: [], output: "", diagnostic: String(describing: error))
+            }
+        }
         var interpreter = Interpreter()
         interpreter.importRoot = importRoot
+        interpreter.allowsFrontmatter = allowsFrontmatter
         let result = interpreter.evaluate(source)
-        return snapshot(stack: interpreter.stack, output: result.output, diagnostic: result.error?.description)
+        return snapshot(
+            stack: interpreter.stack, output: result.output,
+            diagnostic: result.error?.description, notices: result.diagnostics
+        )
     }
 
-    public static func snapshot(stack: [Value], output: String, diagnostic: String?) -> ScriptRun {
+    public static func snapshot(
+        stack: [Value], output: String, diagnostic: String?, notices: String = ""
+    ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
             let text: String
@@ -66,6 +82,6 @@ public struct ScriptRun: Sendable {
             }
             return StackEntry(index: index, kind: kind, text: text)
         }
-        return ScriptRun(stack: entries, output: output, diagnostic: diagnostic)
+        return ScriptRun(stack: entries, output: output, diagnostic: diagnostic, notices: notices)
     }
 }

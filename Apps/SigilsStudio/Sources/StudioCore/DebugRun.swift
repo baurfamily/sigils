@@ -11,7 +11,10 @@ public struct DebugRun: Sendable {
     public var failureLocation: SourceLocation? { session.failureLocation }
     public var isFinished: Bool { session.isFinished }
     public var result: ScriptRun {
-        .snapshot(stack: session.stack, output: session.output, diagnostic: session.error?.description)
+        .snapshot(
+            stack: session.stack, output: session.output,
+            diagnostic: session.error?.description, notices: session.diagnostics
+        )
     }
 
     public init(source: String, importRoot: URL? = nil) {

@@ -59,9 +59,10 @@ execution-position semantics.
 The approved replacement is a native macOS 14+ SwiftUI application using
 CodeEditorView. The active editor supports a project navigator, document tabs,
 saving, lexical/semantic highlighting, diagnostics, and completion through a
-Studio-owned language service. Interactive acceptance remains pending. The old
-parser/grid, script execution, and debugger primitives remain available in
-StudioCore while the full debugger UI is rebuilt.
+Studio-owned language service. Run, a separate REPL, console output, and a
+top-first stack view are available. Interactive acceptance remains pending.
+The old parser/grid and debugger primitives remain available in StudioCore
+while the full debugger UI is rebuilt.
 
 The native Studio is macOS-only by design; Linux and Windows remain CLI
 platforms. CLI dependencies and language semantics remain unchanged. The full

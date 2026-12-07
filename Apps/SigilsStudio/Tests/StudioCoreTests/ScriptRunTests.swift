@@ -73,3 +73,39 @@ import Foundation
     #expect(run.diagnostic == nil)
     #expect(run.stack.map(\.text) == ["10"])
 }
+
+@Test func runeRunsValidateAndAcceptFrontmatter() {
+    let valid = ScriptRun.execute("---\nauthor: Ada\n---\n42", allowsFrontmatter: true)
+    #expect(valid.diagnostic == nil)
+    #expect(valid.stack.map(\.text) == ["42"])
+    let invalid = ScriptRun.execute("---\nunknown: value\n---\n42", allowsFrontmatter: true)
+    #expect(invalid.diagnostic?.contains("Unknown rune metadata field") == true)
+    #expect(invalid.stack.isEmpty)
+}
+
+@Test func replPreservesBindingsAndReportsInteractiveErrors() async {
+    let repl = StudioREPL(importRoot: FileManager.default.temporaryDirectory)
+    let first = await repl.evaluate("10 ->x")
+    #expect(first.diagnostic == nil)
+    let second = await repl.evaluate("x 5 +")
+    #expect(second.stack.map(\.text) == ["15"])
+    let failed = await repl.evaluate("unknown")
+    #expect(failed.diagnostic?.contains("undefined-variable") == true)
+    #expect(failed.stack.map(\.kind) == ["error", "number"])
+    let next = await repl.evaluate("x")
+    #expect(next.stack.map(\.text).first == "10")
+}
+
+@Test func importOutputIsReturnedAsANotice() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try "\"library output\" !print".write(
+        to: directory.appendingPathComponent("noisy.rune"),
+        atomically: true, encoding: .utf8
+    )
+    let run = ScriptRun.execute("&noisy", importRoot: directory)
+    #expect(run.diagnostic == nil)
+    #expect(run.output.isEmpty)
+    #expect(run.notices.contains("library output"))
+}

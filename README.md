@@ -69,7 +69,10 @@ The current workspace includes:
 
 - a project folder navigator and document tabs;
 - saving UTF-8 files, dirty indicators, and external-change warnings;
+- Run for the active `.sigils` or `.rune` file, a separate persistent REPL,
+  output console, and top-first stack inspector;
 - a native CodeEditorView-backed Sigils document;
+- wrapped editor lines and a light or dark theme matching macOS;
 - baseline lexical and semantic-token highlighting for Sigils source;
 - incremental document state with dirty/saved tracking;
 - standard macOS editor interaction and cursor/scroll state;
@@ -77,8 +80,11 @@ The current workspace includes:
 - initial keyword, operator, binding, and declaration completion;
 - execution-line message decoration for the future debugger.
 
-Studio prompts before overwriting a file changed outside the app. File creation,
-project restoration, Run, the REPL, and debugger controls remain future work.
+Studio prompts before overwriting a file changed outside the app. Run uses the
+active editor text, including unsaved edits; imports use files on disk. The REPL
+is separate from Run and resets when a project opens. Output appears
+when execution finishes; Stop is not yet available. File creation, project
+restoration, debugger controls, and other inspectors remain future work.
 Interactive editor and workspace acceptance testing is still pending.
 See [`Apps/SigilsStudio/PROPOSAL.md`](Apps/SigilsStudio/PROPOSAL.md) and
 [`Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md`](Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md)

@@ -1,5 +1,5 @@
 import AppKit
-import CodeEditorView
+@preconcurrency import CodeEditorView
 import Combine
 import SwiftUI
 import StudioCore
@@ -27,6 +27,11 @@ struct StudioApp: App {
                 .keyboardShortcut("s")
                 .disabled(workspace.activeDocument == nil)
             }
+            CommandMenu("Run") {
+                Button("Run Active File") { workspace.runActive() }
+                    .keyboardShortcut("r")
+                    .disabled(!workspace.canRun)
+            }
         }
     }
 }
@@ -51,31 +56,45 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 tabs
                 Divider()
-                if workspace.documents.isEmpty {
-                    ContentUnavailableView(
-                        workspace.root == nil ? "Open a Project" : "Select a File",
-                        systemImage: workspace.root == nil ? "folder" : "doc.text",
-                        description: Text(workspace.root == nil
-                            ? "Choose a project folder to get started."
-                            : "Select a file in the project navigator.")
-                    )
-                } else {
-                    ZStack {
-                        ForEach(workspace.documents) { document in
-                            DocumentEditor(document: document)
-                                .opacity(workspace.activeID == document.id ? 1 : 0)
-                                .allowsHitTesting(workspace.activeID == document.id)
-                                .accessibilityHidden(workspace.activeID != document.id)
-                        }
-                    }
+                VSplitView {
+                    editor
+                        .frame(minHeight: 180, maxHeight: .infinity)
+                        .layoutPriority(1)
+                    ConsoleView(workspace: workspace)
+                        .frame(minHeight: 150, idealHeight: 180)
                 }
                 Divider()
                 footer
             }
             .frame(minWidth: 400)
+            StackInspector(workspace: workspace)
+                .frame(minWidth: 180, idealWidth: 260, maxWidth: 400)
         }
         .frame(minWidth: 720, minHeight: 480)
         .onReceive(refreshTimer) { _ in workspace.refresh() }
+    }
+
+    private var editor: some View {
+        Group {
+            if workspace.documents.isEmpty {
+                ContentUnavailableView(
+                    workspace.root == nil ? "Open a Project" : "Select a File",
+                    systemImage: workspace.root == nil ? "folder" : "doc.text",
+                    description: Text(workspace.root == nil
+                        ? "Choose a project folder to get started."
+                        : "Select a file in the project navigator.")
+                )
+            } else {
+                ZStack {
+                    ForEach(workspace.documents) { document in
+                        DocumentEditor(document: document)
+                            .opacity(workspace.activeID == document.id ? 1 : 0)
+                            .allowsHitTesting(workspace.activeID == document.id)
+                            .accessibilityHidden(workspace.activeID != document.id)
+                    }
+                }
+            }
+        }
     }
 
     private var navigator: some View {
@@ -123,9 +142,162 @@ struct WorkspaceView: View {
                     )
                 }
                 Spacer(minLength: 0)
+                if workspace.isRunning {
+                    ProgressView().controlSize(.small).padding(.horizontal, 8)
+                }
+                Button(action: workspace.runActive) {
+                    Label("Run", systemImage: "play.fill")
+                }
+                .disabled(!workspace.canRun)
+                .padding(.horizontal, 8)
             }
         }
         .frame(height: 36)
+    }
+
+    private struct ConsoleView: View {
+        @ObservedObject var workspace: WorkspaceModel
+
+        var body: some View {
+            VStack(spacing: 0) {
+                HStack {
+                    Picker("Console", selection: $workspace.consoleMode) {
+                        ForEach(ConsoleMode.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 150)
+                    Spacer()
+                    if workspace.consoleMode == .repl {
+                        Button("Reset REPL", action: workspace.resetREPL)
+                            .disabled(workspace.root == nil || workspace.isREPLRunning)
+                    }
+                    Button("Clear", action: workspace.clearConsole)
+                }
+                .padding(8)
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if workspace.consoleMode == .run {
+                                if workspace.isRunning {
+                                    Text("Running... (Stop is not yet available)")
+                                        .foregroundStyle(.secondary)
+                                } else if let run = workspace.lastRun, !workspace.runOutputCleared {
+                                    if !run.result.output.isEmpty { Text(run.result.output) }
+                                    if !run.result.notices.isEmpty {
+                                        Text(run.result.notices).foregroundStyle(.secondary)
+                                    }
+                                    if let diagnostic = run.result.diagnostic {
+                                        Text(diagnostic).foregroundStyle(.red)
+                                    }
+                                }
+                            } else {
+                                Text(workspace.replTranscript)
+                                if workspace.isREPLRunning {
+                                    Text("Running... (Stop is not yet available)")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Color.clear.frame(height: 1).id("console-end")
+                        }
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                    }
+                    .onChange(of: workspace.replTranscript) { _, _ in
+                        proxy.scrollTo("console-end", anchor: .bottom)
+                    }
+                    .onChange(of: workspace.isRunning) { _, _ in
+                        proxy.scrollTo("console-end", anchor: .bottom)
+                    }
+                }
+                if workspace.consoleMode == .repl {
+                    Divider()
+                    HStack(alignment: .bottom) {
+                        TextEditor(text: $workspace.replInput)
+                            .font(.system(.body, design: .monospaced))
+                            .frame(minHeight: 40, maxHeight: 80)
+                            .disabled(workspace.root == nil || workspace.isREPLRunning)
+                        Button("Send", action: workspace.submitREPL)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(workspace.root == nil || workspace.isREPLRunning)
+                    }
+                    .padding(8)
+                }
+            }
+        }
+    }
+
+    private struct StackInspector: View {
+        @ObservedObject var workspace: WorkspaceModel
+
+        private var stack: [StackEntry] {
+            if workspace.consoleMode == .repl { return workspace.replResult?.stack ?? [] }
+            return workspace.lastRun?.result.stack ?? []
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Stack")
+                    .font(.headline)
+                    .padding(12)
+                if workspace.consoleMode == .run, let run = workspace.lastRun {
+                    if let document = workspace.documents.first(where: { $0.id == run.url }) {
+                        RunSourceStatus(document: document, run: run)
+                    } else {
+                        Text("\(run.url.lastPathComponent) · document closed")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, 12).padding(.bottom, 8)
+                    }
+                } else if workspace.consoleMode == .repl {
+                    Text("REPL session")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 12).padding(.bottom, 8)
+                }
+                Divider()
+                if stack.isEmpty {
+                    Text("Empty stack")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(stack.indices, id: \.self) { index in
+                        let entry = stack[index]
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(entry.index)")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.text)
+                                    .font(.system(.body, design: .monospaced))
+                                    .textSelection(.enabled)
+                                Text(entry.kind)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private struct RunSourceStatus: View {
+        @ObservedObject var document: OpenDocument
+        let run: RunSnapshot
+
+        var body: some View {
+            Text(document.text == run.source
+                 ? document.id.lastPathComponent
+                 : "\(document.id.lastPathComponent) · edited since run")
+                .font(.caption)
+                .foregroundStyle(document.text == run.source ? Color.secondary : Color.orange)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .help(document.id.path)
+        }
     }
 
     private var footer: some View {
@@ -181,8 +353,9 @@ private struct DocumentTab: View {
     }
 }
 
-private struct DocumentEditor: View {
+struct DocumentEditor: View {
     @ObservedObject var document: OpenDocument
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         CodeEditor(
@@ -193,7 +366,8 @@ private struct DocumentEditor: View {
         )
         .environment(
             \.codeEditorLayoutConfiguration,
-            CodeEditor.LayoutConfiguration(showMinimap: true, wrapText: false)
+            CodeEditor.LayoutConfiguration(showMinimap: true, wrapText: true)
         )
+        .environment(\.codeEditorTheme, colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight)
     }
 }

@@ -5,6 +5,17 @@ import Foundation
 import LanguageSupport
 import StudioCore
 
+enum ConsoleMode: String, CaseIterable {
+    case run = "Run"
+    case repl = "REPL"
+}
+
+struct RunSnapshot {
+    let url: URL
+    let source: String
+    let result: ScriptRun
+}
+
 @MainActor
 final class OpenDocument: ObservableObject, Identifiable {
     let id: URL
@@ -57,8 +68,21 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var documents: [OpenDocument] = []
     @Published var activeID: URL?
     @Published var error: String?
+    @Published var consoleMode: ConsoleMode = .run
+    @Published private(set) var lastRun: RunSnapshot?
+    @Published private(set) var runOutputCleared = false
+    @Published private(set) var isRunning = false
+    @Published private(set) var replTranscript = ""
+    @Published private(set) var replResult: ScriptRun?
+    @Published private(set) var isREPLRunning = false
+    @Published var replInput = ""
+    private var repl: StudioREPL?
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
+    var canRun: Bool {
+        guard let document = activeDocument else { return false }
+        return !isRunning && SigilsLanguage.supportedExtensions.contains(document.id.pathExtension.lowercased())
+    }
 
     func chooseProject() {
         let panel = NSOpenPanel()
@@ -78,6 +102,10 @@ final class WorkspaceModel: ObservableObject {
             entries = newEntries
             documents = []
             activeID = nil
+            repl = StudioREPL(importRoot: url)
+            replTranscript = ""
+            replResult = nil
+            isREPLRunning = false
             error = nil
         } catch {
             self.error = "Unable to open project: \(error.localizedDescription)"
@@ -166,6 +194,59 @@ final class WorkspaceModel: ObservableObject {
         guard resolveUnsaved(document) else { return }
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
+    }
+
+    func runActive() {
+        guard canRun, let document = activeDocument else { return }
+        let url = document.id
+        let source = document.text
+        let importRoot = url.deletingLastPathComponent()
+        let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
+        isRunning = true
+        consoleMode = .run
+        lastRun = nil
+        runOutputCleared = false
+        Task {
+            let result = await Task.detached {
+                ScriptRun.execute(source, importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+            }.value
+            lastRun = RunSnapshot(url: url, source: source, result: result)
+            isRunning = false
+        }
+    }
+
+    func submitREPL() {
+        guard let repl, !isREPLRunning, !replInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let source = replInput
+        replInput = ""
+        replTranscript += "> \(source)\n"
+        isREPLRunning = true
+        Task {
+            let result = await repl.evaluate(source)
+            guard self.repl === repl else { return }
+            replTranscript += result.output
+            replTranscript += result.notices
+            if let diagnostic = result.diagnostic { replTranscript += "\(diagnostic)\n" }
+            replResult = result
+            isREPLRunning = false
+        }
+    }
+
+    func clearConsole() {
+        if consoleMode == .repl {
+            replTranscript = ""
+        } else {
+            runOutputCleared = true
+        }
+    }
+
+    func resetREPL() {
+        guard let root, !isREPLRunning else { return }
+        repl = StudioREPL(importRoot: root)
+        replTranscript = ""
+        replResult = nil
     }
 
     func resolveUnsavedDocuments() -> Bool {

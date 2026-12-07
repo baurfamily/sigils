@@ -7,7 +7,7 @@ import StudioCore
 
 enum ConsoleMode: String, CaseIterable {
     case run = "Run"
-    case repl = "REPL"
+    case console = "Console"
 }
 
 struct RunSnapshot {
@@ -72,11 +72,11 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var lastRun: RunSnapshot?
     @Published private(set) var runOutputCleared = false
     @Published private(set) var isRunning = false
-    @Published private(set) var replTranscript = ""
-    @Published private(set) var replResult: ScriptRun?
-    @Published private(set) var isREPLRunning = false
-    @Published var replInput = ""
-    private var repl: StudioREPL?
+    @Published private(set) var consoleTranscript = ""
+    @Published private(set) var consoleResult: ScriptRun?
+    @Published private(set) var isConsoleRunning = false
+    @Published var consoleInput = ""
+    private var runtime: StudioRuntime?
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
     var canRun: Bool {
@@ -102,10 +102,11 @@ final class WorkspaceModel: ObservableObject {
             entries = newEntries
             documents = []
             activeID = nil
-            repl = StudioREPL(importRoot: url)
-            replTranscript = ""
-            replResult = nil
-            isREPLRunning = false
+            runtime = nil
+            consoleTranscript = ""
+            consoleResult = nil
+            isConsoleRunning = false
+            isRunning = false
             error = nil
         } catch {
             self.error = "Unable to open project: \(error.localizedDescription)"
@@ -202,51 +203,65 @@ final class WorkspaceModel: ObservableObject {
         let source = document.text
         let importRoot = url.deletingLastPathComponent()
         let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
+        let runtime = StudioRuntime(importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+        self.runtime = runtime
         isRunning = true
         consoleMode = .run
         lastRun = nil
         runOutputCleared = false
         Task {
-            let result = await Task.detached {
-                ScriptRun.execute(source, importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
-            }.value
+            let result = await runtime.run(source)
+            guard self.runtime === runtime else { return }
             lastRun = RunSnapshot(url: url, source: source, result: result)
+            consoleResult = result
             isRunning = false
         }
     }
 
-    func submitREPL() {
-        guard let repl, !isREPLRunning, !replInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    func submitConsole() {
+        guard let runtime, !isConsoleRunning, !isRunning,
+              !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
-        let source = replInput
-        replInput = ""
-        replTranscript += "> \(source)\n"
-        isREPLRunning = true
+        let source = consoleInput
+        consoleInput = ""
+        consoleTranscript += "> \(source)\n"
+        isConsoleRunning = true
         Task {
-            let result = await repl.evaluate(source)
-            guard self.repl === repl else { return }
-            replTranscript += result.output
-            replTranscript += result.notices
-            if let diagnostic = result.diagnostic { replTranscript += "\(diagnostic)\n" }
-            replResult = result
-            isREPLRunning = false
+            let result = await runtime.evaluate(source)
+            guard self.runtime === runtime else { return }
+            consoleTranscript += result.output
+            consoleTranscript += result.notices
+            if let diagnostic = result.diagnostic { consoleTranscript += "\(diagnostic)\n" }
+            consoleResult = result
+            isConsoleRunning = false
         }
     }
 
     func clearConsole() {
-        if consoleMode == .repl {
-            replTranscript = ""
+        if consoleMode == .console {
+            consoleTranscript = ""
         } else {
             runOutputCleared = true
         }
     }
 
-    func resetREPL() {
-        guard let root, !isREPLRunning else { return }
-        repl = StudioREPL(importRoot: root)
-        replTranscript = ""
-        replResult = nil
+    func resetConsole() {
+        guard let lastRun, !isConsoleRunning, !isRunning else { return }
+        let runtime = StudioRuntime(
+            importRoot: lastRun.url.deletingLastPathComponent(),
+            allowsFrontmatter: lastRun.url.pathExtension.lowercased() == "rune"
+        )
+        self.runtime = runtime
+        consoleTranscript = ""
+        consoleResult = nil
+        isConsoleRunning = true
+        Task {
+            let result = await runtime.run(lastRun.source)
+            guard self.runtime === runtime else { return }
+            consoleResult = result
+            isConsoleRunning = false
+        }
     }
 
     func resolveUnsavedDocuments() -> Bool {

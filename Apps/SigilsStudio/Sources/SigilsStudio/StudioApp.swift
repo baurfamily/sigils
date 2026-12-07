@@ -169,9 +169,9 @@ struct WorkspaceView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 150)
                     Spacer()
-                    if workspace.consoleMode == .repl {
-                        Button("Reset REPL", action: workspace.resetREPL)
-                            .disabled(workspace.root == nil || workspace.isREPLRunning)
+                    if workspace.consoleMode == .console {
+                        Button("Reset to Run", action: workspace.resetConsole)
+                            .disabled(workspace.lastRun == nil || workspace.isConsoleRunning || workspace.isRunning)
                     }
                     Button("Clear", action: workspace.clearConsole)
                 }
@@ -194,8 +194,8 @@ struct WorkspaceView: View {
                                     }
                                 }
                             } else {
-                                Text(workspace.replTranscript)
-                                if workspace.isREPLRunning {
+                                Text(workspace.consoleTranscript)
+                                if workspace.isConsoleRunning {
                                     Text("Running... (Stop is not yet available)")
                                         .foregroundStyle(.secondary)
                                 }
@@ -207,23 +207,23 @@ struct WorkspaceView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                     }
-                    .onChange(of: workspace.replTranscript) { _, _ in
+                    .onChange(of: workspace.consoleTranscript) { _, _ in
                         proxy.scrollTo("console-end", anchor: .bottom)
                     }
                     .onChange(of: workspace.isRunning) { _, _ in
                         proxy.scrollTo("console-end", anchor: .bottom)
                     }
                 }
-                if workspace.consoleMode == .repl {
+                if workspace.consoleMode == .console {
                     Divider()
                     HStack(alignment: .bottom) {
-                        TextEditor(text: $workspace.replInput)
+                        TextEditor(text: $workspace.consoleInput)
                             .font(.system(.body, design: .monospaced))
                             .frame(minHeight: 40, maxHeight: 80)
-                            .disabled(workspace.root == nil || workspace.isREPLRunning)
-                        Button("Send", action: workspace.submitREPL)
+                                .disabled(workspace.lastRun == nil || workspace.isConsoleRunning || workspace.isRunning)
+                        Button("Send", action: workspace.submitConsole)
                             .keyboardShortcut(.return, modifiers: .command)
-                            .disabled(workspace.root == nil || workspace.isREPLRunning)
+                            .disabled(workspace.lastRun == nil || workspace.isConsoleRunning || workspace.isRunning)
                     }
                     .padding(8)
                 }
@@ -235,7 +235,7 @@ struct WorkspaceView: View {
         @ObservedObject var workspace: WorkspaceModel
 
         private var stack: [StackEntry] {
-            if workspace.consoleMode == .repl { return workspace.replResult?.stack ?? [] }
+            if workspace.consoleMode == .console { return workspace.consoleResult?.stack ?? [] }
             return workspace.lastRun?.result.stack ?? []
         }
 
@@ -252,8 +252,8 @@ struct WorkspaceView: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .padding(.horizontal, 12).padding(.bottom, 8)
                     }
-                } else if workspace.consoleMode == .repl {
-                    Text("REPL session")
+                } else if workspace.consoleMode == .console {
+                    Text(workspace.lastRun == nil ? "Run a file first" : "Debug console")
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.horizontal, 12).padding(.bottom, 8)
                 }

@@ -83,16 +83,16 @@ import Foundation
     #expect(invalid.stack.isEmpty)
 }
 
-@Test func replPreservesBindingsAndReportsInteractiveErrors() async {
-    let repl = StudioREPL(importRoot: FileManager.default.temporaryDirectory)
-    let first = await repl.evaluate("10 ->x")
-    #expect(first.diagnostic == nil)
-    let second = await repl.evaluate("x 5 +")
+@Test func runtimeConsolePreservesRunBindingsAndReportsInteractiveErrors() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let run = await runtime.run("10 ->x")
+    #expect(run.diagnostic == nil)
+    let second = await runtime.evaluate("x 5 +")
     #expect(second.stack.map(\.text) == ["15"])
-    let failed = await repl.evaluate("unknown")
+    let failed = await runtime.evaluate("unknown")
     #expect(failed.diagnostic?.contains("undefined-variable") == true)
     #expect(failed.stack.map(\.kind) == ["error", "number"])
-    let next = await repl.evaluate("x")
+    let next = await runtime.evaluate("x")
     #expect(next.stack.map(\.text).first == "10")
 }
 

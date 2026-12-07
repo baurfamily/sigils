@@ -69,8 +69,8 @@ The current workspace includes:
 
 - a project folder navigator and document tabs;
 - saving UTF-8 files, dirty indicators, and external-change warnings;
-- Run for the active `.sigils` or `.rune` file, a separate persistent REPL,
-  output console, and top-first stack inspector;
+- Run for the active `.sigils` or `.rune` file, an interactive debug console
+  sharing the latest run state, output console, and top-first stack inspector;
 - a native CodeEditorView-backed Sigils document;
 - wrapped editor lines and a light or dark theme matching macOS;
 - baseline lexical and semantic-token highlighting for Sigils source;
@@ -82,7 +82,9 @@ The current workspace includes:
 
 Studio prompts before overwriting a file changed outside the app. Run uses the
 active editor text, including unsaved edits; imports use files on disk. The REPL
-is separate from Run and resets when a project opens. Output appears
+shares the completed Run interpreter, so it can inspect and manipulate the
+stack and call definitions from that run. The console resets when a project
+opens or when Reset to Run is selected. Output appears
 when execution finishes; Stop is not yet available. File creation, project
 restoration, debugger controls, and other inspectors remain future work.
 Interactive editor and workspace acceptance testing is still pending.

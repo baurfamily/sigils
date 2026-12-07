@@ -39,7 +39,7 @@ import Testing
     #expect(workspace.error != nil)
 }
 
-@Test @MainActor func workspaceRunsAnUnsavedSnapshotAndKeepsREPLSeparate() async throws {
+@Test @MainActor func workspaceDebugConsoleManipulatesTheRunState() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -59,14 +59,12 @@ import Testing
     #expect(document.isDirty)
     #expect(try String(contentsOf: file, encoding: .utf8) == "1")
 
-    workspace.replInput = "7 ->x"
-    workspace.submitREPL()
-    for await running in workspace.$isREPLRunning.values where !running { break }
-    workspace.replInput = "x"
-    workspace.submitREPL()
-    for await running in workspace.$isREPLRunning.values where !running { break }
-    #expect(workspace.replResult?.stack.map(\.text) == ["7"])
+    workspace.consoleInput = "8 +"
+    workspace.submitConsole()
+    for await running in workspace.$isConsoleRunning.values where !running { break }
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["50"])
     #expect(workspace.lastRun?.result.stack.map(\.text) == ["42"])
-    workspace.resetREPL()
-    #expect(workspace.replResult == nil)
+    workspace.resetConsole()
+    for await running in workspace.$isConsoleRunning.values where !running { break }
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["42"])
 }

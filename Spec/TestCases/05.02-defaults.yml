@@ -8,28 +8,28 @@
 # Failures preserve caller values; prior output and explicit binding writes survive.
 ---
 name: an empty stack receives a literal default
-confidence: medium
+confidence: high
 code: |
   ~8
 output:
 stack: [8]
 ---
 name: an explicit null is replaced rather than followed by the default
-confidence: medium
+confidence: high
 code: |
   99 .null ~8
 output:
 stack: [99, 8]
 ---
 name: an existing nonnull value is preserved
-confidence: medium
+confidence: high
 code: |
   99 5 ~8
 output:
 stack: [99, 5]
 ---
 name: zero false and empty strings or arrays are present values
-confidence: medium
+confidence: high
 code: |
   0 ~8
   .false ~.true
@@ -39,7 +39,7 @@ output:
 stack: [0, false, "", []]
 ---
 name: defaults accept negative numbers strings and booleans
-confidence: medium
+confidence: high
 code: |
   ~-8 ->negative
   ~"hello" ->text
@@ -49,14 +49,14 @@ output:
 stack: [-8, "hello", false]
 ---
 name: only the top null is replaced
-confidence: medium
+confidence: high
 code: |
   .null .null ~8
 output:
 stack: [null, 8]
 ---
 name: repeated defaults do not search past an existing top value
-confidence: medium
+confidence: high
 commentary: |
   The first ~8 replaces the top null. The second sees 8 and does nothing;
   it does not search for or replace the null below that value.
@@ -66,21 +66,21 @@ output:
 stack: [null, 8]
 ---
 name: defaulting an empty segment preserves its boundary and caller prefix
-confidence: medium
+confidence: high
 code: |
   99 | ~8 |<
 output:
 stack: [99, [8]]
 ---
 name: a null above a boundary is replaced without removing that boundary
-confidence: medium
+confidence: high
 code: |
   99 | .null ~8 |<
 output:
 stack: [99, [8]]
 ---
 name: variable defaults read a value without rebinding the original variable
-confidence: medium
+confidence: high
 code: |
   7 ->fallback
   .null ->value
@@ -90,7 +90,7 @@ output:
 stack: [7, null]
 ---
 name: default variable reads use ordinary local parent and root lookup
-confidence: medium
+confidence: high
 code: |
   3 ->fallback
   {choose<0
@@ -104,42 +104,42 @@ output:
 stack: [4, 3, 3]
 ---
 name: an unused variable fallback is not looked up
-confidence: medium
+confidence: high
 code: |
   5 ~missing
 output:
 stack: [5]
 ---
 name: undefined left-hand variables remain lookup errors
-confidence: medium
+confidence: high
 code: |
   99 missing~0
 error: undefined-variable
 stack: [99]
 ---
 name: a failing fallback lookup preserves the null and caller prefix
-confidence: medium
+confidence: high
 code: |
   99 .null ~missing
 error: undefined-variable
 stack: [99, null]
 ---
 name: an unused anonymous fallback has no output or body effects
-confidence: medium
+confidence: high
 code: |
   5 ~!{ "must not print" !print !missing }
 output:
 stack: [5]
 ---
 name: an unused named fallback function is not looked up
-confidence: medium
+confidence: high
 code: |
   5 ~!missing
 output:
 stack: [5]
 ---
 name: named fallback functions compute one replacement value
-confidence: medium
+confidence: high
 code: |
   {makeDefault<0 7 }>1
   99 .null ~!makeDefault
@@ -147,21 +147,21 @@ output:
 stack: [99, 7]
 ---
 name: private anonymous functions compute defaults using ordinary annotations
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{<0 7 }>1
 output:
 stack: [99, 7]
 ---
 name: shared anonymous fallbacks operate on an isolated empty stack
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ 7 }
 output:
 stack: [99, 7]
 ---
 name: stored functions can be chosen as values without being invoked
-confidence: medium
+confidence: high
 code: |
   { 7 } ->handler
   ~handler ->chosen
@@ -170,49 +170,49 @@ output:
 stack: [7]
 ---
 name: a computed array default is one value rather than multiple results
-confidence: medium
+confidence: high
 code: |
   .null ~!{<0 1 2 }>|
 output:
 stack: [[1, 2]]
 ---
 name: null results can be defaulted again
-confidence: medium
+confidence: high
 code: |
   .null ~!{<0 .null }>1 ~9
 output:
 stack: [9]
 ---
 name: fallback functions cannot consume the null or earlier caller inputs
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{<1 }>1
 error: stack-underflow
 stack: [99, null]
 ---
 name: a fallback returning no values fails without removing caller values
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ }
 error: stack-underflow
 stack: [99, null]
 ---
 name: an unannotated fallback selects its top value and discards leftovers
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ 7 8 }
 output:
 stack: [99, 8]
 ---
 name: explicit multiple-result declarations still fail without partial return
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{<0 7 8 }>2
 error: type-error
 stack: [99, null]
 ---
 name: named unannotated fallbacks also select their top value
-confidence: medium
+confidence: high
 code: |
   {makeDefault 7 8 }
   99 .null ~!makeDefault
@@ -220,7 +220,7 @@ output:
 stack: [99, 8]
 ---
 name: fallback body errors preserve output but return no replacement value
-confidence: medium
+confidence: high
 code: |
   0 ->changed
   99 .null ~!{<0
@@ -233,21 +233,21 @@ output: "before"
 stack: [99, null]
 ---
 name: a structural boundary is not an ordinary default result
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ | }
 error: stack-underflow
 stack: [99, null]
 ---
 name: unannotated fallbacks may discard private boundaries below their top result
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ | 7 }
 output:
 stack: [99, 7]
 ---
 name: defaults in initialization provide empty and nonempty reduction seeds
-confidence: medium
+confidence: high
 commentary: |
   Initialization starts with an empty private stack before any source element
   arrives, so ~0 necessarily chooses 0 in both examples. A literal 0 would do
@@ -261,35 +261,35 @@ output:
 stack: [0, 6]
 ---
 name: body defaults do not cause empty collection loops to execute
-confidence: medium
+confidence: high
 code: |
   | |< (~0)>1
 error: stack-underflow
 stack: []
 ---
 name: chained null defaults still produce just one value
-confidence: medium
+confidence: high
 code: |
   .null~.null~8
 output:
 stack: [8]
 ---
 name: a missing fallback operand is malformed even when unused
-confidence: medium
+confidence: high
 code: |
   5 ~
 error: syntax-error
 stack: [5]
 ---
 name: computed defaults do not change shared function annotation syntax
-confidence: medium
+confidence: high
 code: |
   99 .null ~!{ 7 }>1
 error: syntax-error
 stack: [99, null]
 ---
 name: bracketed arithmetic fallbacks compute a starting value from bindings
-confidence: medium
+confidence: high
 code: |
   10 ->last
   2 ->step
@@ -298,7 +298,7 @@ output:
 stack: [99, 12]
 ---
 name: bracketed boolean defaults preserve an explicit false
-confidence: medium
+confidence: high
 code: |
   .null ->enabled
   2 ->attempts
@@ -309,7 +309,7 @@ output:
 stack: [true, false]
 ---
 name: bracketed defaults use ordinary scoped reads and nested expressions
-confidence: medium
+confidence: high
 code: |
   3 ->fallback
   {choose<0
@@ -322,7 +322,7 @@ output:
 stack: [7, 8]
 ---
 name: unused bracketed defaults skip lookup and operation errors
-confidence: medium
+confidence: high
 code: |
   5 ~[missing + 1]
   .false ~[1 + "wrong type"]
@@ -330,7 +330,7 @@ output:
 stack: [5, false]
 ---
 name: single operand bracketed defaults retain boolean coercion
-confidence: medium
+confidence: high
 code: |
   .null ~[0]
   .null ~[2]
@@ -339,21 +339,21 @@ output:
 stack: [false, true, false]
 ---
 name: a failing bracketed default preserves the null and caller prefix
-confidence: medium
+confidence: high
 code: |
   99 .null ~[1 + missing]
 error: undefined-variable
 stack: [99, null]
 ---
 name: malformed bracketed defaults fail even when unused
-confidence: medium
+confidence: high
 code: |
   5 ~[1 +]
 error: syntax-error
 stack: [5]
 ---
 name: bracketed defaults fill an empty segment without removing its boundary
-confidence: medium
+confidence: high
 code: |
   99 | ~[1 + 2] |<
 output:

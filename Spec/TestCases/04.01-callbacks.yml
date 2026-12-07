@@ -3,7 +3,7 @@
 # Signatures check callable arity; result types remain runtime checks at use.
 ---
 name: anonymous callback transforms a private input
-confidence: medium
+confidence: high
 commentary: |
   <1 consumes one ordinary stack value into apply's private stack.
   %operation<1>1 separately requires a callable that consumes one value and
@@ -18,7 +18,7 @@ output:
 stack: [99, 10]
 ---
 name: named callback is a local callable binding
-confidence: medium
+confidence: high
 commentary: |
   A named callback follows the same lookup rules as an ordinary named function.
   The private input 4 is transferred before the body invokes the attached
@@ -31,7 +31,7 @@ output:
 stack: [8]
 ---
 name: callback closure retains its definition-time capture
-confidence: medium
+confidence: high
 commentary: |
   The callback is a value with its own lexical environment. Supplying it
   through % does not re-capture it in apply's scope: add observes the 10 that
@@ -46,7 +46,7 @@ output:
 stack: [15]
 ---
 name: zero data inputs still require an attached callback
-confidence: medium
+confidence: high
 commentary: |
   <0 means the function consumes no stack values. %producer<0>1 is still a
   required callable clause, and its zero-input closure creates the function's
@@ -59,7 +59,7 @@ output:
 stack: [99, "created"]
 ---
 name: two data inputs feed one callback
-confidence: medium
+confidence: high
 commentary: |
   <2 consumes the next two ordinary values into the private stack.
   %operation<2>1 remains separate and does not count as either of those
@@ -72,7 +72,7 @@ output:
 stack: [99, 7]
 ---
 name: zero data inputs do not consume an existing stack value
-confidence: medium
+confidence: high
 commentary: |
   This contrasts <0 with missing input: the top caller value is protected
   because zero ordinary inputs were declared. The callback can observe only
@@ -84,7 +84,7 @@ output:
 stack: [42, 7]
 ---
 name: module export can supply a callback
-confidence: medium
+confidence: high
 commentary: |
   Callback resolution accepts a qualified module export. The module value is
   used for callable lookup and does not enter the data stack.
@@ -99,7 +99,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: missing required callback fails before consuming input
-confidence: medium
+confidence: high
 commentary: |
   The callback declaration is mandatory. apply cannot enter its body or
   transfer its one data input when the call has no callback clause.
@@ -111,7 +111,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: unexpected callback fails before consuming input
-confidence: medium
+confidence: high
 commentary: |
   A callable clause cannot be attached opportunistically to any function.
   identity declares no callback, so its data input remains on the caller
@@ -124,7 +124,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: non-callable callback fails before consuming input
-confidence: medium
+confidence: high
 commentary: |
   %number resolves the binding, then checks that it contains a function.
   Because it is not callable, apply does not receive or consume 5.
@@ -137,7 +137,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: callback failure retains surrounding input but consumes transferred input
-confidence: medium
+confidence: high
 commentary: |
   Ordinary callback-dependency validation happens before transfer. Once the
   callback has been accepted and apply starts, its private data input belongs
@@ -149,7 +149,7 @@ error: unknown-function
 stack: [99]
 ---
 name: malformed callback declaration is a syntax error
-confidence: medium
+confidence: high
 commentary: |
   A declaration clause must contain an attached callback identifier. Bare %
   is not a wildcard or implicit callback binding.
@@ -159,7 +159,7 @@ error: syntax-error
 stack: []
 ---
 name: callback input signature mismatch fails before consuming data
-confidence: medium
+confidence: high
 commentary: |
   The declaration requires a one-input callback, but the attached closure has
   zero inputs. Signature validation happens before apply transfers 5, so both
@@ -171,7 +171,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: callback output signature mismatch fails before consuming data
-confidence: medium
+confidence: high
 commentary: |
   The callback declares no outputs while apply requires one. This is detected
   as a signature mismatch before invocation, rather than as an output shortfall
@@ -183,7 +183,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: collection callback signatures use the existing bounded forms
-confidence: medium
+confidence: high
 commentary: |
   <| and >| in a callback signature use the existing bounded private-input and
   collection-output contracts. The callback receives the array's elements and
@@ -195,7 +195,7 @@ output:
 stack: [[1, 2, 3]]
 ---
 name: callback result type remains a runtime check at its use site
-confidence: medium
+confidence: high
 commentary: |
   The callback signature verifies one returned value, but cannot yet express
   that the value must be boolean. Code using the callback therefore still
@@ -213,7 +213,7 @@ error: type-error
 stack: []
 ---
 name: completion callback has no data inputs or outputs
-confidence: medium
+confidence: high
 commentary: |
   %done<0>0 documents a callback used only for side effects, such as
   completion or notification. It is still checked as callable, even though no

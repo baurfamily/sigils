@@ -6,7 +6,7 @@
 # mapping, which materializes .rune fixtures in a per-case directory.
 ---
 name: the double ampersand operator is unaffected by imports
-confidence: medium
+confidence: high
 commentary: |
   && stays logical and. Import syntax requires a single & attached to a
   name, path, or system colon.
@@ -16,7 +16,7 @@ output:
 stack: [false]
 ---
 name: an unattached ampersand remains an operator error
-confidence: medium
+confidence: high
 commentary: |
   A lone & was an error before imports and stays one: an import requires
   its name attached, so nothing about detached & changes meaning.
@@ -26,7 +26,7 @@ error: syntax-error
 stack: [5, 6]
 ---
 name: a spaced brace still opens an anonymous function
-confidence: medium
+confidence: high
 commentary: |
   Only an attached identifier names a definition. { x is an anonymous
   function whose body starts by pushing x, exactly as today.
@@ -36,7 +36,7 @@ output:
 stack: [6]
 ---
 name: export marked definitions still bind in the defining scope
-confidence: medium
+confidence: high
 commentary: |
   {:name keeps working unchanged inside a program. The export marker gains
   extra meaning only at the root of an imported file; elsewhere it is inert.
@@ -47,7 +47,7 @@ output:
 stack: [6]
 ---
 name: an attached bare name defines a local function
-confidence: medium
+confidence: high
 commentary: |
   Reconsidered from early brainstorming: {double names a definition because
   the identifier is attached to the brace. Bare-name definitions are local;
@@ -59,7 +59,7 @@ output:
 stack: [10]
 ---
 name: a bare shared stack definition also binds locally
-confidence: medium
+confidence: high
 code: |
   {bump 1 + }
   4 !bump
@@ -67,7 +67,7 @@ output:
 stack: [5]
 ---
 name: an unresolvable relative import is a name lookup error
-confidence: medium
+confidence: high
 commentary: |
   &missing_library looks for missing_library.rune relative to the
   importing file. Nothing is consumed or bound on failure. A dedicated
@@ -78,14 +78,14 @@ error: name-lookup-error
 stack: [99]
 ---
 name: an unresolvable system import is a name lookup error
-confidence: medium
+confidence: high
 code: |
   &:no_such_library
 error: name-lookup-error
 stack:
 ---
 name: a qualified call through an unbound module name fails
-confidence: medium
+confidence: high
 commentary: |
   The infix colon is a module path. strings is not bound, so the call fails
   as an unknown function without consuming the argument.
@@ -95,7 +95,7 @@ error: unknown-function
 stack: [5]
 ---
 name: exported functions are callable through the module name
-confidence: medium
+confidence: high
 files:
   mathy.rune: |
     {:double<1 2 * }>1
@@ -106,7 +106,7 @@ output:
 stack: [10]
 ---
 name: local library functions are invisible to the importer
-confidence: medium
+confidence: high
 commentary: |
   helper uses a bare name, so it binds only inside the library. The importer
   sees just the export table; calling through it fails.
@@ -120,7 +120,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: exported functions may call local helpers lexically
-confidence: medium
+confidence: high
 commentary: |
   Functions resolve names in their defining scope, so exports can use local
   helpers the importer never sees.
@@ -135,7 +135,7 @@ files:
     {:bump_twice<1 !helper !helper }>1
 ---
 name: an alias clause binds only the alias
-confidence: medium
+confidence: high
 commentary: |
   =>m binds the export table as m instead of mathy. The default name is
   never bound, so the qualified call through it fails by name lookup before
@@ -151,7 +151,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: a library executes once no matter how often it is imported
-confidence: medium
+confidence: high
 commentary: |
   Loading is cached by canonical resolved path; the second import reuses the
   export table without re-running the file. Import-time print output never
@@ -169,7 +169,7 @@ files:
     "loaded" !print
 ---
 name: leftover library stack values are discarded
-confidence: medium
+confidence: high
 commentary: |
   The library runs on its own empty stack; whatever it leaves behind never
   reaches the importer. A future warnings channel should flag the leftovers.
@@ -184,7 +184,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: relative imports resolve against the importing file
-confidence: medium
+confidence: high
 commentary: |
   outer lives in lib/ and imports inner by a bare name, which resolves to
   lib/inner.rune, not to a file beside the main program.
@@ -201,7 +201,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: the latest import wins a reused binding name
-confidence: medium
+confidence: high
 commentary: |
   Rebinding is normal language behavior; a reused alias simply holds the
   newest export table. A future warnings channel should flag the shadowing.
@@ -218,7 +218,7 @@ files:
     {:which<0 "beta" }>1
 ---
 name: a folder import collects child runes into nested tables
-confidence: medium
+confidence: high
 commentary: |
   &lib resolves to the folder and auto-collects every child rune. Each child
   is one colon deeper; inner is reachable both through the folder table and
@@ -237,7 +237,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: folder collection recurses into subfolders
-confidence: medium
+confidence: high
 code: |
   &lib
   5 !lib:util:strings:double
@@ -248,7 +248,7 @@ files:
     {:double<1 2 * }>1
 ---
 name: a rune file wins over a folder of the same name
-confidence: medium
+confidence: high
 commentary: |
   mathy.rune resolves before the mathy/ folder, which becomes the file's
   private implementation area: its contents are not auto-collected, so the
@@ -266,7 +266,7 @@ files:
     {:triple<1 3 * }>1
 ---
 name: a folder without runes is a missing library
-confidence: medium
+confidence: high
 commentary: |
   Only .rune files are collected; everything else is invisible to imports.
   A folder with nothing importable resolves like a missing library.
@@ -278,7 +278,7 @@ files:
     "not a library" !print
 ---
 name: an import that closes a cycle is an error
-confidence: medium
+confidence: high
 commentary: |
   Exports only exist once a library finishes loading, so beta's import back
   into mid-load alpha cannot be satisfied. The same rule covers a library

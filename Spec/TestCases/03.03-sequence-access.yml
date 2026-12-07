@@ -2,7 +2,7 @@
 # selects one component without exposing an intermediate sequence.
 ---
 name: bare sequence access decomposes a string from left to right
-confidence: medium
+confidence: high
 commentary: |
   ^ consumes the string value and pushes an array of ordinary one-grapheme
   strings. Sequence order is user-facing left-to-right order, not the
@@ -13,7 +13,7 @@ output:
 stack: [99, ["h", "e", "l", "l", "o"]]
 ---
 name: bare sequence access preserves extended grapheme clusters
-confidence: medium
+confidence: high
 commentary: |
   Decomposition uses extended grapheme clusters rather than bytes or Unicode
   scalars. A combining mark remains with its base character, and an emoji
@@ -26,14 +26,14 @@ output:
 stack: [["é"], ["👨‍👩‍👧‍👦"]]
 ---
 name: bare sequence access materializes an empty string as an empty array
-confidence: medium
+confidence: high
 code: |
   99 ""^
 output:
 stack: [99, []]
 ---
 name: bare sequence access on an array preserves its elements
-confidence: medium
+confidence: high
 commentary: |
   ^ is a general sequence operation rather than a string-only spelling.
   Applying it to an existing array produces an array in the same left-to-right
@@ -45,7 +45,7 @@ output:
 stack: [99, [1, "two", true]]
 ---
 name: bare sequence access leaves a stored array binding intact
-confidence: medium
+confidence: high
 code: |
   | 1 2 3 |>items
   items^
@@ -54,7 +54,7 @@ output:
 stack: [[1, 2, 3], [1, 2, 3]]
 ---
 name: string sequence index starts at zero from the left
-confidence: medium
+confidence: high
 commentary: |
   ^@0 selects the first grapheme. ^@index operates directly on the selected
   sequence value; it does not leave the full decomposed array on the caller
@@ -67,7 +67,7 @@ output:
 stack: [99, "h", "e", "o"]
 ---
 name: array sequence index starts at zero from the left
-confidence: medium
+confidence: high
 code: |
   99 | 10 20 30 |<^@0
   | 10 20 30 |<^@1
@@ -76,7 +76,7 @@ output:
 stack: [99, 10, 20, 30]
 ---
 name: sequence index can be supplied by a binding
-confidence: medium
+confidence: high
 commentary: |
   A bound index follows the existing numeric index validation rules. Reading
   index does not consume or alter the binding.
@@ -88,7 +88,7 @@ output:
 stack: ["e", "right"]
 ---
 name: sequence selection consumes only the selected source value
-confidence: medium
+confidence: high
 commentary: |
   ^@ fails or succeeds at the ordinary top value. Values below the source
   remain untouched; the selected component is the only replacement value.
@@ -98,7 +98,7 @@ output:
 stack: [99, "b", 88]
 ---
 name: sequence selection preserves a binding
-confidence: medium
+confidence: high
 code: |
   "hello" ->word
   word^@1 ->selected
@@ -108,35 +108,35 @@ output:
 stack: ["hello", "e"]
 ---
 name: out of range string selection preserves the source
-confidence: medium
+confidence: high
 code: |
   99 "abc"^@3
 error: stack-index-out-of-bounds
 stack: [99, "abc"]
 ---
 name: out of range array selection preserves the source
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 |<^@2
 error: stack-index-out-of-bounds
 stack: [99, [1, 2]]
 ---
 name: empty sequence selection is out of range
-confidence: medium
+confidence: high
 code: |
   99 ""^@0
 error: stack-index-out-of-bounds
 stack: [99, ""]
 ---
 name: fractional sequence index preserves its source
-confidence: medium
+confidence: high
 code: |
   99 "abc"^@1.5
 error: invalid-stack-index
 stack: [99, "abc"]
 ---
 name: nonnumeric sequence index preserves its source
-confidence: medium
+confidence: high
 code: |
   "one" ->index
   99 "abc"^@index
@@ -144,14 +144,14 @@ error: invalid-stack-index
 stack: [99, "abc"]
 ---
 name: missing attached sequence index is a syntax error
-confidence: medium
+confidence: high
 code: |
   99 "abc"^@
 error: syntax-error
 stack: [99, "abc"]
 ---
 name: bare sequence access rejects nonsequence values without consuming them
-confidence: medium
+confidence: high
 commentary: |
   The initial operation supports strings and arrays. Numbers, booleans, null,
   functions, modules, and other future scalar values report type-error rather
@@ -162,14 +162,14 @@ error: type-error
 stack: [99, 42]
 ---
 name: indexed sequence access rejects nonsequence values without consuming them
-confidence: medium
+confidence: high
 code: |
   99 .true^@0
 error: type-error
 stack: [99, true]
 ---
 name: sequence access requires a source value
-confidence: medium
+confidence: high
 code: |
   99 ->value
   ^ value

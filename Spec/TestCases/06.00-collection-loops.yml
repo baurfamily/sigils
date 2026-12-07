@@ -10,7 +10,7 @@
 # Explicit seeding and source-preserving loops remain outside this first case set.
 ---
 name: array loops visit elements from left to right
-confidence: medium
+confidence: high
 code: |
   | 1 2 3 |< (->element element !print)
 output: |
@@ -20,7 +20,7 @@ output: |
 stack: []
 ---
 name: segment loops visit elements from top to bottom
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 3 |(->element element !print)
 output: |
@@ -30,7 +30,7 @@ output: |
 stack: [99]
 ---
 name: collecting a segment changes its default loop traversal
-confidence: medium
+confidence: high
 commentary: |
   Collection keeps the array in stored order [1, 2, 3]. The subsequent array
   loop therefore visits 1 first, unlike a loop over the original live segment.
@@ -43,7 +43,7 @@ output: |
 stack: [99]
 ---
 name: segment loops without a marker consume the whole stack
-confidence: medium
+confidence: high
 code: |
   1 2 3 |(->element element !print)
 output: |
@@ -53,7 +53,7 @@ output: |
 stack: []
 ---
 name: ordinary loops consume only the top value
-confidence: medium
+confidence: high
 commentary: |
   The scalar 7 supplies one iteration. The earlier 99 is not an implicit source
   or working operand and stays on the caller stack.
@@ -63,7 +63,7 @@ output:
 stack: [99, [8]]
 ---
 name: a scalar null supplies one iteration rather than an empty source
-confidence: medium
+confidence: high
 code: |
   .null (->element)
   element
@@ -71,21 +71,21 @@ output:
 stack: [null]
 ---
 name: empty array loops do not execute their bodies
-confidence: medium
+confidence: high
 code: |
   99 | |< ("unexpected" !print)
 output:
 stack: [99]
 ---
 name: empty segment loops do not execute their bodies
-confidence: medium
+confidence: high
 code: |
   99 | |("unexpected" !print)
 output:
 stack: [99]
 ---
 name: an absent ordinary loop input fails before entering the body
-confidence: medium
+confidence: high
 commentary: |
   Unlike an empty array, there is no top value to select. No body output occurs.
 code: |
@@ -95,7 +95,7 @@ error: stack-underflow
 stack: []
 ---
 name: loop storage writes ordinary surrounding bindings
-confidence: medium
+confidence: high
 commentary: |
   ->element is normal storage, not an implicitly scoped loop declaration.
   Each iteration rebinds the same name; its final value remains visible.
@@ -107,7 +107,7 @@ output:
 stack: [3]
 ---
 name: empty loops leave existing bindings unchanged
-confidence: medium
+confidence: high
 code: |
   99 ->element
   | |< (->element)
@@ -116,7 +116,7 @@ output:
 stack: [99]
 ---
 name: explicit closure calls give each iteration fresh local bindings
-confidence: medium
+confidence: high
 commentary: |
   ->element is inside the invoked closure, so it does not overwrite the outer
   element binding. Bare braces without ! would only construct a closure.
@@ -133,7 +133,7 @@ output: |
 stack: [99]
 ---
 name: loop-created closures use existing snapshot captures
-confidence: medium
+confidence: high
 commentary: |
   Each closure snapshots the then-current element binding, even though the
   loop uses one surrounding scope. Unpacking and invoking them later yields
@@ -148,7 +148,7 @@ output:
 stack: [1, 2, 3]
 ---
 name: loops discard working values by default
-confidence: medium
+confidence: high
 commentary: |
   Each body computes a square, but no carry annotation retains it. Successful
   body computations do not implicitly become caller-stack results.
@@ -158,14 +158,14 @@ output:
 stack: [99]
 ---
 name: explicit zero carry discards every iteration result
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 3 |(->element element element *)>0
 output:
 stack: [99]
 ---
 name: fixed carry prunes old results after each iteration
-confidence: medium
+confidence: high
 commentary: |
   The working stacks finish as [1], then [1, 4], then [4, 9].
   >1 keeps only each top square, so completion returns scalar 9, not a history.
@@ -175,7 +175,7 @@ output:
 stack: [9]
 ---
 name: fixed carry keeps multiple values while dropping older working values
-confidence: medium
+confidence: high
 commentary: |
   Each body appends the current element and ten times that element. >2 drops
   earlier carried pairs and finally returns 3 and 30 as separate scalar values.
@@ -185,7 +185,7 @@ output:
 stack: [3, 30]
 ---
 name: collection carry retains all mapped array results
-confidence: medium
+confidence: high
 commentary: |
   Only the new element is consumed by ->element. Earlier squares remain below
   it, growing the working stack to [1, 4, 9]. >| packages the final array.
@@ -195,7 +195,7 @@ output:
 stack: [[1, 4, 9]]
 ---
 name: collection carry retains mapped segment results in visitation order
-confidence: medium
+confidence: high
 commentary: |
   Segment visitation produces 9, 4, 1. >| returns those values behind a new
   marker, so the final |< collects only the results and leaves 99 untouched.
@@ -205,7 +205,7 @@ output:
 stack: [99, [9, 4, 1]]
 ---
 name: retained results never become unread source elements
-confidence: medium
+confidence: high
 commentary: |
   If the growing results were mistaken for new inputs, this would not finish.
   The isolated source supplies exactly the original three elements.
@@ -219,21 +219,21 @@ output:
 stack: [[1, 2, 3], 3]
 ---
 name: nested arrays remain single elements during iteration
-confidence: medium
+confidence: high
 code: |
   | | 1 2 |< | 3 |< |< ()>|
 output:
 stack: [[[1, 2], [3]]]
 ---
 name: empty array collection return produces one empty array
-confidence: medium
+confidence: high
 code: |
   99 | |< ()>|
 output:
 stack: [99, []]
 ---
 name: empty segment collection return preserves an empty result boundary
-confidence: medium
+confidence: high
 commentary: |
   The empty output marker prevents the final |< from collecting 99.
 code: |
@@ -242,14 +242,14 @@ output:
 stack: [99, []]
 ---
 name: empty whole-stack segment loops also return an empty bounded result
-confidence: medium
+confidence: high
 code: |
   |(7)>| |<
 output:
 stack: [[]]
 ---
 name: fixed carry on empty input reports an output shortfall
-confidence: medium
+confidence: high
 code: |
   99 | |< ()>1
 output:
@@ -257,7 +257,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: a body that consumes its only value cannot satisfy fixed carry
-confidence: medium
+confidence: high
 commentary: |
   The first element is bound successfully, leaving an empty working stack.
   >1 then fails; unread elements from the consumed array are not restored.
@@ -268,7 +268,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: a first-element-initialized reduction feeds its return into the next step
-confidence: medium
+confidence: high
 commentary: |
   The first iteration keeps its element unchanged. Later iterations add the
   previous retained sum to the newly pushed element. This avoids changing +
@@ -282,7 +282,7 @@ output:
 stack: [6]
 ---
 name: unseeded arithmetic still requires two working operands
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 3 |< (+)>1
 output:
@@ -290,7 +290,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: private iteration reads cannot consume caller prefix values
-confidence: medium
+confidence: high
 commentary: |
   The first !print consumes the selected top element 2. The second has no
   working value and must fail instead of consuming the caller's protected 99.
@@ -301,7 +301,7 @@ error: stack-underflow
 stack: [99]
 ---
 name: loop body failures preserve output and ordinary writes but return no values
-confidence: medium
+confidence: high
 code: |
   99 | 1 2 |(
     ->element
@@ -313,7 +313,7 @@ error: unknown-function
 stack: [99]
 ---
 name: an enclosing closure can select less than the loop carries
-confidence: medium
+confidence: high
 commentary: |
   The loop retains two values for its last step. The surrounding private
   function returns just the top one, separating iteration state from final output.

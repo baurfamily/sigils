@@ -3,7 +3,7 @@
 # leave exactly one result; {{{ and }}} emit literal handlebars.
 ---
 name: a string interpolates a variable
-confidence: medium
+confidence: high
 code: |
   "Ebb" ->name
   "Hello, {{name}}!"
@@ -11,28 +11,28 @@ output:
 stack: ["Hello, Ebb!"]
 ---
 name: interpolation accepts a bracketed expression
-confidence: medium
+confidence: high
 code: |
   "sum: {{[1 + 2]}}"
 output:
 stack: ["sum: 3"]
 ---
 name: interpolation accepts ordinary instructions
-confidence: medium
+confidence: high
 code: |
   "sum: {{1 2 +}}"
 output:
 stack: ["sum: 3"]
 ---
 name: interpolation accepts a tuple expression
-confidence: medium
+confidence: high
 code: |
   "point: {{(1, 2)}}"
 output:
 stack: ["point: (1, 2)"]
 ---
 name: multiple interpolations may appear in one string
-confidence: medium
+confidence: high
 code: |
   2 ->left
   3 ->right
@@ -41,7 +41,7 @@ output:
 stack: ["2 + 3 = 5"]
 ---
 name: interpolation can invoke a zero-input function
-confidence: medium
+confidence: high
 code: |
   {:answer<0 42 }>1
   "answer={{!answer}}"
@@ -49,14 +49,14 @@ output:
 stack: ["answer=42"]
 ---
 name: interpolation can invoke an immediate anonymous closure
-confidence: medium
+confidence: high
 code: |
   "answer={{!{<0 6 7 * }>1}}"
 output:
 stack: ["answer=42"]
 ---
 name: interpolation bodies cannot consume caller stack values
-confidence: medium
+confidence: high
 code: |
   {:identity<1 }>1
   99 42 "value={{!identity}}"
@@ -64,7 +64,7 @@ error: stack-underflow
 stack: [99, 42]
 ---
 name: interpolation formats strings unchanged
-confidence: medium
+confidence: high
 code: |
   "hello" ->word
   "word={{word}}"
@@ -72,21 +72,21 @@ output:
 stack: ["word=hello"]
 ---
 name: interpolation formats booleans with their literal spelling
-confidence: medium
+confidence: high
 code: |
   "truth={{.true}}, false={{.false}}"
 output:
 stack: ["truth=.true, false=.false"]
 ---
 name: interpolation formats null as empty text
-confidence: medium
+confidence: high
 code: |
   "before{{.null}}after"
 output:
 stack: ["beforeafter"]
 ---
 name: interpolation formats arrays and tuples with their display forms
-confidence: medium
+confidence: high
 code: |
   | 1 2 |>items
   "array={{items}}, tuple={{(1, 2)}}"
@@ -94,49 +94,49 @@ output:
 stack: ["array=[1, 2], tuple=(1, 2)"]
 ---
 name: escaped braces emit literal handlebars
-confidence: medium
+confidence: high
 code: |
   "literal: {{{name}}}"
 output:
 stack: ["literal: {{name}}"]
 ---
 name: single braces remain ordinary text
-confidence: medium
+confidence: high
 code: |
   "literal {name}"
 output:
 stack: ["literal {name}"]
 ---
 name: an unmatched interpolation close is literal text
-confidence: medium
+confidence: high
 code: |
   "literal }}"
 output:
 stack: ["literal }}"]
 ---
 name: interpolation requires a closing brace
-confidence: medium
+confidence: high
 code: |
   99 "hello {{name"
 error: syntax-error
 stack: [99]
 ---
 name: interpolation requires exactly one private result
-confidence: medium
+confidence: high
 code: |
   99 "value: {{1 2}}"
 error: type-error
 stack: [99]
 ---
 name: interpolation requires at least one private result
-confidence: medium
+confidence: high
 code: |
   99 "value: {{1 ->discarded}}"
 error: stack-underflow
 stack: [99]
 ---
 name: interpolation bodies may span lines
-confidence: medium
+confidence: high
 code: |
   "answer={{
     20
@@ -147,28 +147,28 @@ output:
 stack: ["answer=42"]
 ---
 name: interpolation bodies support ordinary comments
-confidence: medium
+confidence: high
 code: |
   "answer={{1 /* }} is comment text */ 2 +}}"
 output:
 stack: ["answer=3"]
 ---
 name: undefined interpolation preserves surrounding operands
-confidence: medium
+confidence: high
 code: |
   99 "hello {{missing}}"
 error: undefined-variable
 stack: [99]
 ---
 name: interpolation can format an expression that evaluates to null
-confidence: medium
+confidence: high
 code: |
   99 "prefix {{[1 / 0]}} suffix"
 output:
 stack: [99, "prefix  suffix"]
 ---
 name: invalid interpolation formatting preserves the caller stack
-confidence: medium
+confidence: high
 code: |
   {<0 1 }>1 ->callable
   99 "function={{callable}}"
@@ -176,7 +176,7 @@ error: type-error
 stack: [99]
 ---
 name: interpolation does not emit partial output
-confidence: medium
+confidence: high
 code: |
   99 "value {{missing}}" !print
 error: undefined-variable
@@ -184,7 +184,7 @@ output:
 stack: [99]
 ---
 name: explicit output inside a failing interpolation survives
-confidence: medium
+confidence: high
 code: |
   {:noisy<0 "before" !print missing }>1
   99 "value={{!noisy}}"

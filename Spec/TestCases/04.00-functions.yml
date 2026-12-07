@@ -1,10 +1,9 @@
-# Function behavior for designer review; runtime support is not implemented yet.
-# All cases are medium confidence and therefore enforced by the spec runner.
+# Function behavior; confidence is specified per case.
 # Review convention: {name ...} defines a function in its current lexical scope.
 # Private functions declare >N outputs; shared functions omit that annotation.
 ---
 name: defining a function does not execute its body
-confidence: medium
+confidence: high
 code: |
   99
   {example<0
@@ -14,7 +13,7 @@ output:
 stack: [99]
 ---
 name: shared function operates on the caller stack
-confidence: medium
+confidence: high
 code: |
   {sum
     +
@@ -24,7 +23,7 @@ output:
 stack: [99, 30]
 ---
 name: consuming private function takes the top input values
-confidence: medium
+confidence: high
 code: |
   {sum<2
     +
@@ -34,7 +33,7 @@ output:
 stack: [99, 30]
 ---
 name: copied private function preserves its original inputs
-confidence: medium
+confidence: high
 code: |
   {sum?<2
     +
@@ -44,7 +43,7 @@ output:
 stack: [99, 10, 20, 30]
 ---
 name: private input order preserves left and right operands
-confidence: medium
+confidence: high
 code: |
   {difference<2
     -
@@ -54,7 +53,7 @@ output:
 stack: [99, 7]
 ---
 name: copied input order preserves left and right operands
-confidence: medium
+confidence: high
 code: |
   {difference?<2
     -
@@ -64,7 +63,7 @@ output:
 stack: [99, 10, 3, 7]
 ---
 name: return count selects the top values in their existing order
-confidence: medium
+confidence: high
 commentary: |
   Proposed return rule: append the top N private values bottom-to-top, discarding
   the rest of the working stack. Returned values must not be reversed.
@@ -77,7 +76,7 @@ output:
 stack: [99, 2, 3]
 ---
 name: consuming function with zero outputs discards its working stack
-confidence: medium
+confidence: high
 code: |
   {discard<2
     30
@@ -87,7 +86,7 @@ output:
 stack: [99]
 ---
 name: copied function with zero outputs preserves the caller stack
-confidence: medium
+confidence: high
 code: |
   {inspect?<2
     +
@@ -99,7 +98,7 @@ output: |
 stack: [99, 10, 20]
 ---
 name: a function can produce more outputs than inputs
-confidence: medium
+confidence: high
 code: |
   {pair<0
     10 20
@@ -109,7 +108,7 @@ output:
 stack: [10, 20]
 ---
 name: function output remains in execution order
-confidence: medium
+confidence: high
 code: |
   {greet<0
     "inside" !print
@@ -124,7 +123,7 @@ output: |
 stack: []
 ---
 name: private function can return a null value
-confidence: medium
+confidence: high
 code: |
   {divide<2
     /
@@ -134,7 +133,7 @@ output:
 stack: [99, null]
 ---
 name: bare variables capture their values at definition time
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {read<0
@@ -146,7 +145,7 @@ output:
 stack: [10]
 ---
 name: local writes do not change captured defaults or parent bindings
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {increment<0
@@ -159,7 +158,7 @@ output:
 stack: [11, 11, 10]
 ---
 name: anonymous function can be stored without executing its body
-confidence: medium
+confidence: high
 commentary: |
   A function literal pushes a callable value. Storage consumes that value;
   !action invokes it later. With no input annotation, it shares the caller stack.
@@ -173,7 +172,7 @@ output: |
 stack: [99]
 ---
 name: anonymous function contrasts copied captures with live parent access
-confidence: medium
+confidence: high
 commentary: |
   Bare x captures 10 when the literal is evaluated. :x retains access to the
   defining parent binding, so it sees 20 at invocation.
@@ -188,7 +187,7 @@ output:
 stack: [10, 20]
 ---
 name: anonymous function local writes leave captured defaults unchanged
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {<0
@@ -202,7 +201,7 @@ output:
 stack: [11, 11, 20]
 ---
 name: returned closure keeps its copied defining value
-confidence: medium
+confidence: high
 commentary: |
   The inner literal captures 10, not the later 20. Its copied value remains
   available after the factory call ends and is unrelated to the root x.
@@ -223,7 +222,7 @@ output:
 stack: [10, 10, 100]
 ---
 name: returned closure retains and mutates its live defining binding
-confidence: medium
+confidence: high
 commentary: |
   :x and ->:x retain the factory's x binding after the factory returns. Each
   invocation updates that same binding rather than starting a new counter.
@@ -241,7 +240,7 @@ output:
 stack: [11, 12]
 ---
 name: separate factory calls create independent live captures
-confidence: medium
+confidence: high
 code: |
   {<0
     10 ->x
@@ -257,7 +256,7 @@ output:
 stack: [11, 12, 11, 13, 12]
 ---
 name: returned closure distinguishes its retained parent from root and caller
-confidence: medium
+confidence: high
 commentary: |
   :x addresses the factory's retained scope. ::x addresses the lexical root.
   Neither addresses the local x in the function that happens to invoke inspect.
@@ -280,7 +279,7 @@ output:
 stack: [10, 200]
 ---
 name: a function value can be passed through a consuming input stack
-confidence: medium
+confidence: high
 code: |
   {<0
     10
@@ -294,7 +293,7 @@ output:
 stack: [10]
 ---
 name: storing a callable alias preserves its retained binding identity
-confidence: medium
+confidence: high
 commentary: |
   Proposed function-value copy behavior: both bindings invoke the same callable
   with the same explicitly retained outer binding, not cloned counter state.
@@ -313,7 +312,7 @@ output:
 stack: [11, 12, 13]
 ---
 name: shared stack does not imply shared variable bindings
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {local
@@ -326,7 +325,7 @@ output:
 stack: [20, 10]
 ---
 name: explicit parent read observes the current outer binding
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {read<0
@@ -338,7 +337,7 @@ output:
 stack: [20]
 ---
 name: explicit parent write modifies the live outer binding
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {increment<0
@@ -350,7 +349,7 @@ output:
 stack: [12]
 ---
 name: bare captured value and explicit parent value are distinct views
-confidence: medium
+confidence: high
 code: |
   10 ->x
   {views<0
@@ -362,7 +361,7 @@ output:
 stack: [10, 20]
 ---
 name: nested function captures its immediate defining scope
-confidence: medium
+confidence: high
 code: |
   1 ->x
   {outer<0
@@ -379,7 +378,7 @@ output:
 stack: [10, 1]
 ---
 name: parent and root access select different lexical environments
-confidence: medium
+confidence: high
 code: |
   1 ->x
   {outer<0
@@ -394,7 +393,7 @@ output:
 stack: [10, 1]
 ---
 name: parent and root writes update their selected environments
-confidence: medium
+confidence: high
 code: |
   1 ->x
   {outer<0
@@ -412,7 +411,7 @@ output:
 stack: [11, 2]
 ---
 name: parent access follows the defining scope rather than the caller
-confidence: medium
+confidence: high
 code: |
   {outer<0
     10 ->x
@@ -430,7 +429,7 @@ output:
 stack: [10]
 ---
 name: nested named definitions do not escape their defining call
-confidence: medium
+confidence: high
 commentary: |
   The first pass has nested named calls, not escaping function values. The colon
   export marker does not register a definition in the parent or root
@@ -449,7 +448,7 @@ output:
 stack: [10]
 ---
 name: insufficient consuming inputs fail before ownership transfer
-confidence: medium
+confidence: high
 code: |
   {sum<2
     +
@@ -460,7 +459,7 @@ output:
 stack: [10]
 ---
 name: insufficient copied inputs preserve the caller stack
-confidence: medium
+confidence: high
 code: |
   {sum?<2
     +
@@ -471,7 +470,7 @@ output:
 stack: [10]
 ---
 name: consuming private inputs remain consumed when the body fails
-confidence: medium
+confidence: high
 code: |
   {fail<2
     "before failure" !print
@@ -485,7 +484,7 @@ output: |
 stack: [99]
 ---
 name: copied private failure discards working state but preserves inputs
-confidence: medium
+confidence: high
 code: |
   {fail?<2
     "before failure" !print
@@ -499,7 +498,7 @@ output: |
 stack: [99, 10, 20]
 ---
 name: shared function failure retains successful stack changes
-confidence: medium
+confidence: high
 code: |
   {fail
     "before failure" !print
@@ -513,7 +512,7 @@ output: |
 stack: [30]
 ---
 name: insufficient declared outputs fail without a partial return
-confidence: medium
+confidence: high
 commentary: |
   Proposed validation: require N working-stack values before appending any
   declared results. Consumed inputs still belong to the failed private call.
@@ -529,7 +528,7 @@ output: |
 stack: [99]
 ---
 name: explicit parent reads observe private function outer writes before failure
-confidence: medium
+confidence: high
 commentary: |
   The YAML case checks visible output before failure. Verifying that the parent
   binding remains changed after failure needs direct interpreter-state tests.
@@ -547,7 +546,7 @@ output: |
 stack: [99]
 ---
 name: reading an absent parent binding reports undefined variable
-confidence: medium
+confidence: high
 code: |
   {read<0
     :missing

@@ -7,7 +7,7 @@
 # These cases do not decide syntax checking of malformed unselected bodies.
 ---
 name: true condition invokes only its selected branch
-confidence: medium
+confidence: high
 code: |
   99
   !(? .true { "then" !print 1 } { !missing })
@@ -15,7 +15,7 @@ output: "then"
 stack: [99, 1]
 ---
 name: false condition invokes only its selected branch
-confidence: medium
+confidence: high
 code: |
   99
   !(? .false { !missing } { "else" !print 2 })
@@ -23,7 +23,7 @@ output: "else"
 stack: [99, 2]
 ---
 name: false condition without else leaves caller state unchanged
-confidence: medium
+confidence: high
 code: |
   99
   !(? .false { !missing })
@@ -31,7 +31,7 @@ output:
 stack: [99]
 ---
 name: true condition without else invokes its branch
-confidence: medium
+confidence: high
 code: |
   99
   !(? .true { 1 })
@@ -39,7 +39,7 @@ output:
 stack: [99, 1]
 ---
 name: condition result is consumed without leaking onto the caller stack
-confidence: medium
+confidence: high
 commentary: |
   Reading condition normally pushes its boolean value. Here that value is used
   only to select a branch, not left between the caller's 99 and the branch's 1.
@@ -52,7 +52,7 @@ output:
 stack: [99, 1]
 ---
 name: selected branch uses the caller stack
-confidence: medium
+confidence: high
 code: |
   99 10 20
   (? .true !{ + })
@@ -60,7 +60,7 @@ output:
 stack: [99, 30]
 ---
 name: anonymous branch writes use fresh local bindings
-confidence: medium
+confidence: high
 code: |
   10 ->x
   !(? .true { 20 ->x x })
@@ -69,7 +69,7 @@ output:
 stack: [20, 10]
 ---
 name: explicit parent write updates the surrounding binding
-confidence: medium
+confidence: high
 code: |
   10 ->x
   (? .true !{ 20 ->:x })
@@ -78,7 +78,7 @@ output:
 stack: [20]
 ---
 name: selected named call follows normal invocation rules
-confidence: medium
+confidence: high
 code: |
   {chosen "chosen" !print 7 }
   !(? .true { !chosen } { !missing })
@@ -86,7 +86,7 @@ output: "chosen"
 stack: [7]
 ---
 name: nested conditionals preserve lexical parent access
-confidence: medium
+confidence: high
 code: |
   10 ->x
   !(? .true {
@@ -97,7 +97,7 @@ output:
 stack: [20, 10]
 ---
 name: selected branch failure retains output and shared stack prefix
-confidence: medium
+confidence: high
 code: |
   99
   (? .true !{ "before" !print 1 ->:x + })
@@ -107,7 +107,7 @@ output: "before"
 stack: [99]
 ---
 name: nonboolean number condition is rejected without running a branch
-confidence: medium
+confidence: high
 code: |
   99
   !(? 1 { "not run" !print })
@@ -116,7 +116,7 @@ output:
 stack: [99]
 ---
 name: nonboolean string condition is rejected
-confidence: medium
+confidence: high
 code: |
   99
   !(? "yes" { 1 })
@@ -124,7 +124,7 @@ error: type-error
 stack: [99]
 ---
 name: nonboolean null condition is rejected
-confidence: medium
+confidence: high
 code: |
   99
   !(? .null { 1 })
@@ -132,7 +132,7 @@ error: type-error
 stack: [99]
 ---
 name: missing condition variable does not execute either branch
-confidence: medium
+confidence: high
 code: |
   99
   !(? missing { 1 } { 2 })
@@ -140,21 +140,21 @@ error: undefined-variable
 stack: [99]
 ---
 name: missing condition and branch is malformed
-confidence: medium
+confidence: high
 code: |
   99 (? )
 error: syntax-error
 stack: [99]
 ---
 name: unattached conditional question mark is malformed
-confidence: medium
+confidence: high
 code: |
   99 ( ? .true !{ 1 })
 error: syntax-error
 stack: [99]
 ---
 name: selected closure is stored without executing its body
-confidence: medium
+confidence: high
 code: |
   99
   (? .true { "later" !print 7 }) ->saved
@@ -162,7 +162,7 @@ output:
 stack: [99]
 ---
 name: conditionally constructed closure can be invoked later
-confidence: medium
+confidence: high
 code: |
   (? .true { "later" !print 7 }) ->saved
   !saved
@@ -170,7 +170,7 @@ output: "later"
 stack: [7]
 ---
 name: conditional closure keeps normal snapshot and live capture behavior
-confidence: medium
+confidence: high
 code: |
   10 ->x
   (? .true { x :x }) ->saved
@@ -180,7 +180,7 @@ output:
 stack: [10, 20]
 ---
 name: false gate does not construct or invoke a closure
-confidence: medium
+confidence: high
 code: |
   99
   (? .false { !missing })
@@ -188,7 +188,7 @@ output:
 stack: [99]
 ---
 name: unbraced gate executes directly in the surrounding scope
-confidence: medium
+confidence: high
 code: |
   0 ->x
   (? .true 1 ->x x !print)
@@ -197,7 +197,7 @@ output: "1"
 stack: [1]
 ---
 name: unbraced gate can execute several calls without treating one as else
-confidence: medium
+confidence: high
 code: |
   {first "first" !print }
   {second "second" !print }
@@ -208,7 +208,7 @@ output: |
 stack: []
 ---
 name: conditional chain selects the first matching branch only
-confidence: medium
+confidence: high
 code: |
   10 ->value
   !(?
@@ -221,7 +221,7 @@ output: "ten"
 stack: [10]
 ---
 name: conditional chain invokes its default when all conditions are false
-confidence: medium
+confidence: high
 code: |
   99
   !(?
@@ -233,7 +233,7 @@ output: "default"
 stack: [99, 1]
 ---
 name: outer invocation runs a function returned by the selected factory
-confidence: medium
+confidence: high
 code: |
   99
   !(? .true !{ { "returned function" !print 7 } })

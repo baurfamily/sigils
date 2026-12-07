@@ -67,7 +67,7 @@ stack:
   - 5
 ---
 name: peek on an empty stack is an underflow
-confidence: medium
+confidence: high
 code: |
   ?->x
 error: stack-underflow

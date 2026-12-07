@@ -7,7 +7,7 @@
 # advancement on a labeled jump remain outside this first case set.
 ---
 name: a true labeled test restarts its target and skips remaining body code
-confidence: medium
+confidence: high
 commentary: |
   At n=1 and n=2 the labeled test jumps immediately, skipping tail. At n=3 it
   is false and falls through; the unlabeled false test then exits.
@@ -24,7 +24,7 @@ output: "tail"
 stack: [3]
 ---
 name: a false labeled test does not exit or skip the remaining body
-confidence: medium
+confidence: high
 commentary: |
   The labeled test is always false, so each step prints n. The separate
   unlabeled continuation test stops repetition after printing 2.
@@ -42,7 +42,7 @@ output: |
 stack: []
 ---
 name: jumping to an outer label abandons the current nested body
-confidence: medium
+confidence: high
 commentary: |
   The first two inner entries jump to horizontal before either tail prints.
   The third falls through, exits vertical, and then reaches horizontal's tail.
@@ -68,7 +68,7 @@ output: |
 stack: [3, 1]
 ---
 name: restarting an inner label does not restart its enclosing loop
-confidence: medium
+confidence: high
 code: |
   0 ->outer
   0 ->inner
@@ -86,7 +86,7 @@ output:
 stack: [1, 3]
 ---
 name: unlabeled false tests exit only the innermost loop
-confidence: medium
+confidence: high
 code: |
   0 ->n
   (*:outer

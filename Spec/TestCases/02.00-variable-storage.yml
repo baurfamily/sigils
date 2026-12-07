@@ -118,7 +118,7 @@ code: |
 error: missing-attached-destination
 ---
 name: storage requires a stack value
-confidence: medium
+confidence: high
 code: |
   ->x
 error: stack-underflow

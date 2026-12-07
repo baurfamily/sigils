@@ -90,5 +90,57 @@ import Testing
     #expect(workspace.debugIsStale)
     #expect(!workspace.canStepDebug)
     workspace.stopDebug()
-    #expect(workspace.debugSnapshot == nil)
+    #expect(workspace.debugSnapshot != nil)
+    #expect(!workspace.canStopDebug)
+    #expect(!workspace.canStepDebug)
+}
+
+@Test @MainActor func workspaceEnablesStepOutOnlyInsideCalls() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("{:double<1 2 * }>1\n4 !double".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(!workspace.canStepOutDebug)
+    workspace.stepIntoDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.canStepOutDebug)
+    #expect(workspace.debugSnapshot?.callStack == ["double"])
+    workspace.stepOutDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(!workspace.canStepOutDebug)
+    #expect(workspace.debugSnapshot?.isFinished == true)
+}
+
+@Test @MainActor func workspaceOpensImportedSourceWhileDebugging() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let library = directory.appendingPathComponent("mathy.rune")
+    try Data("{:double<1 2 * }>1".utf8).write(to: library)
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("&mathy\n5 !mathy:double".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepIntoDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.sourceURL == library)
+    #expect(workspace.activeID == library)
+    #expect(workspace.documents.contains { $0.id == library })
 }

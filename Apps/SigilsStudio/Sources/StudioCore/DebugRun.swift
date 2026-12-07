@@ -45,47 +45,65 @@ public struct StudioDebugSnapshot: Sendable {
     public let result: ScriptRun
     public let nextLine: Int?
     public let failureLine: Int?
+    public let callStack: [String]
+    public let sourceURL: URL?
+    public let depth: Int
     public let isFinished: Bool
 }
 
 public actor StudioDebugSession {
-    private var run: DebugRun
+    private var run: ExecutionSession.ResumableExecutionSession
 
     public init(
-        source: String, importRoot: URL?, allowsFrontmatter: Bool = false
+        source: String, importRoot: URL?, sourceURL: URL? = nil,
+        allowsFrontmatter: Bool = false
     ) {
-        run = DebugRun(
-            source: source, importRoot: importRoot, allowsFrontmatter: allowsFrontmatter
+        run = ExecutionSession.ResumableExecutionSession(
+            source: source, importRoot: importRoot, sourceURL: sourceURL,
+            allowsFrontmatter: allowsFrontmatter
         )
     }
 
     public func snapshot() -> StudioDebugSnapshot {
-        StudioDebugSnapshot(
-            result: run.result,
-            nextLine: run.nextLocation?.line,
-            failureLine: run.failureLocation?.line,
-            isFinished: run.isFinished
+        let snapshot = run.snapshot
+        return StudioDebugSnapshot(
+            result: .snapshot(
+                stack: snapshot.stack,
+                bindings: snapshot.variables,
+                output: snapshot.output,
+                diagnostic: snapshot.error?.description
+            ),
+            nextLine: snapshot.location?.line,
+            failureLine: snapshot.error.map(\.line),
+            callStack: snapshot.callStack,
+            sourceURL: snapshot.sourceURL,
+            depth: snapshot.depth,
+            isFinished: snapshot.isFinished
         )
     }
 
     public func step() -> StudioDebugSnapshot {
-        run.stepLine()
+        run.stepOver()
         return snapshot()
     }
 
-    public func continueExecution() async -> StudioDebugSnapshot {
-        while !run.isFinished, !Task.isCancelled {
-            run.stepInstruction()
-            await Task.yield()
-        }
+    public func stepInto() -> StudioDebugSnapshot {
+        run.stepInto()
         return snapshot()
     }
 
-    public func runToLine(_ line: Int) async -> StudioDebugSnapshot {
-        while let next = run.nextLocation, next.line < line, !Task.isCancelled {
-            run.stepInstruction()
-            await Task.yield()
-        }
+    public func stepOut() -> StudioDebugSnapshot {
+        run.stepOut()
+        return snapshot()
+    }
+
+    public func continueExecution() -> StudioDebugSnapshot {
+        run.continueExecution()
+        return snapshot()
+    }
+
+    public func runToLine(_ line: Int) -> StudioDebugSnapshot {
+        run.runToLine(line)
         return snapshot()
     }
 }

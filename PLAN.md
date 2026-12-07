@@ -60,9 +60,9 @@ The approved replacement is a native macOS 14+ SwiftUI application using
 CodeEditorView. The active editor supports a project navigator, document tabs,
 saving, lexical/semantic highlighting, diagnostics, and completion through a
 Studio-owned language service. Run, a debug console sharing the latest run
-state, console output, stack, bindings, and definition views, plus top-level
-instruction stepping and Run to Cursor are available. Step Into and Step Out
-remain blocked on resumable interpreter call frames. Interactive acceptance
+state, console output, stack, bindings, and definition views, plus resumable
+instruction stepping, Step Into, Step Out, Run to Cursor, source-aware call
+stacks, and imported-file navigation are available. Interactive acceptance
 remains pending. The old parser/grid remains available in StudioCore as a
 reference implementation.
 

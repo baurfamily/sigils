@@ -41,11 +41,15 @@ struct StudioApp: App {
                 Button("Step") { workspace.stepDebug() }
                     .keyboardShortcut(".", modifiers: [.command, .shift])
                     .disabled(!workspace.canStepDebug)
+                Button("Step Into") { workspace.stepIntoDebug() }
+                    .disabled(!workspace.canStepIntoDebug)
+                Button("Step Out") { workspace.stepOutDebug() }
+                    .disabled(!workspace.canStepOutDebug)
                 Button("Run to Cursor") { workspace.runDebugToCursor() }
                     .disabled(!workspace.canStepDebug)
                 Button("Stop") { workspace.stopDebug() }
                     .keyboardShortcut(".", modifiers: .command)
-                    .disabled(workspace.debugURL == nil)
+                    .disabled(!workspace.canStopDebug)
             }
         }
     }
@@ -174,6 +178,14 @@ struct WorkspaceView: View {
                         Label("Step", systemImage: "arrow.turn.down.right")
                     }
                     .disabled(!workspace.canStepDebug)
+                    Button(action: workspace.stepIntoDebug) {
+                        Label("Into", systemImage: "arrow.down.to.line")
+                    }
+                    .disabled(!workspace.canStepIntoDebug)
+                    Button(action: workspace.stepOutDebug) {
+                        Label("Out", systemImage: "arrow.up.to.line")
+                    }
+                    .disabled(!workspace.canStepOutDebug)
                     Button(action: workspace.runDebugToCursor) {
                         Label("To Cursor", systemImage: "arrow.right.to.line")
                     }
@@ -181,6 +193,7 @@ struct WorkspaceView: View {
                     Button(action: workspace.stopDebug) {
                         Label("Stop", systemImage: "stop.fill")
                     }
+                    .disabled(!workspace.canStopDebug)
                     .help("Stop debugging")
                 } else {
                     Button(action: workspace.startDebug) {
@@ -210,7 +223,10 @@ struct WorkspaceView: View {
                     Spacer()
                     if workspace.consoleMode == .console {
                         Button("Reset to Run", action: workspace.resetConsole)
-                            .disabled(workspace.lastRun == nil || workspace.isConsoleRunning || workspace.isRunning)
+                            .disabled(
+                                workspace.lastRun == nil || workspace.debugURL != nil ||
+                                workspace.isConsoleRunning || workspace.isRunning
+                            )
                     }
                     Button("Clear", action: workspace.clearConsole)
                 }
@@ -304,21 +320,35 @@ struct WorkspaceView: View {
                 .pickerStyle(.segmented)
                 .padding(12)
                 if let debugURL = workspace.debugURL {
+                    let sourceURL = workspace.debugSnapshot?.sourceURL ?? debugURL
                     let state = if workspace.debugIsStale {
                         "\(debugURL.lastPathComponent) · edited since debug"
                     } else if workspace.debugSnapshot?.isFinished == true {
                         "\(debugURL.lastPathComponent) · finished"
+                    } else if !workspace.canStopDebug {
+                        "\(debugURL.lastPathComponent) · stopped"
                     } else if let line = workspace.debugSnapshot?.nextLine {
-                        "\(debugURL.lastPathComponent) · paused at line \(line)"
+                        "\(sourceURL.lastPathComponent) · paused at line \(line)"
                     } else {
-                        "\(debugURL.lastPathComponent) · starting"
+                        "\(sourceURL.lastPathComponent) · starting"
                     }
                     Text(state)
                         .font(.caption)
                         .foregroundStyle(workspace.debugIsStale ? Color.orange : Color.secondary)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 8)
-                        .help(debugURL.path)
+                        .help(sourceURL.path)
+                    if let callStack = workspace.debugSnapshot?.callStack, !callStack.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(callStack.reversed().enumerated()), id: \.offset) { _, name in
+                                Text("  \(name)")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                    }
                 } else if workspace.consoleMode == .run, let run = workspace.lastRun {
                     if let document = workspace.documents.first(where: { $0.id == run.url }) {
                         RunSourceStatus(document: document, run: run)

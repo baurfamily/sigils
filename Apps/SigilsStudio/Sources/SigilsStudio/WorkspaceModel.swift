@@ -94,6 +94,7 @@ final class WorkspaceModel: ObservableObject {
     private var runtime: StudioRuntime?
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
+    private var debugHighlightURL: URL?
 
     var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
     var canRun: Bool {
@@ -103,6 +104,7 @@ final class WorkspaceModel: ObservableObject {
     var canStartDebug: Bool {
         canRun && !isDebugRunning
     }
+    var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var debugIsStale: Bool {
         guard let debugURL, let document = documents.first(where: { $0.id == debugURL }) else {
             return debugURL != nil
@@ -113,6 +115,8 @@ final class WorkspaceModel: ObservableObject {
         debugSession != nil && !isDebugRunning && !debugIsStale &&
             debugSnapshot?.isFinished == false
     }
+    var canStepIntoDebug: Bool { canStepDebug }
+    var canStepOutDebug: Bool { canStepDebug && (debugSnapshot?.depth ?? 0) > 0 }
 
     func chooseProject() {
         let panel = NSOpenPanel()
@@ -132,7 +136,7 @@ final class WorkspaceModel: ObservableObject {
             entries = newEntries
             documents = []
             activeID = nil
-            stopDebug()
+            discardDebug()
             runtime = nil
             consoleTranscript = ""
             consoleResult = nil
@@ -224,14 +228,14 @@ final class WorkspaceModel: ObservableObject {
 
     func close(_ document: OpenDocument) {
         guard resolveUnsaved(document) else { return }
-        if debugURL == document.id { stopDebug() }
+        if debugURL == document.id || debugHighlightURL == document.id { discardDebug() }
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
     }
 
     func runActive() {
         guard canRun, let document = activeDocument else { return }
-        stopDebug()
+        discardDebug()
         let url = document.id
         let source = document.text
         let importRoot = url.deletingLastPathComponent()
@@ -252,26 +256,36 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func startDebug() {
-            guard canStartDebug, let document = activeDocument else { return }
-            stopDebug()
-            let session = StudioDebugSession(
-                source: document.text,
-                importRoot: document.id.deletingLastPathComponent(),
-                allowsFrontmatter: document.id.pathExtension.lowercased() == "rune"
-            )
-            debugSession = session
-            debugURL = document.id
-            debugSource = document.text
-            debugSnapshot = nil
-            consoleMode = .run
-            isDebugRunning = true
-            debugTask = Task {
-                publishDebug(await session.snapshot(), from: session)
-            }
+        guard canStartDebug, let document = activeDocument else { return }
+        discardDebug()
+        let session = StudioDebugSession(
+            source: document.text,
+            importRoot: document.id.deletingLastPathComponent(),
+            sourceURL: document.id,
+            allowsFrontmatter: document.id.pathExtension.lowercased() == "rune"
+        )
+        debugSession = session
+        debugURL = document.id
+        debugSource = document.text
+        debugSnapshot = nil
+        consoleMode = .run
+        runOutputCleared = false
+        isDebugRunning = true
+        debugTask = Task {
+            publishDebug(await session.snapshot(), from: session)
+        }
     }
 
     func stepDebug() {
         advanceDebug { await $0.step() }
+    }
+
+    func stepIntoDebug() {
+        advanceDebug { await $0.stepInto() }
+    }
+
+    func stepOutDebug() {
+        advanceDebug { await $0.stepOut() }
     }
 
     func continueDebug() {
@@ -286,16 +300,25 @@ final class WorkspaceModel: ObservableObject {
     func stopDebug() {
         debugTask?.cancel()
         debugTask = nil
-        if let debugURL,
-           let document = documents.first(where: { $0.id == debugURL }) {
-            do { try document.languageService?.setExecutionLine(nil) }
-            catch { self.error = "Unable to clear execution position: \(error.localizedDescription)" }
-        }
+        clearDebugHighlight()
         debugSession = nil
+        isDebugRunning = false
+    }
+
+    func discardDebug() {
+        stopDebug()
         debugURL = nil
         debugSource = nil
         debugSnapshot = nil
-        isDebugRunning = false
+    }
+
+    private func clearDebugHighlight() {
+        if let debugHighlightURL,
+           let document = documents.first(where: { $0.id == debugHighlightURL }) {
+            do { try document.languageService?.setExecutionLine(nil) }
+            catch { self.error = "Unable to clear execution position: \(error.localizedDescription)" }
+        }
+        debugHighlightURL = nil
     }
 
     private func advanceDebug(
@@ -315,10 +338,17 @@ final class WorkspaceModel: ObservableObject {
         guard self.debugSession === session else { return }
         debugSnapshot = snapshot
         isDebugRunning = false
-        guard let debugURL,
-              let document = documents.first(where: { $0.id == debugURL }) else { return }
+        guard let debugURL else { return }
+        let sourceURL = snapshot.sourceURL ?? debugURL
+        if documents.allSatisfy({ $0.id != sourceURL }) {
+            open(sourceURL)
+        }
+        guard let document = documents.first(where: { $0.id == sourceURL }) else { return }
+        if debugHighlightURL != sourceURL { clearDebugHighlight() }
         do {
-            try document.languageService?.setExecutionLine(snapshot.nextLine)
+            try document.languageService?.setExecutionLine(snapshot.failureLine ?? snapshot.nextLine)
+            debugHighlightURL = sourceURL
+            activeID = sourceURL
             error = nil
         } catch {
             self.error = "Unable to update execution position: \(error.localizedDescription)"
@@ -326,7 +356,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func submitConsole() {
-        guard let runtime, !isConsoleRunning, !isRunning,
+        guard debugSession == nil, let runtime, !isConsoleRunning, !isRunning,
               !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }

@@ -1,246 +1,333 @@
-#if os(macOS)
-import AppKit
+import Combine
+import Foundation
 import StudioCore
 import Testing
 @testable import SigilsStudio
 
-@MainActor
-private func waitUntil(_ condition: () -> Bool) async throws {
-    for _ in 0..<120 {
-        if condition() { return }
-        try await Task.sleep(for: .milliseconds(25))
+@Test @MainActor func workspaceOpensDistinctTabsAndSavesToDisk() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.rune")
+    try Data("first".utf8).write(to: first)
+    try Data("second".utf8).write(to: second)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(first)
+    workspace.open(second)
+    workspace.open(first)
+    #expect(workspace.documents.count == 2)
+    let document = try #require(workspace.activeDocument)
+    document.text = "modified"
+    #expect(document.isDirty)
+    #expect(workspace.save(document))
+    #expect(!document.isDirty)
+    #expect(try String(contentsOf: first, encoding: .utf8) == "modified")
+    #expect(workspace.documents[1].text == "second")
+}
+
+@Test @MainActor func workspacePreviewTabsReplaceUntilPinned() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.sigils")
+    let third = directory.appendingPathComponent("third.sigils")
+    try Data("1".utf8).write(to: first)
+    try Data("2".utf8).write(to: second)
+    try Data("3".utf8).write(to: third)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.preview(first)
+    #expect(workspace.documents.map(\.id) == [first])
+    #expect(workspace.activeDocument?.isPreview == true)
+    workspace.preview(second)
+    #expect(workspace.documents.map(\.id) == [second])
+    workspace.activeDocument?.text = "22"
+    #expect(workspace.activeDocument?.isPreview == false)
+    workspace.preview(third)
+    #expect(workspace.documents.map(\.id) == [second, third])
+    workspace.open(third, pinned: true)
+    #expect(workspace.documents.last?.isPreview == false)
+    workspace.preview(first)
+    #expect(workspace.documents.map(\.id) == [second, third, first])
+    #expect(workspace.documents.last?.isPreview == true)
+}
+
+@Test @MainActor func workspaceRestoresPreviousProjectAndDocuments() throws {
+    let defaults = UserDefaults.standard
+    let keys = [
+        "SigilsStudio.projectURL",
+        "SigilsStudio.openDocuments",
+        "SigilsStudio.activeDocument",
+    ]
+    for key in keys { defaults.removeObject(forKey: key) }
+    defer { for key in keys { defaults.removeObject(forKey: key) } }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.sigils")
+    try Data("1".utf8).write(to: first)
+    try Data("2".utf8).write(to: second)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(first)
+    workspace.preview(second)
+    workspace.activate(second)
+    let restored = WorkspaceModel()
+    #expect(restored.root == directory.standardizedFileURL)
+    #expect(restored.documents.map(\.id) == [first, second])
+    #expect(restored.activeID == second)
+    #expect(restored.documents.last?.isPreview == true)
+}
+
+@Test @MainActor func workspaceRejectsInvalidTextWithoutOpeningATab() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("binary.dat")
+    try Data([0xff, 0x00]).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    #expect(workspace.documents.isEmpty)
+    #expect(workspace.error != nil)
+}
+
+@Test @MainActor func workspaceDebugConsoleManipulatesTheRunState() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    document.text = "42"
+    workspace.runActive()
+    document.text = "99"
+    for await running in workspace.$isRunning.values where !running { break }
+    let run = try #require(workspace.lastRun)
+    #expect(run.source == "42")
+    #expect(run.result.stack.map(\.text) == ["42"])
+    #expect(document.isDirty)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "1")
+
+    workspace.consoleInput = "8 +"
+    workspace.submitConsole()
+    for await running in workspace.$isConsoleRunning.values where !running { break }
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["50"])
+    #expect(workspace.lastRun?.result.stack.map(\.text) == ["42"])
+    workspace.resetConsole()
+    for await running in workspace.$isConsoleRunning.values where !running { break }
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["42"])
+}
+
+@Test @MainActor func workspaceTracksDebugCursorAndInvalidatesAfterEdits() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1\n2\n3".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    #expect(workspace.debugSnapshot?.nextLine == 1)
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.nextLine == 2)
+    #expect(!workspace.debugIsStale)
+    document.text = "99\n2\n3"
+    #expect(workspace.debugIsStale)
+    #expect(!workspace.canStepDebug)
+    workspace.stopDebug()
+    #expect(workspace.debugSnapshot != nil)
+    #expect(!workspace.canStopDebug)
+    #expect(!workspace.canStepDebug)
+}
+
+@Test @MainActor func workspaceEnablesStepOutOnlyInsideCalls() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("{:double<1 2 * }>1\n4 !double".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(!workspace.canStepOutDebug)
+    workspace.stepIntoDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.canStepOutDebug)
+    #expect(workspace.debugSnapshot?.callStack == ["double"])
+    workspace.stepOutDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(!workspace.canStepOutDebug)
+    #expect(workspace.debugSnapshot?.isFinished == true)
+}
+
+@Test @MainActor func workspaceOpensImportedSourceWhileDebugging() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let library = directory.appendingPathComponent("mathy.rune")
+    try Data("{:double<1 2 * }>1".utf8).write(to: library)
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("&mathy\n5 !mathy:double".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    workspace.stepIntoDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.sourceURL == library)
+    #expect(workspace.activeID == library)
+    #expect(workspace.documents.contains { $0.id == library })
+}
+
+@Test @MainActor func workspaceIndexesProjectSymbolsAndNavigatesDefinitions() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    let library = directory.appendingPathComponent("math.rune")
+    try Data("1".utf8).write(to: main)
+    try Data("{:double<1 2 * }>1".utf8).write(to: library)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    let symbol = try #require(workspace.projectSymbols.first { $0.name == "double" })
+    #expect(workspace.projectSymbols.contains { $0.name == "math" && $0.kind == .module })
+    workspace.navigate(to: symbol)
+    #expect(workspace.activeID == library)
+    #expect(workspace.activeDocument?.position.selections.first == symbol.range)
+}
+
+@Test @MainActor func workspaceRefreshesProjectSymbolsAfterSaving() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("{:before .null }".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    document.text = "{:after .null }"
+    #expect(workspace.save(document))
+    #expect(!workspace.projectSymbols.contains { $0.name == "before" })
+    #expect(workspace.projectSymbols.contains { $0.name == "after" })
+}
+
+@Test @MainActor func workspaceRefreshesIndexAfterExternalFileChanges() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("library.rune")
+    try Data("{:before .null }".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    try Data("{:after .null }".utf8).write(to: file)
+    let modified = Date(timeIntervalSinceNow: 60)
+    try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+    workspace.refresh()
+    while workspace.isIndexing { await Task.yield() }
+    #expect(workspace.projectSymbols.contains { $0.name == "after" })
+    #expect(!workspace.projectSymbols.contains { $0.name == "before" })
+}
+
+@Test @MainActor func workspaceExposesStaticDefinitionsBeforeRun() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data("""
+    {:greet "hello" }
+    {#Person<#(name:string);
+      {:name name}
     }
-    throw StudioError.timeout("Workspace condition")
-}
-
-@MainActor
-private func source(_ model: WorkspaceModel) async throws -> String {
-    try await withCheckedThrowingContinuation { continuation in
-        model.client.source { continuation.resume(with: $0) }
-    }
-}
-
-@MainActor
-private func shortcut(_ key: String, shift: Bool = false) throws -> NSEvent {
-    try #require(NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : [.command],
-        timestamp: 0, windowNumber: 0, context: nil, characters: key,
-        charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
-    ))
-}
-
-@Test @MainActor func nativeTextInputRunAndRecovery() async throws {
-    _ = NSApplication.shared
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-workspace-\(UUID().uuidString)")
-    let model = WorkspaceModel(recoveryDirectory: directory)
-    defer {
-        model.stop()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove workspace fixture: \(error)") }
-    }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    #expect(model.error == nil, "\(model.error ?? "")")
-    #expect(model.ready)
-    let view = NeovimView(workspace: model)
-    view.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
-    view.updateGridSize()
-    model.client.input("ggdGi")
-    try await waitUntil { model.grid.mode.hasPrefix("insert") }
-    view.insertText("\"hello <world>\"", replacementRange: NSRange(location: NSNotFound, length: 0))
-    let escape = try #require(NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-        context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53
-    ))
-    view.keyDown(with: escape)
-    try await waitUntil { model.grid.mode == "normal" }
-    #expect(try await source(model) == "\"hello <world>\"")
-    model.run()
-    try await waitUntil { model.result != nil && !model.running }
-    #expect(model.result?.stack.map(\.text) == ["\"hello <world>\""])
-    #expect(model.result?.diagnostic == nil)
-    #expect(model.error == nil, "\(model.error ?? "")")
-    let draft = directory.appendingPathComponent("draft.sigils")
-    #expect(try String(contentsOf: draft, encoding: .utf8) == "\"hello <world>\"")
-
-    view.grid = model.grid
-    let bitmap = try #require(NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 300, bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-    ))
-    let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = context
-    view.draw(view.bounds)
-    NSGraphicsContext.restoreGraphicsState()
-    #expect(bitmap.colorAt(x: 10, y: 10) != nil)
-
-    model.client.input("gg0i1 <Esc>")
-    try await waitUntil { model.status.contains("Buffer changed") }
-    #expect(model.result?.stack.map(\.text) == ["\"hello <world>\""])
-    model.path = directory.appendingPathComponent("saved draft.sigils").path
-    model.save()
-    let saved = URL(fileURLWithPath: model.path)
-    try await waitUntil { FileManager.default.fileExists(atPath: saved.path) }
-    #expect(try String(contentsOf: saved, encoding: .utf8) == "1 \"hello <world>\"\n")
-}
-
-@Test @MainActor func workspaceOpensRequestedFileAndUsesScriptErrors() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-workspace-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    let file = directory.appendingPathComponent("script.sigils")
-    try "7\n!print\n1\n+".write(to: file, atomically: true, encoding: .utf8)
-    let model = WorkspaceModel(recoveryDirectory: directory, initialPath: file.path)
-    defer {
-        model.stop()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove workspace fixture: \(error)") }
-    }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    #expect(model.error == nil, "\(model.error ?? "")")
-    #expect(try await source(model) == "7\n!print\n1\n+")
-    model.run()
-    try await waitUntil { model.result != nil && !model.running }
-    #expect(model.result?.output == "7\n")
-    #expect(model.result?.stack.map(\.text) == ["1"])
-    #expect(model.result?.diagnostic?.hasPrefix("4:1: stack-underflow:") == true)
-}
-
-@Test @MainActor func workspaceRunResolvesImportsBesideTheOpenedFile() async throws {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("sigils-workspace-import-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    let file = directory.appendingPathComponent("program.sigils")
-    try "&mathy\n5 !mathy:double".write(to: file, atomically: true, encoding: .utf8)
-    try "{:double<1 2 * }>1".write(
-        to: directory.appendingPathComponent("mathy.rune"),
-        atomically: true, encoding: .utf8
+    """.utf8).write(to: directory.appendingPathComponent("main.sigils"))
+    try Data("{:double<1 2 * }>1".utf8).write(
+        to: directory.appendingPathComponent("math.rune")
     )
-    let model = WorkspaceModel(recoveryDirectory: directory, initialPath: file.path)
-    defer {
-        model.stop()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove workspace import fixture: \(error)") }
-    }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    #expect(model.ready)
-    model.run()
-    try await waitUntil { model.result != nil && !model.running }
-    #expect(model.result?.diagnostic == nil)
-    #expect(model.result?.stack.map(\.text) == ["10"])
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    while workspace.isIndexing { await Task.yield() }
+    #expect(workspace.lastRun == nil)
+    #expect(workspace.definitionSymbols.contains { $0.name == "greet" && $0.kind == .function })
+    #expect(workspace.definitionSymbols.contains { $0.name == "Person" && $0.kind == .struct })
+    #expect(workspace.definitionSymbols.contains { $0.name == "name" && $0.kind == .method })
+    #expect(workspace.definitionSymbols.contains { $0.name == "math" && $0.kind == .module })
+    #expect(workspace.definitionSymbols.contains { $0.name == "double" && $0.kind == .function })
 }
 
-@Test @MainActor func debugHotkeysStepRunToCursorRestartAndInvalidateEdits() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-debug-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    let file = directory.appendingPathComponent("debug.sigils")
-    try "1 2 +\n\n3 *\n!print".write(to: file, atomically: true, encoding: .utf8)
-    let model = WorkspaceModel(recoveryDirectory: directory, initialPath: file.path)
-    defer {
-        model.stop()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove debugger fixture: \(error)") }
-    }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    #expect(model.ready)
-    #expect(model.handleShortcut(try shortcut("d")))
-    try await waitUntil { model.debug != nil && !model.running }
-    #expect(model.debug?.nextLocation?.line == 1)
-    #expect(model.result?.stack.isEmpty == true)
-    #expect(model.handleShortcut(try shortcut("j")))
-    try await waitUntil { model.result?.stack.map(\.text) == ["1"] && !model.running }
-    #expect(model.handleShortcut(try shortcut("j", shift: true)))
-    try await waitUntil { model.debug?.nextLocation?.line == 3 && !model.running }
-    #expect(model.result?.stack.map(\.text) == ["3"])
-
-    model.client.input("G")
-    for _ in 0..<80 {
-        let line: Int = try await withCheckedThrowingContinuation { continuation in
-            model.client.snapshot { continuation.resume(with: $0.map(\.cursorLine)) }
-        }
-        if line == 4 { break }
-        try await Task.sleep(for: .milliseconds(25))
-    }
-    #expect(model.handleShortcut(try shortcut("c", shift: true)))
-    try await waitUntil { model.debug?.nextLocation?.line == 4 && !model.running }
-    #expect(model.result?.stack.map(\.text) == ["9"])
-    #expect(model.result?.output == "")
-    #expect(model.handleShortcut(try shortcut("j", shift: true)))
-    try await waitUntil { model.debug?.isFinished == true && !model.running }
-    #expect(model.result?.output == "9\n")
-    #expect(model.error == nil, "\(model.error ?? "")")
-
-    model.handleShortcut(try shortcut("d"))
-    try await waitUntil { model.debug?.nextLocation?.line == 1 && !model.running }
-    model.client.input("gg0i10 <Esc>")
-    try await waitUntil { model.debugInvalidated }
-    #expect(!model.canStep)
-    model.handleShortcut(try shortcut("j"))
-    #expect(model.error?.contains("source changed") == true)
-    #expect(model.result?.stack.isEmpty == true)
-    model.handleShortcut(try shortcut("d"))
-    try await waitUntil { !model.debugInvalidated && !model.running }
-    model.handleShortcut(try shortcut("j"))
-    try await waitUntil { model.result?.stack.map(\.text) == ["10"] && !model.running }
-    model.handleShortcut(try shortcut("."))
-    #expect(model.debug == nil)
-    #expect(model.status.contains("stopped"))
-    model.handleShortcut(try shortcut("r"))
-    try await waitUntil { model.result?.output == "9\n" && !model.running }
-    #expect(model.result?.stack.map(\.text) == ["10"])
-    #expect(!model.handleShortcut(try shortcut("v")))
+@Test func definitionGroupingPreservesFileCountsAndSourceOrder() {
+    let root = URL(fileURLWithPath: "/project")
+    let symbols = [
+        StudioSymbol(
+            name: "later", kind: .function, url: root.appendingPathComponent("b.sigils"),
+            line: 8, column: 2, range: NSRange(location: 0, length: 1)
+        ),
+        StudioSymbol(
+            name: "first", kind: .struct, url: root.appendingPathComponent("a.sigils"),
+            line: 2, column: 3, range: NSRange(location: 0, length: 1)
+        ),
+        StudioSymbol(
+            name: "second", kind: .function, url: root.appendingPathComponent("a.sigils"),
+            line: 4, column: 1, range: NSRange(location: 0, length: 1)
+        ),
+    ]
+    let groups = WorkspaceDataGroups.group(symbols)
+    #expect(groups.map { $0.url.lastPathComponent } == ["a.sigils", "b.sigils"])
+    #expect(groups[0].symbols.map(\.name) == ["first", "second"])
+    #expect(groups.map { $0.symbols.count } == [2, 1])
 }
 
-@Test @MainActor func cancellingAnInflightDebugRequestDoesNotRestoreItsState() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-debug-\(UUID().uuidString)")
-    let model = WorkspaceModel(recoveryDirectory: directory)
-    defer {
-        model.stop()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove debugger fixture: \(error)") }
-    }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    model.debugAction(.start)
-    model.stopDebug()
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(model.debug == nil)
-    #expect(model.result == nil)
-    #expect(!model.running)
+@Test @MainActor func workspaceAcceptsFinderFileAndFolderURLs() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openFromFinder(file)
+    #expect(workspace.root == directory.standardizedFileURL)
+    #expect(workspace.activeID == file.standardizedFileURL)
+    let sibling = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: sibling) }
+    workspace.openFromFinder(sibling)
+    #expect(workspace.root == sibling.standardizedFileURL)
+    #expect(workspace.documents.isEmpty)
 }
 
-@Test @MainActor func runShortcutIsIndependentOfFilePathFocus() async throws {
-    _ = NSApplication.shared
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sigils-shortcuts-\(UUID().uuidString)")
-    let model = WorkspaceModel(recoveryDirectory: directory)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100),
-                          styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
+@Test @MainActor func workspacePersistsEditorFontSize() {
+    let defaults = UserDefaults.standard
+    defaults.removeObject(forKey: "SigilsStudio.editorFontSize")
     defer {
-        model.stop()
-        window.close()
-        do { try FileManager.default.removeItem(at: directory) }
-        catch { Issue.record("Unable to remove shortcut fixture: \(error)") }
+        defaults.removeObject(forKey: "SigilsStudio.editorFontSize")
     }
-    model.start()
-    try await waitUntil { model.ready || model.error != nil }
-    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 30))
-    window.contentView?.addSubview(field)
-    window.makeFirstResponder(field)
-    model.installShortcuts(in: window)
-    let event = try #require(NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, characters: "r",
-        charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15
-    ))
-    #expect(model.handleShortcut(event))
-    try await waitUntil { model.result != nil && !model.running }
-    #expect(model.result?.stack.map(\.text) == ["10"])
-    #expect(model.result?.output == "40\n")
-    #expect(field.stringValue.isEmpty)
-    #expect(model.error == nil, "\(model.error ?? "")")
+    var workspace = WorkspaceModel()
+    workspace.increaseEditorFont()
+    #expect(workspace.editorFontSize == 14)
+    workspace = WorkspaceModel()
+    #expect(workspace.editorFontSize == 14)
 }
-#endif

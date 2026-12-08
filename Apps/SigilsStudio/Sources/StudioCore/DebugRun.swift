@@ -11,13 +11,20 @@ public struct DebugRun: Sendable {
     public var failureLocation: SourceLocation? { session.failureLocation }
     public var isFinished: Bool { session.isFinished }
     public var result: ScriptRun {
-        .snapshot(stack: session.stack, output: session.output, diagnostic: session.error?.description)
+        .snapshot(
+            stack: session.stack, bindings: session.variables, output: session.output,
+            diagnostic: session.error?.description, notices: session.diagnostics
+        )
     }
 
-    public init(source: String, importRoot: URL? = nil) {
+    public init(
+        source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+    ) {
         self.source = source
         self.importRoot = importRoot
-        session = ExecutionSession(source: source, importRoot: importRoot)
+        session = ExecutionSession(
+            source: source, importRoot: importRoot, allowsFrontmatter: allowsFrontmatter
+        )
     }
 
     public mutating func stepInstruction() { session.step() }
@@ -31,5 +38,72 @@ public struct DebugRun: Sendable {
     /// Stops before the first instruction on or after the editor cursor's line.
     public mutating func runToLine(_ line: Int) {
         while let next = nextLocation, next.line < line { session.step() }
+    }
+}
+
+public struct StudioDebugSnapshot: Sendable {
+    public let result: ScriptRun
+    public let nextLine: Int?
+    public let failureLine: Int?
+    public let callStack: [String]
+    public let sourceURL: URL?
+    public let depth: Int
+    public let isFinished: Bool
+}
+
+public actor StudioDebugSession {
+    private var run: ExecutionSession.ResumableExecutionSession
+
+    public init(
+        source: String, importRoot: URL?, sourceURL: URL? = nil,
+        allowsFrontmatter: Bool = false
+    ) {
+        run = ExecutionSession.ResumableExecutionSession(
+            source: source, importRoot: importRoot, sourceURL: sourceURL,
+            allowsFrontmatter: allowsFrontmatter
+        )
+    }
+
+    public func snapshot() -> StudioDebugSnapshot {
+        let snapshot = run.snapshot
+        return StudioDebugSnapshot(
+            result: .snapshot(
+                stack: snapshot.stack,
+                bindings: snapshot.variables,
+                output: snapshot.output,
+                diagnostic: snapshot.error?.description
+            ),
+            nextLine: snapshot.location?.line,
+            failureLine: snapshot.error.map(\.line),
+            callStack: snapshot.callStack,
+            sourceURL: snapshot.sourceURL,
+            depth: snapshot.depth,
+            isFinished: snapshot.isFinished
+        )
+    }
+
+    public func step() -> StudioDebugSnapshot {
+        run.stepOver()
+        return snapshot()
+    }
+
+    public func stepInto() -> StudioDebugSnapshot {
+        run.stepInto()
+        return snapshot()
+    }
+
+    public func stepOut() -> StudioDebugSnapshot {
+        run.stepOut()
+        return snapshot()
+    }
+
+    public func continueExecution() -> StudioDebugSnapshot {
+        run.continueExecution()
+        return snapshot()
+    }
+
+    public func runToLine(_ line: Int) -> StudioDebugSnapshot {
+        run.runToLine(line)
+        return snapshot()
     }
 }

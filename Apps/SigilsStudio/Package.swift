@@ -3,14 +3,14 @@ import PackageDescription
 
 let package = Package(
     name: "SigilsStudio",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     products: [
         .executable(name: "sigils-studio", targets: ["SigilsStudio"]),
     ],
     dependencies: [
         .package(path: "../.."),
-        .package(url: "https://github.com/moreSwift/swift-cross-ui.git", exact: "0.9.0"),
         .package(url: "https://github.com/a2/MessagePack.swift.git", from: "4.0.0"),
+        .package(url: "https://github.com/mchakravarty/CodeEditorView.git", exact: "0.16.1"),
     ],
     targets: [
         .target(
@@ -24,8 +24,8 @@ let package = Package(
             name: "SigilsStudio",
             dependencies: [
                 "StudioCore",
-                .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
-                .product(name: "DefaultBackend", package: "swift-cross-ui"),
+                .product(name: "CodeEditorView", package: "CodeEditorView"),
+                .product(name: "LanguageSupport", package: "CodeEditorView"),
             ]
         ),
         .testTarget(

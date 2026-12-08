@@ -47,82 +47,61 @@ No try/rescue or automatic continuation is implemented yet.
 
 ## Experimental desktop workspace
 
-An optional SwiftCrossUI app lives in `Apps/SigilsStudio`. Its initial native
-Neovim viewport works on **macOS 13+**, with Neovim **0.10+** on `PATH`.
-The RPC, grid, and execution code is portable, but Linux/Windows editor adapters
-are not implemented yet; this is not a cross-platform GUI release.
-The CLI does not depend on GUI libraries.
+An optional native macOS Studio app lives in `Apps/SigilsStudio`. The current
+rewrite targets **macOS 14+** and uses SwiftUI with CodeEditorView 0.16.1.
+Studio is intentionally not cross-platform. The CLI does not depend on GUI
+libraries.
 
 From the repository root:
 
 ```sh
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio
-# Optionally open a script:
-swift run --package-path Apps/SigilsStudio --build-system native sigils-studio program.sigils
-# Test the workspace (requires Neovim):
+Apps/SigilsStudio/build-app.sh
+# Open bin/Sigils Studio.app in Finder, or:
+open "bin/Sigils Studio.app"
+# Test the workspace:
 swift test --package-path Apps/SigilsStudio --build-system native
 ```
 
-The explicit native build system avoids a Swift 6.4 SwiftBuild issue that attempts
-to compile the dependency's Android shim on macOS. No GTK installation is needed
-for the macOS AppKit backend. Set `SIGILS_NVIM` to an absolute executable path if
-Neovim is not on `PATH`.
+The build script creates an ad-hoc-signed development app with an application
+icon and file associations; rerun it after changing Studio. Apple Developer
+signing and notarization are still required for public distribution.
 
-- Edit with real Neovim normal/insert/visual modes, navigation, undo, and search.
-  Personal Neovim configuration is not loaded in this prototype.
-- Open/Save buttons and Neovim `:e`/`:w` work. For an unnamed buffer, enter a file
-  path and press Save, or use `:w path`. Unsaved changes block ordinary Open.
-- **Run** executes the current unsaved buffer using the shared interpreter, with
-  fresh stack and variable bindings each time. The right sidebar shows stack
-  values top-first, indexed from zero, in index/value/type columns. Indices are
-  lighter; type labels are blue for numbers, green for strings, purple for null,
-  red for errors, orange for functions, and blue for booleans. Output and diagnostics appear below.
-  Script errors stop execution without adding a REPL error value.
-- Editing after Run marks the displayed results as belonging to the previous
-  source. There is no automatic execution.
-- On macOS, Cmd-S saves; Cmd-V pastes; Cmd-C copies a visual selection.
-  Mouse selection and scrolling are forwarded to Neovim.
-- Modified buffer text is preserved locally in
-  `~/Library/Application Support/SigilsStudio/draft.sigils` for recovery. Starting
-  without a file restores that draft. This is not a replacement for saving files;
-  the prototype keeps one recovery draft, not per-file recovery history.
+The current workspace includes:
 
-### Debugger and keyboard shortcuts
+- a project folder navigator and document tabs;
+- saving UTF-8 files, dirty indicators, and external-change warnings;
+- Run for the active `.sigils` or `.rune` file, an interactive debug console
+  sharing the latest run state, output console, and top-first stack, bindings,
+  and definition inspectors;
+- instruction-boundary debugging with Step, Step Into, Step Out, Continue,
+  Run to Cursor, Stop, call-stack display, and execution-line highlighting;
+- background project symbol indexing, project-aware completion and semantic
+  highlighting, definition navigation, and a symbol browser;
+- a native CodeEditorView-backed Sigils document;
+- wrapped editor lines and a light or dark theme matching macOS;
+- baseline lexical and semantic-token highlighting for Sigils source;
+- incremental document state with dirty/saved tracking;
+- standard macOS editor interaction and cursor/scroll state;
+- a Studio-owned language service for inline diagnostics;
+- initial keyword, operator, binding, and declaration completion;
+- execution-line message decoration.
 
-Shortcuts work throughout the Studio window, including while a text field has
-focus. They are handled by the app rather than inserted into the Neovim buffer.
+Studio prompts before overwriting a file changed outside the app. Run uses the
+active editor text, including unsaved edits; imports use files on disk. The debug
+console shares the completed Run interpreter, so it can inspect and manipulate the
+stack and call definitions from that run. The console resets when a project
+opens or when Reset to Run is selected. Output appears when execution finishes.
+Debugger commands pause at immutable instruction boundaries, including inside
+functions, methods, imported runes, and loop bodies. File creation, project
+restoration, and richer scope visualization remain future work.
+Interactive editor and workspace acceptance testing is still pending.
+See [`Apps/SigilsStudio/PROPOSAL.md`](Apps/SigilsStudio/PROPOSAL.md) and
+[`Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md`](Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md)
+for the approved architecture and acceptance criteria.
 
-| Action | macOS shortcut | Behavior |
-| --- | --- | --- |
-| Run | Cmd-R | Execute the whole buffer with fresh state. |
-| Start Debug / Restart | Cmd-D | Capture the buffer and pause before its first instruction. |
-| Step Instruction | Cmd-J | Execute one complete instruction (a literal push is an instruction). |
-| Step Line | Cmd-Shift-J | Execute remaining instructions on the next executable source line. |
-| Run to Cursor | Cmd-Shift-C | Stop before the first instruction on or after the cursor's line. |
-| Stop | Cmd-. | End the session; retain the last completed results. |
-| Save | Cmd-S | Save the buffer; supply a path for an unnamed buffer. |
-
-Step commands start a fresh debug session if none exists. Blank lines are skipped.
-The highlighted line with a `>` gutter marker is the **next instruction's line**,
-not the editor cursor. On an error it marks the failing instruction's line instead.
-Status text includes the next instruction's line and column.
-
-Run to Cursor operates on lines, not individual character positions. It does not
-execute the cursor line, rerun already executed instructions, or go backwards.
-Start Debug restarts a completed, errored, or stale session. Buffer edits invalidate
-paused debugging even if later undone; restart explicitly before stepping again.
-Output accumulates once per executed instruction, and script errors preserve their
-successful prefix without pushing a REPL error value.
-
-Stop discards pending operation results, rather than interrupting an individual
-instruction halfway through. A loop, conditional, computed default, function definition, or call is one complete
-instruction: stepping it executes its entire body, including nested calls.
-Run to Cursor cannot pause inside a loop, conditional, or called function.
-An endless repetition loop cannot currently be interrupted mid-instruction.
-Function-aware Step Into/Out,
-breakpoints, a case
-browser, and a scratch command console are **not implemented**.
-The quick terminal REPL remains unchanged; history
+The previous prototype's instruction stepping behavior remains available in
+StudioCore as reference for the upcoming debugger, but is no longer connected
+to the active editor. The quick terminal REPL remains unchanged; history
 navigation and the approved `!stack:clear` operation are still pending.
 
 ## Supported language

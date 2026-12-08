@@ -46,24 +46,38 @@ verified on macOS. Recursive discovery, mismatches, malformed YAML, missing path
 and failure exit statuses have also been exercised. Linux and Windows validation
 remain pending.
 
-## Workspace UX direction and initial prototype
+## Workspace UX direction and native rewrite
 
 Keep the quick terminal REPL; a richer workspace is an additional interface, not
-a replacement. The pre-workspace checkpoint is `5e3cc5c`. The optional desktop
-package `Apps/SigilsStudio` now uses SwiftCrossUI 0.9.0 and MessagePack.swift.
-The initial macOS viewport embeds Neovim 0.10+, with Open/Save, Run, a vertical
-top-first stack viewer, output/diagnostics, and one local recovery draft.
-It now also supports instruction/line stepping, line-based Run to Cursor,
-execution highlighting, and window-wide Run/debug/save shortcuts.
-CLI dependencies and language semantics remain unchanged.
+a replacement. The pre-workspace checkpoint is `5e3cc5c`.
 
-The portable protocol/grid and script execution layers, native input, file saves,
-recovery, and editor process shutdown are tested. A real 1100 x 760 content window
-was launched; external screenshot capture was unavailable in this environment.
-Linux/Windows native viewport adapters and packaging remain pending. The prototype
-explicitly reports unsupported platforms instead of substituting another editor.
-Use the native SwiftPM build system on Swift 6.4 to avoid SwiftBuild compiling
-the UI dependency's Android shim on macOS.
+The original `Apps/SigilsStudio` prototype used SwiftCrossUI and an embedded
+Neovim viewport. It established Open/Save, Run, the top-first stack viewer,
+output/diagnostics, instruction/line stepping, Run to Cursor, and
+execution-position semantics.
+
+The approved replacement is a native macOS 14+ SwiftUI application using
+CodeEditorView. The active editor supports a project navigator, document tabs,
+saving, lexical/semantic highlighting, diagnostics, and completion through a
+Studio-owned language service. Run, a debug console sharing the latest run
+state, console output, stack, bindings, and definition views, plus resumable
+instruction stepping, Step Into, Step Out, Run to Cursor, source-aware call
+stacks, imported-file navigation, project indexing, semantic completion,
+and definition navigation are available. Interactive acceptance remains
+pending. The old parser/grid remains available in StudioCore as a reference
+implementation.
+
+The development packaging path creates a normal `.app` bundle, embeds the
+Grimoire resources under `Contents/Resources`, installs a Sigils Studio icon,
+registers `.sigils` and `.rune` file types, and ad-hoc signs the result. Public
+release signing and notarization remain a packaging/release operation rather
+than part of normal local iteration.
+
+The native Studio is macOS-only by design; Linux and Windows remain CLI
+platforms. CLI dependencies and language semantics remain unchanged. The full
+proposal and first-slice acceptance specification live in
+`Apps/SigilsStudio/PROPOSAL.md` and
+`Apps/SigilsStudio/EDITOR_INTEGRATION_SPEC.md`.
 
 ### Quick REPL follow-up
 
@@ -77,45 +91,39 @@ the UI dependency's Android shim on macOS.
   Keep `!print` unchanged. Other namespaced built-ins, including `!console:print`,
   require separate discussion. Do not add or modify YAML cases without permission.
 
-### Workspace architecture options
+### Native workspace architecture
 
-1. **Desktop GUI with embedded Neovim (chosen for the initial slice):** a Swift-owned window with an editor,
-   attached stack sidebar, output/diagnostic pane, and debugger controls.
-   SwiftCrossUI is the prototype dependency. Its DefaultBackend
-   uses AppKit on macOS, WinUI on Windows, and GTK on Linux; it is still a
-   work-in-progress and custom editor rendering needs a feasibility prototype.
-   Apple SwiftUI alone would not meet the desktop cross-platform goal.
-2. **Swift-owned terminal workspace with embedded Neovim:** SwiftTUI is a
-   candidate for layout, but the inspected version keeps custom primitive controls
-   and keyboard dispatch internal. A Neovim viewport would need framework
-   extensions or a different host, not simply a TextField. Prove this before
-   committing to a fork or building the full workspace.
-3. **Neovim-hosted workspace:** a Neovim plugin/front-end with a Swift execution
-   backend. Splits/floating windows supply stack and output views. This avoids
-   writing an editor renderer but makes the product primarily a Neovim plugin.
+SwiftUI owns the application shell, while CodeEditorView owns native text
+editing, text layout, selection, scrolling, line numbers, minimap, diagnostics,
+and completion presentation. Studio owns project/document state, Sigils
+highlighting, symbol data, completion candidates, diagnostics, execution state,
+and debugger commands.
 
-All options keep language semantics and debugging in Swift. Prefer a separate
-optional app package for a GUI so its platform libraries and build requirements
-do not burden CLI users or headless interpreter/spec tests.
+The original embedded-Neovim option remains useful as an implementation
+reference, but it is no longer the target architecture. Standard macOS editing
+replaces Neovim modes and configuration. The native Studio is macOS-only.
 
-### Embedded editor boundary
+Keep language semantics and debugging in Swift, and keep the optional GUI in a
+separate app package so its platform libraries do not burden CLI or headless
+interpreter/spec users.
 
-Neovim owns editing, buffers, undo, modes, and cursor movement; Swift owns Sigils
-execution and workspace/debugger state. The installed Neovim is 0.10.2.
+### Source editor boundary
 
-- Use `nvim --embed` with a MessagePack-RPC channel over child-process pipes.
-  Query API capabilities and attach a UI; do not combine UI embedding with
-  `--headless`. No network listener is needed.
-- Start with one `ext_linegrid` viewport. The host still must render grid cells,
-  highlights, scrolling, and the cursor, and forward keyboard/mouse input and
-  resizes. Apply redraws at `flush` boundaries. Embedding is not a ready-made
-  editor widget.
-- Prototype Unicode, cell widths, clipboard/paste, focus and key handling,
-  resize, and child shutdown before assuming cross-platform viability.
-  GUI rendering/input may need small platform-specific adapters.
-- Start with predictable editor configuration; loading personal Neovim config
-  should be an explicit later option. Surface missing Neovim, RPC errors, and
-  child-process failures rather than silently switching editors.
+CodeEditorView owns text input, undo/redo, selection, scrolling, rendering, and
+baseline editor behavior. Studio adapts it through:
+
+- a Studio-owned document model;
+- a Sigils `LanguageConfiguration`;
+- a `SigilsLanguageService` for incremental text changes, semantic tokens,
+  diagnostics, completion, and entity information;
+- Studio-owned completion and symbol models;
+- execution messages for the future debugger.
+
+Keep CodeEditorView-specific types in the UI adapter layer. Validate
+CodeEditorView integrations through focused tests because it remains
+pre-release. A custom gutter may still be required if future breakpoint
+controls cannot be layered onto the dependency, but no gutter customization is
+needed for the initial execution-line decoration.
 
 ### Execution and debugger boundary
 

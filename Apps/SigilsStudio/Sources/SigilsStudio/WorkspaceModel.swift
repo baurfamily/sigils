@@ -1,341 +1,667 @@
-import Foundation
-import StudioCore
-import SwiftCrossUI
-#if os(macOS)
 import AppKit
-#endif
+import CodeEditorView
+import Combine
+import Foundation
+import LanguageSupport
+import StudioCore
+
+enum ConsoleMode: String, CaseIterable {
+    case run = "Run"
+    case console = "Console"
+}
+
+struct RunSnapshot {
+    let url: URL
+    let source: String
+    let result: ScriptRun
+}
+
+enum WorkspaceDataGroups {
+    static func group(
+        _ symbols: [StudioSymbol]
+    ) -> [(url: URL, symbols: [StudioSymbol])] {
+        Dictionary(grouping: symbols, by: \.url)
+            .map {
+                (
+                    url: $0.key,
+                    symbols: $0.value.sorted {
+                        $0.line == $1.line ? $0.column < $1.column : $0.line < $1.line
+                    }
+                )
+            }
+            .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+    }
+}
 
 @MainActor
-final class WorkspaceModel: SwiftCrossUI.ObservableObject {
-    @SwiftCrossUI.Published var grid = EditorGrid()
-    @SwiftCrossUI.Published var path = ""
-    @SwiftCrossUI.Published var ready = false
-    @SwiftCrossUI.Published var running = false
-    @SwiftCrossUI.Published var error: String?
-    @SwiftCrossUI.Published var result: ScriptRun?
-    @SwiftCrossUI.Published var status = "Starting Neovim..."
-    @SwiftCrossUI.Published private(set) var debug: DebugRun?
-    @SwiftCrossUI.Published private(set) var debugInvalidated = false
+final class OpenDocument: ObservableObject, Identifiable {
+    let id: URL
+    @Published var text: String
+    @Published var position = CodeEditor.Position()
+    @Published var messages: Set<TextLocated<Message>> = []
+    @Published var diskStatus = ""
+    @Published var isPreview = false
+    private(set) var savedData: Data
+    private(set) var savedText: String
+    private(set) var hasBOM: Bool
+    let language: LanguageConfiguration
+    let languageService: SigilsLanguageService?
+    private var definitionCancellable: AnyCancellable?
 
-    let client = NeovimClient()
-    private var started = false
-    private var stopped = false
-    private var currentSource = ""
-    private var executedSource: String?
-    private var bufferName = ""
-    private var draftURL: URL?
-    private var columns = 80
-    private var rows = 24
-    private let recoveryDirectory: URL?
-    private let initialPath: String?
-    private var operationID = UUID()
-    private var debugStopped = false
-    #if os(macOS)
-    private var shortcutMonitor: Any?
-    #endif
-
-    var canStep: Bool { ready && !running && !debugInvalidated && !(debug?.isFinished ?? false) }
-
-    init(recoveryDirectory: URL? = nil, initialPath: String? = nil) {
-        self.recoveryDirectory = recoveryDirectory
-        self.initialPath = initialPath
+    var isDirty: Bool { text != savedText }
+    var currentLine: Int {
+        let offset = min(position.selections.first?.location ?? 0, (text as NSString).length)
+        let prefix = (text as NSString).substring(to: offset)
+        return prefix.reduce(into: 1) { line, character in
+            if character == "\n" { line += 1 }
+        }
     }
 
-    func start() {
-        guard !started else { return }
-        started = true
-        #if !os(macOS)
-        report("The editor viewport currently requires macOS. Linux/Windows native adapters are not implemented yet.")
-        return
-        #else
+    init(url: URL, data: Data) throws {
+        let decoded = try ProjectFiles.decode(data, from: url)
+        id = url
+        text = decoded.text
+        savedText = decoded.text
+        savedData = data
+        hasBOM = decoded.hasBOM
+        if SigilsLanguage.supportedExtensions.contains(url.pathExtension.lowercased()) {
+            let service = SigilsLanguageService(sourceID: url.path)
+            languageService = service
+            language = SigilsLanguage.configuration(service: service)
+        } else {
+            languageService = nil
+            language = .none
+        }
+    }
+
+    func acceptSaved(_ data: Data) {
+        savedData = data
+        savedText = text
+        diskStatus = ""
+    }
+
+    func reload(_ data: Data) throws {
+        let decoded = try ProjectFiles.decode(data, from: id)
+        text = decoded.text
+        savedText = decoded.text
+        savedData = data
+        hasBOM = decoded.hasBOM
+        messages = []
+        diskStatus = ""
+    }
+
+    func observeDefinitionNavigation(_ navigate: @escaping @MainActor (StudioSymbol) -> Void) {
+        definitionCancellable = languageService?.definitionRequests.sink { symbol in
+            Task { @MainActor in navigate(symbol) }
+        }
+    }
+}
+
+@MainActor
+final class WorkspaceModel: ObservableObject {
+    @Published private(set) var root: URL?
+    @Published private(set) var entries: [ProjectEntry] = []
+    @Published private(set) var documents: [OpenDocument] = []
+    @Published var activeID: URL?
+    @Published var error: String?
+    @Published var consoleMode: ConsoleMode = .run
+    @Published private(set) var lastRun: RunSnapshot?
+    @Published private(set) var runOutputCleared = false
+    @Published private(set) var isRunning = false
+    @Published private(set) var consoleTranscript = ""
+    @Published private(set) var consoleResult: ScriptRun?
+    @Published private(set) var isConsoleRunning = false
+    @Published var consoleInput = ""
+    @Published private(set) var editorFontSize: Double
+    @Published private(set) var debugSnapshot: StudioDebugSnapshot?
+    @Published private(set) var debugURL: URL?
+    @Published private(set) var isDebugRunning = false
+    private(set) var debugSource: String?
+    private var runtime: StudioRuntime?
+    private var debugSession: StudioDebugSession?
+    private var debugTask: Task<Void, Never>?
+    private var debugHighlightURL: URL?
+    @Published private(set) var projectSymbols: [StudioSymbol] = []
+    @Published private(set) var indexErrors: [String] = []
+    @Published private(set) var isIndexing = false
+    private var indexTask: Task<Void, Never>?
+    private var projectModificationDates: [URL: Date] = [:]
+    private var documentSubscriptions: [URL: AnyCancellable] = [:]
+
+    var activeDocument: OpenDocument? { documents.first { $0.id == activeID } }
+    var definitionSymbols: [StudioSymbol] {
+        projectSymbols.filter { symbol in
+            switch symbol.kind {
+            case .function, .struct, .method, .module:
+                return true
+            case .keyword, .operator, .variable:
+                return false
+            }
+        }
+    }
+    var canRun: Bool {
+        guard let document = activeDocument else { return false }
+        return !isRunning && SigilsLanguage.supportedExtensions.contains(document.id.pathExtension.lowercased())
+    }
+    var canStartDebug: Bool {
+        canRun && !isDebugRunning
+    }
+    var canStopDebug: Bool { debugSession != nil || isDebugRunning }
+    var debugIsStale: Bool {
+        guard let debugURL, let document = documents.first(where: { $0.id == debugURL }) else {
+            return debugURL != nil
+        }
+        return document.text != debugSource
+    }
+    var canStepDebug: Bool {
+        debugSession != nil && !isDebugRunning && !debugIsStale &&
+            debugSnapshot?.isFinished == false
+    }
+    var canStepIntoDebug: Bool { canStepDebug }
+    var canStepOutDebug: Bool { canStepDebug && (debugSnapshot?.depth ?? 0) > 0 }
+
+    private enum PreferenceKey {
+        static let editorFontSize = "SigilsStudio.editorFontSize"
+        static let projectURL = "SigilsStudio.projectURL"
+        static let openDocuments = "SigilsStudio.openDocuments"
+        static let activeDocument = "SigilsStudio.activeDocument"
+    }
+
+    init() {
+        let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
+        editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
+        restorePreviousWorkspace()
+    }
+
+    func increaseEditorFont() {
+        setEditorFont(editorFontSize + 1)
+    }
+
+    func decreaseEditorFont() {
+        setEditorFont(editorFontSize - 1)
+    }
+
+    private func setEditorFont(_ value: Double) {
+        editorFontSize = min(24, max(9, value))
+        UserDefaults.standard.set(editorFontSize, forKey: PreferenceKey.editorFontSize)
+    }
+
+    func chooseProject() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openProject(url)
+    }
+
+    func openFromFinder(_ url: URL) {
+        let url = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            error = "Unable to open \(url.lastPathComponent): the file no longer exists."
+            return
+        }
+        if isDirectory.boolValue {
+            openProject(url)
+            return
+        }
+        let projectURL = url.deletingLastPathComponent()
+        if root == nil || url.path.hasPrefix(root?.path.appending("/") ?? "") == false {
+            openProject(projectURL)
+        }
+        guard root != nil else { return }
+        open(url, pinned: true)
+    }
+
+    func openProject(_ url: URL) {
         do {
-            let directory: URL
-            if let recoveryDirectory {
-                directory = recoveryDirectory
-            } else {
-                guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-                    throw StudioError.transport("Cannot locate the user application support directory")
-                }
-                directory = support.appendingPathComponent("SigilsStudio", isDirectory: true)
+            let newEntries = try ProjectFiles.entries(in: url)
+            guard resolveUnsavedDocuments() else { return }
+            root = url
+            entries = newEntries
+            documents = []
+            activeID = nil
+            discardDebug()
+            runtime = nil
+            consoleTranscript = ""
+            consoleResult = nil
+            isConsoleRunning = false
+            isRunning = false
+            projectSymbols = []
+            indexErrors = []
+            projectModificationDates = [:]
+            error = nil
+            persistWorkspace()
+            reindexProject()
+        } catch {
+            self.error = "Unable to open project: \(error.localizedDescription)"
+        }
+    }
+
+    func refresh() {
+        guard let root else { return }
+        do {
+            let updated = try ProjectFiles.entries(in: root)
+            if updated != entries {
+                entries = updated
+                reindexProject()
+            } else if projectIndexChanged() {
+                reindexProject()
             }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            let draft = directory.appendingPathComponent("draft.sigils")
-            draftURL = draft
-            let source: String
-            if initialPath == nil, FileManager.default.fileExists(atPath: draft.path) {
-                source = try String(contentsOf: draft, encoding: .utf8)
-            } else {
-                source = "10\n20\n?@0\n+\n!print"
-            }
-            client.onGrid = { [weak self] in self?.grid = $0 }
-            client.onBuffer = { [weak self] in self?.bufferChanged($0) }
-            client.onFailure = { [weak self] in self?.report($0.description) }
-            client.onStderr = { [weak self] message in
-                self?.report("Neovim stderr: \(message)")
-            }
-            client.start(executable: try NeovimClient.executable(), width: columns, height: rows) { [weak self] result in
-                guard let self, !self.stopped else { return }
-                switch result {
-                case .failure(let error):
-                    self.report(error.description)
-                    self.client.stop()
-                case .success:
-                    let completed: (Result<Void, StudioError>) -> Void = { [weak self] result in
-                        guard let self, !self.stopped else { return }
-                        switch result {
-                        case .failure(let error): self.report(error.description)
-                        case .success:
-                            self.ready = true
-                            self.status = "Neovim · \(self.grid.mode) · Run starts with a fresh stack and bindings"
-                        }
-                    }
-                    if let initialPath = self.initialPath { self.client.open(initialPath, completion: completed) }
-                    else { self.client.setSource(source, completion: completed) }
+            for document in documents {
+                if !FileManager.default.fileExists(atPath: document.id.path) {
+                    document.diskStatus = "File missing"
+                } else {
+                    let data = try Data(contentsOf: document.id)
+                    document.diskStatus = data == document.savedData ? "" : "Changed on disk"
                 }
             }
         } catch {
-            report(String(describing: error))
-        }
-        #endif
-    }
-
-    func stop() {
-        operationID = UUID()
-        #if os(macOS)
-        if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
-        shortcutMonitor = nil
-        #endif
-        stopped = true
-        ready = false
-        client.stop()
-    }
-
-    func resize(columns: Int, rows: Int) {
-        guard columns != self.columns || rows != self.rows else { return }
-        self.columns = columns
-        self.rows = rows
-        if client.ready { client.resize(width: columns, height: rows) }
-    }
-
-    func open() {
-        guard !path.isEmpty else { report("Enter a file path, or use :e path in Neovim."); return }
-        client.open(path, completion: completed)
-    }
-
-    func save() {
-        client.save(to: bufferName.isEmpty && !path.isEmpty ? path : nil, completion: completed)
-    }
-
-    func run() {
-        guard ready, !running else { return }
-        debug = nil
-        debugInvalidated = false
-        debugStopped = false
-        client.markExecution(line: nil)
-        running = true
-        error = nil
-        let id = UUID()
-        operationID = id
-        client.source { [weak self] response in
-            guard let self, self.operationID == id, !self.stopped else { return }
-            switch response {
-            case .failure(let error):
-                self.running = false
-                self.report(error.description)
-            case .success(let source):
-                self.executedSource = source
-                let importRoot = self.importRoot
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let result = ScriptRun.execute(source, importRoot: importRoot)
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, !self.stopped, self.operationID == id else { return }
-                        self.result = result
-                        self.running = false
-                        self.updateStatus()
-                    }
-                }
-            }
+            self.error = "Unable to refresh project: \(error.localizedDescription)"
         }
     }
 
-    enum DebugAction: Sendable {
-        case start, instruction, line, cursor
-    }
-
-    func debugAction(_ action: DebugAction) {
-        guard ready, !running else { return }
-        if action != .start, debugInvalidated {
-            report("The debug source changed. Start Debug again before stepping.")
+    func open(_ url: URL, pinned: Bool = true) {
+        let url = url.standardizedFileURL
+        if documents.contains(where: { $0.id == url }) {
+            if pinned { pin(documentAt: url) }
+            activate(url)
             return
         }
-        if action != .start, debug?.isFinished == true {
-            report("Debug run has finished. Start Debug to restart.")
-            return
+        do {
+            let document = try OpenDocument(url: url, data: Data(contentsOf: url))
+            if !pinned, let previewIndex = documents.firstIndex(where: \.isPreview) {
+                let replaced = documents[previewIndex]
+                documentSubscriptions[replaced.id] = nil
+                documents[previewIndex] = document
+            } else {
+                documents.append(document)
+            }
+            document.isPreview = !pinned
+            observePreviewPinning(for: document)
+            document.observeDefinitionNavigation { [weak self] symbol in
+                self?.navigate(to: symbol)
+            }
+            activeID = url
+            persistWorkspace()
+            applyProjectSymbols()
+            error = nil
+        } catch {
+            self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
         }
-        error = nil
-        running = true
-        let id = UUID()
-        operationID = id
-        client.snapshot { [weak self] response in
-            guard let self, self.operationID == id, !self.stopped else { return }
-            switch response {
-            case .failure(let error):
-                self.running = false
-                self.report(error.description)
-            case .success(let snapshot):
-                if action != .start, let debug = self.debug,
-                   (debug.source != snapshot.source || debug.importRoot != self.importRoot) {
-                    self.running = false
-                    self.debugInvalidated = true
-                    self.client.markExecution(line: nil)
-                    self.report("The debug source changed. Start Debug again before stepping.")
-                    self.updateStatus()
-                    return
-                }
-                let run = action == .start ? DebugRun(
-                    source: snapshot.source, importRoot: self.importRoot
-                ) : (self.debug ?? DebugRun(
-                    source: snapshot.source, importRoot: self.importRoot
-                ))
-                if action == .cursor, let next = run.nextLocation, snapshot.cursorLine < next.line {
-                    self.running = false
-                    self.report("The cursor is behind the execution position. Start Debug to restart.")
-                    return
-                }
-                self.executedSource = snapshot.source
-                self.debugStopped = false
-                let prepared = run
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    var advanced = prepared
-                    switch action {
-                    case .start: break
-                    case .instruction: advanced.stepInstruction()
-                    case .line: advanced.stepLine()
-                    case .cursor: advanced.runToLine(snapshot.cursorLine)
-                    }
-                    let completed = advanced
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, !self.stopped, self.operationID == id else { return }
-                        self.running = false
-                        self.debug = completed
-                        self.debugInvalidated = self.currentSource != completed.source
-                        self.result = completed.result
-                        self.client.markExecution(line: self.debugInvalidated ? nil
-                            : (completed.failureLocation?.line ?? completed.nextLocation?.line))
-                        self.updateStatus()
-                    }
+    }
+
+    func preview(_ url: URL) {
+        open(url, pinned: false)
+    }
+
+    func activate(_ url: URL) {
+        activeID = url
+        persistWorkspace()
+    }
+
+    private func pin(documentAt url: URL) {
+        documents.first(where: { $0.id == url })?.isPreview = false
+        persistWorkspace()
+    }
+
+    private func persistWorkspace() {
+        let defaults = UserDefaults.standard
+        defaults.set(root?.path, forKey: PreferenceKey.projectURL)
+        defaults.set(
+            documents.map { ["path": $0.id.path, "preview": $0.isPreview] },
+            forKey: PreferenceKey.openDocuments
+        )
+        defaults.set(activeID?.path, forKey: PreferenceKey.activeDocument)
+    }
+
+    private func restorePreviousWorkspace() {
+        let defaults = UserDefaults.standard
+        guard let path = defaults.string(forKey: PreferenceKey.projectURL) else { return }
+        let projectURL = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: projectURL.path) else { return }
+        do {
+            root = projectURL
+            entries = try ProjectFiles.entries(in: projectURL)
+            let stored = defaults.array(forKey: PreferenceKey.openDocuments) as? [[String: Any]] ?? []
+            for item in stored {
+                guard let path = item["path"] as? String else { continue }
+                let url = URL(fileURLWithPath: path)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                let document = try OpenDocument(url: url, data: Data(contentsOf: url))
+                document.isPreview = item["preview"] as? Bool ?? false
+                documents.append(document)
+            }
+            let activePath = defaults.string(forKey: PreferenceKey.activeDocument)
+            activeID = documents.first(where: { $0.id.path == activePath })?.id ?? documents.last?.id
+            for document in documents {
+                observePreviewPinning(for: document)
+                document.observeDefinitionNavigation { [weak self] symbol in
+                    self?.navigate(to: symbol)
                 }
             }
+            reindexProject()
+        } catch {
+            self.error = "Unable to restore the previous workspace: \(error.localizedDescription)"
         }
     }
 
-    func stopDebug() {
-        operationID = UUID()
-        running = false
-        debug = nil
-        debugInvalidated = false
-        debugStopped = true
-        if client.ready { client.markExecution(line: nil) }
-        updateStatus()
-    }
-
-    #if os(macOS)
-    func installShortcuts(in window: NSWindow) {
-        if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
-        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
-            guard let self, let window, event.window === window else { return event }
-            return self.handleShortcut(event) ? nil : event
-        }
+    private func observePreviewPinning(for document: OpenDocument) {
+        documentSubscriptions[document.id] = document.$text
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.pin(documentAt: document.id)
+            }
     }
 
     @discardableResult
-    func handleShortcut(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        guard modifiers == .command || modifiers == [.command, .shift] else { return false }
-        let shifted = modifiers.contains(.shift)
-        let key = event.charactersIgnoringModifiers?.lowercased()
-        switch (key, shifted) {
-        case ("r", false), ("r", true): run()
-        case ("d", false): debugAction(.start)
-        case ("j", false): debugAction(.instruction)
-        case ("j", true): debugAction(.line)
-        case ("c", true): debugAction(.cursor)
-        case (".", false): stopDebug()
-        case ("s", false): if ready { save() }
-        default: return false
+    func save(_ document: OpenDocument) -> Bool {
+        let data = ProjectFiles.encode(document.text, hasBOM: document.hasBOM)
+        return save(document, data: data, expected: document.savedData)
+    }
+
+    private func save(_ document: OpenDocument, data: Data, expected: Data?) -> Bool {
+        do {
+            try ProjectFiles.save(data, to: document.id, expected: expected)
+            document.acceptSaved(data)
+            updateProjectSymbols(for: document)
+            error = nil
+            return true
+        } catch ProjectFileError.changed {
+            return resolveConflict(document, data: data)
+        } catch ProjectFileError.missing {
+            return resolveConflict(document, data: data)
+        } catch {
+            self.error = "Unable to save \(document.id.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func resolveConflict(_ document: OpenDocument, data: Data) -> Bool {
+        let current: Data?
+        do {
+            current = FileManager.default.fileExists(atPath: document.id.path)
+                ? try Data(contentsOf: document.id) : nil
+        } catch {
+            self.error = "Unable to check \(document.id.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+        let missing = current == nil
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = missing ? "File no longer exists" : "File changed on disk"
+        alert.informativeText = missing
+            ? "\(document.id.lastPathComponent) was removed or renamed. Recreate it?"
+            : "\(document.id.lastPathComponent) was changed outside Studio. Overwrite those changes?"
+        alert.addButton(withTitle: missing ? "Recreate" : "Overwrite")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        return save(document, data: data, expected: current)
+    }
+
+    func close(_ document: OpenDocument) {
+        guard resolveUnsaved(document) else { return }
+        if debugURL == document.id || debugHighlightURL == document.id { discardDebug() }
+        documentSubscriptions[document.id] = nil
+        documents.removeAll { $0.id == document.id }
+        if activeID == document.id { activeID = documents.last?.id }
+        persistWorkspace()
+    }
+
+    func runActive() {
+        guard canRun, let document = activeDocument else { return }
+        discardDebug()
+        let url = document.id
+        let source = document.text
+        let importRoot = url.deletingLastPathComponent()
+        let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
+        let runtime = StudioRuntime(importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+        self.runtime = runtime
+        isRunning = true
+        consoleMode = .run
+        lastRun = nil
+        runOutputCleared = false
+        Task {
+            let result = await runtime.run(source)
+            guard self.runtime === runtime else { return }
+            lastRun = RunSnapshot(url: url, source: source, result: result)
+            consoleResult = result
+            isRunning = false
+        }
+    }
+
+    func startDebug() {
+        guard canStartDebug, let document = activeDocument else { return }
+        discardDebug()
+        let session = StudioDebugSession(
+            source: document.text,
+            importRoot: document.id.deletingLastPathComponent(),
+            sourceURL: document.id,
+            allowsFrontmatter: document.id.pathExtension.lowercased() == "rune"
+        )
+        debugSession = session
+        debugURL = document.id
+        debugSource = document.text
+        debugSnapshot = nil
+        consoleMode = .run
+        runOutputCleared = false
+        isDebugRunning = true
+        debugTask = Task {
+            publishDebug(await session.snapshot(), from: session)
+        }
+    }
+
+    func stepDebug() {
+        advanceDebug { await $0.step() }
+    }
+
+    func stepIntoDebug() {
+        advanceDebug { await $0.stepInto() }
+    }
+
+    func stepOutDebug() {
+        advanceDebug { await $0.stepOut() }
+    }
+
+    func continueDebug() {
+        advanceDebug { await $0.continueExecution() }
+    }
+
+    func runDebugToCursor() {
+        guard let line = activeDocument?.currentLine else { return }
+        advanceDebug { await $0.runToLine(line) }
+    }
+
+    func stopDebug() {
+        debugTask?.cancel()
+        debugTask = nil
+        clearDebugHighlight()
+        debugSession = nil
+        isDebugRunning = false
+    }
+
+    func discardDebug() {
+        stopDebug()
+        debugURL = nil
+        debugSource = nil
+        debugSnapshot = nil
+    }
+
+    func navigate(to symbol: StudioSymbol) {
+        open(symbol.url)
+        guard let document = documents.first(where: { $0.id == symbol.url }) else { return }
+        document.position = CodeEditor.Position(
+            selections: [symbol.range],
+            verticalScrollPosition: 0
+        )
+        activeID = symbol.url
+        persistWorkspace()
+    }
+
+    private func reindexProject() {
+        guard let root else { return }
+        indexTask?.cancel()
+        isIndexing = true
+        indexTask = Task {
+            let result = await Task.detached {
+                ProjectSymbolIndex.build(at: root)
+            }.value
+            guard !Task.isCancelled, self.root == root else { return }
+            projectSymbols = result.symbols
+            projectModificationDates = result.modificationDates
+            applyProjectSymbols()
+            indexErrors = result.errors
+            isIndexing = false
+        }
+    }
+
+    private func updateProjectSymbols(for document: OpenDocument) {
+        guard root != nil, SigilsLanguage.supportedExtensions.contains(
+            document.id.pathExtension.lowercased()
+        ) else { return }
+        projectSymbols.removeAll { $0.url == document.id }
+        projectSymbols.append(contentsOf: ProjectSymbolIndex.scan(document.text, url: document.id))
+        projectSymbols.sort {
+            if $0.name != $1.name {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.id < $1.id
+        }
+        if let values = try? document.id.resourceValues(forKeys: [.contentModificationDateKey]) {
+            projectModificationDates[document.id.standardizedFileURL] = values.contentModificationDate
+        }
+        applyProjectSymbols()
+    }
+
+    private func applyProjectSymbols() {
+        guard let root else { return }
+        for document in documents {
+            document.languageService?.setProjectSymbols(projectSymbols, completionRoot: root)
+        }
+    }
+
+    private func projectIndexChanged() -> Bool {
+        for (url, previous) in projectModificationDates {
+            guard let current = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate else {
+                return true
+            }
+            if current != previous { return true }
+        }
+        return false
+    }
+
+    private func clearDebugHighlight() {
+        if let debugHighlightURL,
+           let document = documents.first(where: { $0.id == debugHighlightURL }) {
+            do { try document.languageService?.setExecutionLine(nil) }
+            catch { self.error = "Unable to clear execution position: \(error.localizedDescription)" }
+        }
+        debugHighlightURL = nil
+    }
+
+    private func advanceDebug(
+        _ advance: @escaping @Sendable (StudioDebugSession) async -> StudioDebugSnapshot
+    ) {
+        guard canStepDebug, let session = debugSession else { return }
+        isDebugRunning = true
+        debugTask = Task {
+            let snapshot = await advance(session)
+            publishDebug(snapshot, from: session)
+        }
+    }
+
+    private func publishDebug(
+        _ snapshot: StudioDebugSnapshot, from session: StudioDebugSession
+    ) {
+        guard self.debugSession === session else { return }
+        debugSnapshot = snapshot
+        isDebugRunning = false
+        guard let debugURL else { return }
+        let sourceURL = snapshot.sourceURL ?? debugURL
+        if documents.allSatisfy({ $0.id != sourceURL }) {
+            open(sourceURL)
+        }
+        guard let document = documents.first(where: { $0.id == sourceURL }) else { return }
+        if debugHighlightURL != sourceURL { clearDebugHighlight() }
+        do {
+            try document.languageService?.setExecutionLine(snapshot.failureLine ?? snapshot.nextLine)
+            debugHighlightURL = sourceURL
+            activate(sourceURL)
+            error = nil
+        } catch {
+            self.error = "Unable to update execution position: \(error.localizedDescription)"
+        }
+    }
+
+    func submitConsole() {
+        guard debugSession == nil, let runtime, !isConsoleRunning, !isRunning,
+              !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let source = consoleInput
+        consoleInput = ""
+        consoleTranscript += "> \(source)\n"
+        isConsoleRunning = true
+        Task {
+            let result = await runtime.evaluate(source)
+            guard self.runtime === runtime else { return }
+            consoleTranscript += result.output
+            consoleTranscript += result.notices
+            if let diagnostic = result.diagnostic { consoleTranscript += "\(diagnostic)\n" }
+            consoleResult = result
+            isConsoleRunning = false
+        }
+    }
+
+    func clearConsole() {
+        if consoleMode == .console {
+            consoleTranscript = ""
+        } else {
+            runOutputCleared = true
+        }
+    }
+
+    func resetConsole() {
+        guard let lastRun, !isConsoleRunning, !isRunning else { return }
+        let runtime = StudioRuntime(
+            importRoot: lastRun.url.deletingLastPathComponent(),
+            allowsFrontmatter: lastRun.url.pathExtension.lowercased() == "rune"
+        )
+        self.runtime = runtime
+        consoleTranscript = ""
+        consoleResult = nil
+        isConsoleRunning = true
+        Task {
+            let result = await runtime.run(lastRun.source)
+            guard self.runtime === runtime else { return }
+            consoleResult = result
+            isConsoleRunning = false
+        }
+    }
+
+    func resolveUnsavedDocuments() -> Bool {
+        for document in documents where document.isDirty {
+            guard resolveUnsaved(document) else { return false }
         }
         return true
     }
-    #endif
 
-    func report(_ message: String) {
-        error = message
-        ready = client.ready && !stopped
-        if !ready { status = "Editor unavailable" }
-    }
-
-    private func completed(_ result: Result<Void, StudioError>) {
-        switch result {
-        case .failure(let error): report(error.description)
-        case .success:
-            error = nil
-            updateStatus()
-        }
-    }
-
-    private func bufferChanged(_ buffer: BufferSnapshot) {
-        currentSource = buffer.source
-        let previousBufferName = bufferName
-        if buffer.name != bufferName {
-            bufferName = buffer.name
-            path = buffer.name
-        }
-        if let debug,
-           (debug.source != buffer.source || debug.importRoot != importRoot
-            || previousBufferName != buffer.name),
-           !debugInvalidated {
-            debugInvalidated = true
-            if client.ready { client.markExecution(line: nil) }
-        }
-        if buffer.modified, let draftURL {
-            do { try buffer.source.write(to: draftURL, atomically: true, encoding: .utf8) }
-            catch {
-                report("Unable to preserve the recovery draft: \(error)")
-                client.stop()
-                ready = false
-                return
-            }
-        }
-        updateStatus()
-    }
-
-    private var importRoot: URL? {
-        let file = URL(
-            fileURLWithPath: bufferName.isEmpty ? (path.isEmpty ? draftURL?.path ?? "" : path)
-                : bufferName
-        ).standardizedFileURL
-        guard !file.path.isEmpty, file.path != "/" else { return nil }
-        return file.deletingLastPathComponent()
-    }
-
-    private func updateStatus() {
-        if debugInvalidated {
-            status = "Buffer changed - Start Debug again; paused results are stale"
-        } else if let debug {
-            if let next = debug.nextLocation {
-                status = "Paused before \(next.line):\(next.column) - Step Instruction or Step Line"
-            } else {
-                status = debug.result.diagnostic == nil ? "Debug complete" : "Debug stopped on a language error"
-            }
-        } else if debugStopped {
-            status = "Execution stopped - displayed results are from the last completed step/run"
-        } else if let executedSource, executedSource != currentSource {
-            status = "Buffer changed · stack/output belong to the previous Run"
-        } else if result != nil {
-            status = result?.diagnostic == nil ? "Run complete · fresh stack and bindings" : "Run stopped on a language error"
-        } else if ready {
-            status = "Neovim · \(grid.mode) · draft preserved in Application Support/SigilsStudio/draft.sigils"
+    private func resolveUnsaved(_ document: OpenDocument) -> Bool {
+        guard document.isDirty else { return true }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Save changes to \(document.id.lastPathComponent)?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Don't Save")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return save(document)
+        case .alertThirdButtonReturn: return true
+        default: return false
         }
     }
 }

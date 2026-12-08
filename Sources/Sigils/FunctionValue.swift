@@ -39,9 +39,29 @@ public struct FunctionValue: Hashable, Sendable {
         let outputs: FunctionOutputs
     }
 
-    public var description: String {
-        name.map { "<function \($0)>" } ?? "<function>"
+    public var signature: String {
+        let input = switch inputs {
+        case .shared: "…"
+        case .fixed(let count): "<\(count)"
+        case .bounded: "<bounded"
+        }
+        let output = switch outputs {
+        case .shared: "…"
+        case .fixed(let count): ">\(count)"
+        case .collection: ">|"
+        }
+        return "\(input) \(output)"
     }
+
+    public var description: String {
+        "{\(signature)}"
+    }
+
+    public var source: String {
+        String(body.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var displayName: String? { name }
 }
 
 internal struct FunctionBody: Sendable {

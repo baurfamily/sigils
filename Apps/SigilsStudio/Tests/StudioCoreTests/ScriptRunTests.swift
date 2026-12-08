@@ -27,7 +27,8 @@ import Foundation
 @Test func functionValuesHaveTheirOwnStackDisplayType() {
     let run = ScriptRun.execute("{<0 10 }>1")
     #expect(run.stack.map(\.kind) == ["function"])
-    #expect(run.stack.map(\.text) == ["<function>"])
+    #expect(run.stack.map(\.text) == ["{<0 >1}"])
+    #expect(run.stack.first?.detail == "10")
     #expect(run.diagnostic == nil)
 }
 
@@ -59,6 +60,19 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func scriptRunSnapshotsRootBindingsAndDefinitions() {
+    let run = ScriptRun.execute("""
+    3 ->threshold
+    {:double<1 2 * }>1
+    {#Animal<#(name:string); {:speak name !print} } Animal
+    """)
+    #expect(run.bindings.contains { $0.name == "threshold" && $0.kind == "number" && $0.text == "3" })
+    #expect(run.types.contains { $0.name == "double" && $0.kind == "function" })
+    #expect(run.types.contains {
+        $0.name == "Animal" && $0.kind == "struct" && $0.members == ["speak"]
+    })
+}
+
 @Test func scriptImportsResolveAgainstTheOpenedFileDirectory() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("sigils-studio-import-\(UUID().uuidString)")
@@ -72,4 +86,40 @@ import Foundation
     let run = ScriptRun.execute("&mathy\n5 !mathy:double", importRoot: directory)
     #expect(run.diagnostic == nil)
     #expect(run.stack.map(\.text) == ["10"])
+}
+
+@Test func runeRunsValidateAndAcceptFrontmatter() {
+    let valid = ScriptRun.execute("---\nauthor: Ada\n---\n42", allowsFrontmatter: true)
+    #expect(valid.diagnostic == nil)
+    #expect(valid.stack.map(\.text) == ["42"])
+    let invalid = ScriptRun.execute("---\nunknown: value\n---\n42", allowsFrontmatter: true)
+    #expect(invalid.diagnostic?.contains("Unknown rune metadata field") == true)
+    #expect(invalid.stack.isEmpty)
+}
+
+@Test func runtimeConsolePreservesRunBindingsAndReportsInteractiveErrors() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let run = await runtime.run("10 ->x")
+    #expect(run.diagnostic == nil)
+    let second = await runtime.evaluate("x 5 +")
+    #expect(second.stack.map(\.text) == ["15"])
+    let failed = await runtime.evaluate("unknown")
+    #expect(failed.diagnostic?.contains("undefined-variable") == true)
+    #expect(failed.stack.map(\.kind) == ["error", "number"])
+    let next = await runtime.evaluate("x")
+    #expect(next.stack.map(\.text).first == "10")
+}
+
+@Test func importOutputIsReturnedAsANotice() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try "\"library output\" !print".write(
+        to: directory.appendingPathComponent("noisy.rune"),
+        atomically: true, encoding: .utf8
+    )
+    let run = ScriptRun.execute("&noisy", importRoot: directory)
+    #expect(run.diagnostic == nil)
+    #expect(run.output.isEmpty)
+    #expect(run.notices.contains("library output"))
 }

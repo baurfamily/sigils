@@ -202,6 +202,289 @@ public struct ExecutionSession: Sendable {
     public var failureLocation: SourceLocation? {
         error.map { SourceLocation(line: $0.line, column: $0.column) }
     }
+
+    public struct ResumableSnapshot: Sendable {
+        public let stack: [Value]
+        public let variables: [String: Value]
+        public let output: String
+        public let error: LanguageError?
+        public let location: SourceLocation?
+        public let callStack: [String]
+        public let sourceURL: URL?
+        public let instruction: Int
+        public let depth: Int
+        public let isFinished: Bool
+    }
+
+    /// Replays an immutable source snapshot to an instruction boundary, including
+    /// instructions nested inside calls. Ordinary interpretation does not use this
+    /// path and keeps its existing execution strategy.
+    public struct ResumableExecutionSession: Sendable {
+        private let source: String
+        private let importRoot: URL?
+        private let sourceURL: URL?
+        private let allowsFrontmatter: Bool
+        public private(set) var snapshot: ResumableSnapshot
+
+        public init(
+            source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
+            allowsFrontmatter: Bool = false
+        ) {
+            self.source = source
+            self.importRoot = importRoot
+            self.sourceURL = sourceURL
+            self.allowsFrontmatter = allowsFrontmatter
+            snapshot = ResumableExecutionSession.replay(
+                source: source, importRoot: importRoot,
+                sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter, goal: .initial
+            )
+        }
+
+        public mutating func stepInto() {
+            snapshot = Self.replay(
+                source: source, importRoot: importRoot, sourceURL: sourceURL,
+                allowsFrontmatter: allowsFrontmatter,
+                goal: .after(
+                    instruction: snapshot.instruction, depth: snapshot.depth, relation: .any
+                )
+            )
+        }
+
+        public mutating func stepOver() {
+            snapshot = Self.replay(
+                source: source, importRoot: importRoot, sourceURL: sourceURL,
+                allowsFrontmatter: allowsFrontmatter,
+                goal: .after(
+                    instruction: snapshot.instruction, depth: snapshot.depth, relation: .sameOrOuter
+                )
+            )
+        }
+
+        public mutating func stepOut() {
+            snapshot = Self.replay(
+                source: source, importRoot: importRoot, sourceURL: sourceURL,
+                allowsFrontmatter: allowsFrontmatter,
+                goal: .after(
+                    instruction: snapshot.instruction, depth: snapshot.depth, relation: .outer
+                )
+            )
+        }
+
+        public mutating func runToLine(_ line: Int) {
+            snapshot = Self.replay(
+                source: source, importRoot: importRoot, sourceURL: sourceURL,
+                allowsFrontmatter: allowsFrontmatter,
+                goal: .line(line, after: snapshot.instruction)
+            )
+        }
+
+        public mutating func continueExecution() {
+            snapshot = Self.replay(
+                source: source, importRoot: importRoot,
+                sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter, goal: .finish
+            )
+        }
+
+        private static func replay(
+            source: String, importRoot: URL?, sourceURL: URL?,
+            allowsFrontmatter: Bool, goal: ReplayGoal
+        ) -> ResumableSnapshot {
+            let trace = DebuggerTrace(goal: goal, sourceURL: sourceURL)
+            return DebuggerTrace.withValue(trace) {
+                executeReplay(
+                    trace: trace, source: source, importRoot: importRoot,
+                    sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
+                )
+            }
+        }
+
+        private static func executeReplay(
+            trace: DebuggerTrace, source: String, importRoot: URL?,
+            sourceURL: URL?, allowsFrontmatter: Bool
+        ) -> ResumableSnapshot {
+            var context = FunctionContext()
+            var parser = Parser(
+                source: source, stack: [], context: context,
+                importBase: importRoot,
+                allowingFrontmatter: allowsFrontmatter, debugging: true
+            )
+            var output = ""
+            var failure: LanguageError?
+            if parser.lexicalError == nil {
+                do {
+                    while let next = parser.nextPosition {
+                        parser.position = next
+                        parser.instructionStart = next
+                        try parser.executeInstructionDebug(output: &output)
+                    }
+                } catch {
+                    if trace.paused == nil { failure = error }
+                }
+            } else {
+                failure = parser.lexicalError
+            }
+            if let paused = trace.paused { return paused }
+            context = parser.context
+            context.collect(stack: parser.stack.values)
+            return ResumableSnapshot(
+                stack: parser.stack.values,
+                variables: parser.variables,
+                output: output,
+                error: failure,
+                location: failure.map { SourceLocation(line: $0.line, column: $0.column) },
+                callStack: failure == nil ? [] : trace.lastCallStack,
+                sourceURL: failure == nil ? sourceURL : trace.lastSourceURL,
+                instruction: trace.instruction,
+                depth: failure == nil ? 0 : trace.lastDepth,
+                isFinished: failure != nil || parser.nextPosition == nil
+            )
+        }
+    }
+
+    enum ReplayRelation: Sendable {
+        case any, sameOrOuter, outer
+    }
+
+    enum ReplayGoal: Sendable {
+        case initial
+        case after(instruction: Int, depth: Int, relation: ReplayRelation)
+        case line(Int, after: Int)
+        case finish
+    }
+
+    final class DebuggerTrace: @unchecked Sendable {
+        private static let threadKey = "Sigils.DebuggerTrace.current"
+        static var current: DebuggerTrace? {
+            Thread.current.threadDictionary[threadKey] as? DebuggerTrace
+        }
+
+        static func withValue<Result>(
+            _ trace: DebuggerTrace, _ operation: () -> Result
+        ) -> Result {
+            let dictionary = Thread.current.threadDictionary
+            let previous = dictionary[threadKey]
+            dictionary[threadKey] = trace
+            defer {
+                if let previous { dictionary[threadKey] = previous }
+                else { dictionary.removeObject(forKey: threadKey) }
+            }
+            return operation()
+        }
+        private var goal: ReplayGoal
+        private var frames: [String] = []
+        private var functionSources: [UUID: URL] = [:]
+        private var sourceStack: [URL?]
+        private(set) var instruction = 0
+        private(set) var paused: ResumableSnapshot?
+        private(set) var lastSourceURL: URL?
+        private(set) var lastCallStack: [String] = []
+        private(set) var lastDepth = 0
+
+        init(goal: ReplayGoal, sourceURL: URL?) {
+            self.goal = goal
+            sourceStack = [sourceURL]
+        }
+
+        fileprivate func visit(
+            parser: Parser, output: String
+        ) throws(LanguageError) {
+            if Task.isCancelled {
+                paused = makeSnapshot(
+                    parser: parser, output: output, location: parser.locations[parser.position],
+                    depth: parser.context.activeCalls.count + frames.count
+                )
+                throw LanguageError(
+                    code: .invalidContext, line: parser.locations[parser.position].line,
+                    column: parser.locations[parser.position].column,
+                    message: "Debugger cancelled"
+                )
+            }
+            instruction += 1
+            let depth = parser.context.activeCalls.count + frames.count
+            let location = parser.locations[parser.position]
+            lastSourceURL = sourceStack.last ?? nil
+            lastCallStack = parser.context.activeCalls.compactMap(\.name) + frames
+            lastDepth = depth
+            let shouldPause: Bool
+            switch goal {
+            case .initial:
+                shouldPause = true
+            case .after(let previous, let previousDepth, let relation):
+                guard instruction > previous else {
+                    shouldPause = false
+                    break
+                }
+                switch relation {
+                case .any: shouldPause = true
+                case .sameOrOuter: shouldPause = depth <= previousDepth
+                case .outer: shouldPause = depth < previousDepth
+                }
+            case .line(let line, let after):
+                shouldPause = instruction > after && depth == 0 && location.line >= line
+            case .finish:
+                shouldPause = false
+            }
+            guard shouldPause else { return }
+            paused = makeSnapshot(
+                parser: parser, output: output, location: location, depth: depth
+            )
+            throw LanguageError(
+                code: .invalidContext, line: location.line, column: location.column,
+                message: "Debugger pause"
+            )
+        }
+
+        private func makeSnapshot(
+            parser: Parser, output: String, location: SourceLocation, depth: Int
+        ) -> ResumableSnapshot {
+            ResumableSnapshot(
+                stack: parser.stack.values,
+                variables: parser.variables,
+                output: output,
+                error: nil,
+                location: location,
+                callStack: parser.context.activeCalls.compactMap(\.name) + frames,
+                sourceURL: sourceStack.last ?? nil,
+                instruction: instruction,
+                depth: depth,
+                isFinished: false
+            )
+        }
+
+        func enterFrame(_ name: String) {
+            frames.append(name)
+        }
+
+        func exitFrame() {
+            _ = frames.popLast()
+        }
+
+        func register(_ function: FunctionValue, sourceURL: URL?) {
+            register(function.identity, sourceURL: sourceURL)
+        }
+
+        func register(_ identity: UUID, sourceURL: URL?) {
+            if let sourceURL { functionSources[identity] = sourceURL }
+        }
+
+        func sourceURL(for function: FunctionValue) -> URL? {
+            functionSources[function.identity]
+        }
+
+        func sourceURL(for identity: UUID) -> URL? {
+            functionSources[identity]
+        }
+
+        var currentSourceURL: URL? { sourceStack.last ?? nil }
+
+        func enterSource(_ sourceURL: URL?) {
+            sourceStack.append(sourceURL)
+        }
+
+        func exitSource() {
+            if sourceStack.count > 1 { sourceStack.removeLast() }
+        }
+    }
     public var nextLocation: SourceLocation? {
         guard error == nil, let position = parser.nextPosition else { return nil }
         return parser.locations[position]
@@ -308,6 +591,7 @@ fileprivate enum PreparedStructCall {
 fileprivate struct Parser: Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
+    let debugging: Bool
     var position = 0
     var stack: EvaluationStack
     var context: FunctionContext
@@ -332,11 +616,13 @@ fileprivate struct Parser: Sendable {
 
     init(
         source: String, stack: [Value], context: FunctionContext,
-        importBase: URL? = nil, scopeID: Int = 0, allowingFrontmatter: Bool = false
+        importBase: URL? = nil, scopeID: Int = 0,
+        allowingFrontmatter: Bool = false, debugging: Bool = false
     ) {
         let sanitized = sanitizeSource(source, allowingFrontmatter: allowingFrontmatter)
         characters = sanitized.characters
         locations = sanitized.locations
+        self.debugging = debugging
         lexicalError = sanitized.error
         self.stack = EvaluationStack(stack)
         self.context = context
@@ -344,7 +630,10 @@ fileprivate struct Parser: Sendable {
         self.scopeID = scopeID
     }
 
-    init(body: FunctionBody, stack: EvaluationStack, context: FunctionContext, scopeID: Int) {
+    init(
+        body: FunctionBody, stack: EvaluationStack, context: FunctionContext,
+        scopeID: Int, debugging: Bool = false
+    ) {
         characters = body.characters
         locations = body.locations
         self.stack = stack
@@ -352,6 +641,7 @@ fileprivate struct Parser: Sendable {
         importBase = body.base
         lexicalError = nil
         self.scopeID = scopeID
+        self.debugging = debugging
     }
 
     var nextPosition: Int? {
@@ -369,6 +659,13 @@ fileprivate struct Parser: Sendable {
             pendingOutput = ""
         }
         try instruction(output: &output)
+    }
+
+    mutating func executeInstructionDebug(
+        output: inout String
+    ) throws(LanguageError) {
+        try ExecutionSession.DebuggerTrace.current?.visit(parser: self, output: output)
+        try executeInstruction(output: &output)
     }
 
     mutating func instruction(output: inout String) throws(LanguageError) {
@@ -752,8 +1049,11 @@ fileprivate struct Parser: Sendable {
             throw error("Computed default call depth exceeds 16 levels", code: .typeError)
         }
         var child = Parser(
-            body: FunctionBody(characters: characters, locations: locations, base: importBase),
-            stack: EvaluationStack([]), context: context, scopeID: scopeID
+            body: FunctionBody(
+                characters: characters, locations: locations, base: importBase
+            ),
+            stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging
         )
         child.structContext = structContext
         defer { context = child.context }
@@ -1211,14 +1511,19 @@ fileprivate struct Parser: Sendable {
             throw self.error("Cannot parse rune metadata")
         }
         context.activeLoads.append(canonical)
+        let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
+        debugger?.enterFrame("module \(name)")
+        debugger?.enterSource(file)
         let rootScope = context.makeScope(bindings: [:], parent: nil)
         var child = Parser(
             source: source, stack: [], context: context,
-            importBase: file.deletingLastPathComponent(), scopeID: rootScope,
-            allowingFrontmatter: true
+            importBase: file.deletingLastPathComponent(),
+            scopeID: rootScope, allowingFrontmatter: true, debugging: debugging
         )
         var libraryOutput = ""
         defer {
+            debugger?.exitFrame()
+            debugger?.exitSource()
             context = child.context
             context.activeLoads.removeLast()
             context.diagnostics += libraryOutput
@@ -1227,7 +1532,8 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.executeInstruction(output: &libraryOutput)
+            if child.debugging { try child.executeInstructionDebug(output: &libraryOutput) }
+            else { try child.executeInstruction(output: &libraryOutput) }
         }
         var table: [String: Value] = [:]
         for exported in child.exportedNames {
@@ -1784,11 +2090,18 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func executeBody(_ range: Range<Int>, output: inout String) throws(LanguageError) {
+        if debugging {
+            ExecutionSession.DebuggerTrace.current?.enterFrame("block")
+        }
+        defer {
+            if debugging { ExecutionSession.DebuggerTrace.current?.exitFrame() }
+        }
         position = range.lowerBound
         while loopTransfer == nil, let next = nextPosition, next < range.upperBound {
             position = next
             instructionStart = next
-            try executeInstruction(output: &output)
+            if debugging { try executeInstructionDebug(output: &output) }
+            else { try executeInstruction(output: &output) }
         }
     }
 
@@ -1912,8 +2225,11 @@ fileprivate struct Parser: Sendable {
         _ configuration: LoopConfiguration, segmentInput: Bool, output: inout String
     ) throws(LanguageError) {
         var child = Parser(
-            body: FunctionBody(characters: characters, locations: locations, base: importBase),
-            stack: EvaluationStack([]), context: context, scopeID: scopeID
+            body: FunctionBody(
+                characters: characters, locations: locations, base: importBase
+            ),
+            stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging
         )
         child.structContext = structContext
         child.controlDepth = controlDepth + 1
@@ -2110,8 +2426,15 @@ fileprivate struct Parser: Sendable {
             throw error("Unterminated struct definition")
         }
         position += 1
-        return StructDefinition(identity: UUID(), name: name, fields: fields, seed: seed,
-                                methods: methods, captured: variables, parentScope: scopeID)
+        let definition = StructDefinition(
+            identity: UUID(), name: name, fields: fields, seed: seed,
+            methods: methods, captured: variables, parentScope: scopeID
+        )
+        ExecutionSession.DebuggerTrace.current?.register(
+            definition.identity,
+            sourceURL: ExecutionSession.DebuggerTrace.current?.currentSourceURL
+        )
+        return definition
     }
 
     mutating func methodOptionContract() throws(LanguageError) -> [StructOption] {
@@ -2348,7 +2671,11 @@ fileprivate struct Parser: Sendable {
                 value = suppliedValue
             } else if let defaultValue = option.defaultValue {
                 let local = context.makeScope(bindings: captured, parent: method.function.parentScope)
-                var parser = Parser(body: defaultValue, stack: EvaluationStack([]), context: context, scopeID: local)
+                var parser = Parser(
+                    body: defaultValue,
+                    stack: EvaluationStack([]), context: context,
+                    scopeID: local, debugging: debugging
+                )
                 parser.structContext = .method(receiver)
                 do {
                     value = try parser.structDefaultValue()
@@ -2416,12 +2743,24 @@ fileprivate struct Parser: Sendable {
             bindings[field.name] = source.fields[.string(field.name)] ?? .null
         }
         let local = context.makeScope(bindings: bindings, parent: definition.parentScope)
-        var seed = Parser(body: definition.seed, stack: EvaluationStack([]), context: context, scopeID: local)
+        let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
+        let definitionURL = debugger?.sourceURL(for: definition.identity)
+        debugger?.enterSource(definitionURL)
+        defer { debugger?.exitSource() }
+        var seed = Parser(
+            body: definition.seed,
+            stack: EvaluationStack([]), context: context,
+            scopeID: local, debugging: debugging
+        )
         seed.structContext = .seed(definition, keepExtras ? source : RecordValue([:]))
         defer { context = seed.context }
         for field in definition.fields where source.fields[.string(field.name)] == nil {
             guard let body = field.defaultValue else { continue }
-            var parser = Parser(body: body, stack: EvaluationStack([]), context: seed.context, scopeID: local)
+            var parser = Parser(
+                body: body,
+                stack: EvaluationStack([]), context: seed.context,
+                scopeID: local, debugging: debugging
+            )
             parser.structContext = seed.structContext
             do {
                 let value = try parser.structDefaultValue()
@@ -2437,7 +2776,8 @@ fileprivate struct Parser: Sendable {
         while let next = seed.nextPosition {
             seed.position = next
             seed.instructionStart = next
-            try seed.executeInstruction(output: &output)
+            if seed.debugging { try seed.executeInstructionDebug(output: &output) }
+            else { try seed.executeInstruction(output: &output) }
         }
         var fields = keepExtras ? source.fields : [:]
         for field in definition.fields {
@@ -2556,7 +2896,7 @@ fileprivate struct Parser: Sendable {
         } else if position < characters.count, characters[position] == ">" {
             throw error("Shared-stack functions do not declare an output count")
         }
-        return FunctionValue(
+        let function = FunctionValue(
             identity: UUID(), name: name, exported: exported, inputs: inputs,
             copiesInputs: copiesInputs,
             outputs: outputs,
@@ -2566,6 +2906,11 @@ fileprivate struct Parser: Sendable {
                                base: importBase),
             captured: variables, parentScope: scopeID
         )
+        ExecutionSession.DebuggerTrace.current?.register(
+            function,
+            sourceURL: ExecutionSession.DebuggerTrace.current?.currentSourceURL
+        )
+        return function
     }
 
     mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
@@ -2606,17 +2951,24 @@ fileprivate struct Parser: Sendable {
         let childScope = context.makeScope(bindings: bindings, parent: function.parentScope)
         protectMethodFields(in: childScope, structContext: structContext)
         context.activeCalls.append(function)
-        var child = Parser(body: function.body, stack: childStack, context: context, scopeID: childScope)
+        let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
+        debugger?.enterSource(debugger?.sourceURL(for: function))
+        var child = Parser(
+            body: function.body, stack: childStack, context: context,
+            scopeID: childScope, debugging: debugging
+        )
         child.structContext = structContext
         defer {
             context = child.context
             context.activeCalls.removeLast()
+            debugger?.exitSource()
             if case .shared = function.inputs { stack = child.stack }
         }
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.executeInstruction(output: &output)
+            if child.debugging { try child.executeInstructionDebug(output: &output) }
+            else { try child.executeInstruction(output: &output) }
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
     }
@@ -2812,7 +3164,9 @@ fileprivate struct Parser: Sendable {
             base: importBase
         )
         var child = Parser(
-            body: body, stack: EvaluationStack([]), context: context, scopeID: scopeID
+            body: body,
+            stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging
         )
         child.structContext = structContext
         var output = ""
@@ -2823,7 +3177,8 @@ fileprivate struct Parser: Sendable {
         while let next = child.nextPosition {
             child.position = next
             child.instructionStart = next
-            try child.executeInstruction(output: &output)
+            if child.debugging { try child.executeInstructionDebug(output: &output) }
+            else { try child.executeInstruction(output: &output) }
         }
         guard !child.stack.values.isEmpty else {
             throw error("Interpolation must produce one result", code: .stackUnderflow)
@@ -2939,7 +3294,8 @@ fileprivate struct Parser: Sendable {
                     : contentLocations,
                 base: importBase
             ),
-            stack: EvaluationStack([]), context: context, scopeID: scopeID
+            stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging
         )
         child.structContext = structContext
         do {

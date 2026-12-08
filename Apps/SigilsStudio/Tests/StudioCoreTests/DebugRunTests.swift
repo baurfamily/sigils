@@ -126,3 +126,57 @@ import Foundation
     #expect(run.result.diagnostic == nil)
     #expect(run.result.stack.map(\.text) == ["10"])
 }
+
+@Test func studioDebugSessionStepsContinuesAndRunsToCursor() async {
+    let session = StudioDebugSession(source: "1 2 +\n3 *\n!print", importRoot: nil)
+    var snapshot = await session.snapshot()
+    #expect(snapshot.nextLine == 1)
+    snapshot = await session.step()
+    snapshot = await session.step()
+    snapshot = await session.step()
+    #expect(snapshot.nextLine == 2)
+    #expect(snapshot.result.stack.map(\.text) == ["3"])
+    snapshot = await session.runToLine(3)
+    #expect(snapshot.nextLine == 3)
+    #expect(snapshot.result.stack.map(\.text) == ["9"])
+    snapshot = await session.continueExecution()
+    #expect(snapshot.isFinished)
+    #expect(snapshot.result.output == "9\n")
+}
+
+@Test func studioDebugSessionRetainsFailureSnapshot() async {
+    let session = StudioDebugSession(source: "1 + 2\n3", importRoot: nil)
+    let snapshot = await session.continueExecution()
+    #expect(snapshot.isFinished)
+    #expect(snapshot.failureLine == 1)
+    #expect(snapshot.result.diagnostic?.contains("stack-underflow") == true)
+    #expect(snapshot.result.stack.map(\.text) == ["1"])
+}
+
+@Test func studioDebugSessionAcceptsRuneFrontmatter() async {
+    let session = StudioDebugSession(
+        source: "---\nauthor: Ada\n---\n42",
+        importRoot: nil,
+        allowsFrontmatter: true
+    )
+    let snapshot = await session.continueExecution()
+    #expect(snapshot.result.diagnostic == nil)
+    #expect(snapshot.result.stack.map(\.text) == ["42"])
+}
+
+@Test func studioDebugSessionStepsIntoAndOutOfCalls() async {
+    let session = StudioDebugSession(
+        source: "{:double<1 2 * }>1\n4 !double\n1 +",
+        importRoot: nil
+    )
+    var snapshot = await session.step()
+    snapshot = await session.step()
+    snapshot = await session.stepInto()
+    #expect(snapshot.callStack == ["double"])
+    #expect(snapshot.nextLine == 1)
+    #expect(snapshot.result.stack.map(\.text) == ["4"])
+    snapshot = await session.stepOut()
+    #expect(snapshot.callStack.isEmpty)
+    #expect(snapshot.nextLine == 3)
+    #expect(snapshot.result.stack.map(\.text) == ["8"])
+}

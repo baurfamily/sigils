@@ -1,18 +1,24 @@
 &:collections
 
 // Prices are integer cents so the total does not depend on decimal rounding.
-{#LineItem<#(name:string, quantity:integer~, unitCents:integer)
+{#LineItem<#(
+    name:string,
+    quantity:integer~,
+    unitCents:integer,
+    category:string~
+  )
   quantity~1 ->quantity
+  category~"general" ->category
 ;
   {:lineTotal quantity unitCents *}
-  {:describe
-    .self^@"category" ~"general" ->category
-    "{{name}} x{{quantity}}: {{quantity unitCents *}} cents ({{category}})" !print
+  {:description
+    "{{name}} x{{quantity}}: {{quantity unitCents *}} cents ({{category}})"
   }
+  {:describe !!description !print }
 }
 
-// These are ordinary records: direct method calls prepare them without
-// dropping the optional category, which is not part of the LineItem contract.
+// These ordinary records are prepared as LineItem values for method dispatch.
+// The optional category uses the contract's "general" seed default when absent.
 | #(name: "Pens", quantity: 3, unitCents: 125, category: "office")
   #(name: "Notebook", unitCents: 525)
   #(name: "Folders", quantity: 2, unitCents: 200, category: "office")
@@ -24,7 +30,7 @@ items (->item item !describe)
 items !collections:map%{<1 !lineTotal }>1 !collections:sum ->total
 "Total: {{total}} cents" !print
 
-// A cast creates a typed snapshot with only fields in the contract.
+// An explicit cast creates another typed value from the same contract fields.
 items^@0 ->source
 LineItem#source ->typed
 "Source category: {{source.category}}" !print

@@ -81,7 +81,7 @@ func recursiveMethodsRespectDepthLimits(call: String) throws {
     Folders x2: 400 cents (office)
     Total: 1300 cents
     Source category: office
-    Cast category lookup: not retained
+    Cast category lookup: office
 
     """),
     ("service-directory", """

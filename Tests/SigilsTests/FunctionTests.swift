@@ -65,6 +65,24 @@ import Testing
     #expect(interpreter.variables["read"] == nil)
 }
 
+@Test func functionDescriptionsIncludeTheirInputAndOutputShape() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {:shared
+      1
+    }
+    {:private<1
+      2
+    }>1
+    {:many<2
+      3 4
+    }>| 
+    """)
+    #expect(interpreter.variables["shared"]?.description == "{… …}")
+    #expect(interpreter.variables["private"]?.description == "{<1 >1}")
+    #expect(interpreter.variables["many"]?.description == "{<2 >|}")
+}
+
 @Test func callableAliasesShareIdentityButDifferentFactoriesDoNot() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("{<0 {<0 1 }>1 }>1 ->factory !factory ->first first ->alias !factory ->second")

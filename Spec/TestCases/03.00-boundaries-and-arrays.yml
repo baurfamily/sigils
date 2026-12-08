@@ -18,9 +18,10 @@
 name: a bare count preserves a bounded stack segment
 confidence: high
 code: |
-  99 | 10 20 30 #
+  99 | 10 20 30 # |>segment
+  segment
 output:
-stack: [99, 10, 20, 30, 3]
+stack: [99, [10, 20, 30, 3]]
 ---
 name: a bare count counts the whole stack without a boundary
 confidence: high
@@ -32,9 +33,10 @@ stack: [10, 20, 30, 3]
 name: an empty bounded segment has count zero
 confidence: high
 code: |
-  99 | #
+  99 | # |>segment
+  segment
 output:
-stack: [99, 0]
+stack: [99, [0]]
 ---
 name: a named array can be counted without pushing the array
 confidence: high
@@ -86,7 +88,7 @@ name: retained extra struct instance fields participate in count
 confidence: high
 code: |
   {#Pet<#(name:string);
-    {:identity .self}>1
+    {:identity<0 .self}>1
   }
   #(name: "Milo", color: "brown") !identity ->pet
   #pet

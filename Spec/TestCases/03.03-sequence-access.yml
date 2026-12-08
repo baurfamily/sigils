@@ -87,6 +87,23 @@ code: |
 output:
 stack: ["e", "right"]
 ---
+name: sequence index can be computed by a bracketed expression
+confidence: high
+code: |
+  2 ->index
+  | 10 20 30 |<^@[index - 1]
+output:
+stack: [20]
+---
+name: sequence index expression failure preserves its source
+confidence: high
+code: |
+  2 ->index
+  99 | 10 20 30 |<^@[index + 1.5]
+output:
+error: invalid-stack-index
+stack: [99, [10, 20, 30]]
+---
 name: sequence selection consumes only the selected source value
 confidence: high
 commentary: |

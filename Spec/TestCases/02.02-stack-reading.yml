@@ -85,6 +85,37 @@ code: |
 output:
 stack: [10, 20, 30, 10]
 ---
+name: a bracketed numeric expression supplies a stack index
+confidence: high
+code: |
+  2 ->depth
+  10 20 30 40 @[depth - 1]
+output:
+stack: [10, 20, 40, 30]
+---
+name: a bracketed numeric expression can supply a copied stack index
+confidence: high
+code: |
+  2 ->depth
+  10 20 30 40 ?@[depth - 1]
+output:
+stack: [10, 20, 30, 40, 30]
+---
+name: a bracketed index expression must produce a whole number
+confidence: high
+code: |
+  10 20 30 @[1 + 0.5]
+error: invalid-stack-index
+stack: [10, 20, 30]
+---
+name: a bracketed index expression that coerces to boolean is not numeric
+confidence: high
+code: |
+  1 ->depth
+  10 20 30 @[depth]
+error: invalid-stack-index
+stack: [10, 20, 30]
+---
 name: indexed move composes with ordinary storage
 confidence: high
 code: |

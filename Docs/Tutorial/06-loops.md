@@ -62,7 +62,8 @@ The prefix 99 stays outside the selected segment.
 
 The closing annotation tells the loop what to keep:
 
-- no annotation / `>0` — discard
+- no annotation — carry everything and publish values directly on the caller stack
+- `>0` — discard
 - `>1` — carry and return one ordinary value
 - `>N` — carry the top N values
 - `>|` — retain all working values as a collection result
@@ -304,6 +305,19 @@ with no label continues when true and exits the current loop when false.
 
 That unlabeled form is useful as the loop's stopping test. A labeled form is
 useful for a positive continue condition, especially with nested loops.
+
+Repetition loops can also initialize their private working stack once:
+
+```sigils
+(* 0;
+  ?->current
+  ?[current < 10]
+  ?@0 1 +
+)>1
+```
+
+The seed runs before the first test. Labeled and ordinary restarts execute the
+body again without rerunning the seed.
 
 Labels matter most when loops are nested:
 

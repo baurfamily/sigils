@@ -69,7 +69,7 @@ is not supported.
 A struct names a field contract and can prepare omitted inputs in a seed:
 
 ```sigils
-{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+{#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
   paws~legs ->paws
 ;
   {:report sound !print paws !print}
@@ -81,9 +81,12 @@ dog !report
 ```
 
 The seed runs between the contract and `;`. Without a seed, the separator can
-be omitted and the remaining body contains only method definitions. A postfix `~` permits an omitted
-input, and `~4` supplies a default; any omitted typed field must be initialized
-before the seed finishes. `string`, `integer`, and `boolean` are supported field
+be omitted and the remaining body contains only method definitions. A prefix
+`~` on a field name permits that key to be omitted, while a postfix `~4`
+permits omission and supplies a default. Thus `~paws:integer` expects the seed
+to initialize `paws`, and `legs:integer~4` supplies `4` before the seed runs.
+Any omitted typed field must be initialized before the seed finishes. A bare
+trailing `~` is invalid. `string`, `integer`, and `boolean` are supported field
 types. A supplied `.null` is not a valid value for these types.
 
 `Mammal#(sound)` is shorthand for `#(sound) !Mammal`. If `attributes` is a

@@ -1,13 +1,81 @@
-# Designer review cases; loop initialization is not implemented yet.
+# Designer review cases for collection and repetition loop initialization.
 # A top-level ; separates once-only initialization from the repeated body.
-# Select the source first, then run initialization on the private working stack,
-# even for empty input. No source element is supplied until initialization ends.
+# Collection loops select the source first, then run initialization on the
+# private working stack, even for empty input. No source element is supplied
+# until initialization ends. Repetition loops begin directly with initialization.
 # Push each element above the carried state and apply the existing iteration
 # carry contract. On empty input, apply the final return contract to initial state.
 # Parentheses introduce no lexical scope; initialization uses ordinary bindings.
 # No ; means no initialization phase: existing unseeded cases remain unchanged.
-# Repetition-loop initialization, label restart interactions, multiple separators,
-# and ~ defaulting semantics are outside this first case set.
+# A repetition seed runs exactly once; labeled and ordinary restarts re-enter
+# the repeated body without rerunning it. Multiple separators and ~ defaulting
+# semantics remain outside this case set.
+---
+name: repetition seed supplies initial carry state
+confidence: high
+commentary: |
+  The seed starts the private stack with 0. Omitting > carries the complete
+  working stack and publishes 0 through 2 directly when the pre-test stops.
+code: |
+  (* 0;
+    ?->current
+    ?[current < 2]
+    ?@0 1 +
+  )
+output:
+stack: [0, 1, 2]
+---
+name: repetition seed can supply one fixed accumulator
+confidence: high
+commentary: |
+  Each step copies the current accumulator before adding, while >1 prunes the
+  older value. The final test-false step still carries and returns 10.
+code: |
+  (* 0;
+    ?->current
+    ?[current < 10]
+    ?@0 1 +
+  )>1
+output:
+stack: [10]
+---
+name: repetition collection output includes the seed in sequence order
+confidence: high
+code: |
+  (* 0;
+    ?->current
+    ?[current < 9]
+    ?@0 1 +
+  )>|
+output:
+stack: [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]
+---
+name: a false pre-test returns seeded repetition state
+confidence: high
+code: |
+  (* 7;
+    ?[.false]
+  )
+output:
+stack: [7]
+---
+name: labeled repetition restart does not rerun the seed
+confidence: high
+commentary: |
+  The label restarts only the repeated body. A separate false unlabeled test
+  ends the second pass after demonstrating that the seed marker runs once.
+code: |
+  0 ->visits
+  (*:again
+    "seed" !print
+    7;
+    visits 1 + ->visits
+    ?[visits < 2]:again
+    ?[.false]
+  )
+  visits
+output: "seed"
+stack: [7, 2]
 ---
 name: seeded array reduction supplies the first arithmetic operand
 confidence: high
@@ -20,7 +88,7 @@ output:
 stack: [99, 6]
 ---
 name: seeded reduction returns its initial value for an empty array
-confidence: high
+confidence: medium
 commentary: |
   Initialization runs even though no body iterations occur. Its 0 satisfies
   >1 without changing the unseeded empty-loop output-shortfall rule.

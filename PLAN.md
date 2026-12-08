@@ -833,7 +833,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   next element above retained working values, execute the body, then `)>N` retains
   only the top N values and discards the rest. `)>|` retains everything. These are
   carried inputs to the next step, not a separately emitted result history.
-  No annotation or `)>0` retains nothing. At completion, fixed counts return
+  No annotation retains and publishes everything directly; `)>0` retains nothing.
+  At completion, fixed counts return
   those values directly; collection returns package an array for ordinary loops
   or a bounded result segment for marked loops, including empty result markers.
   An enclosing closure can select a different final return count.
@@ -849,8 +850,9 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   initialization, and initializer errors preserve earlier effects but return no
   partial working values. Multiple initial values need no tuple wrapper.
   No separator preserves unseeded behavior, including empty fixed-return shortfall.
-  Repetition-loop initialization, labeled restarts, and multiple separators
-  remain outside this first initialization case set.
+  Repetition loops use the same once-only prefix. Restarting a repetition loop
+  executes the repeated body without rerunning its seed. Multiple separators
+  remain unsupported.
 - `~` defaulting is implemented for empty current segments and explicit nulls.
   Other values, including zero/false, empty strings/arrays, and stored errors,
   remain present. Boundaries survive, and only the top explicit null is replaced.
@@ -1119,6 +1121,23 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Spreading signatures between the opening definition and trailing return annotation
   may make tooling and error messages harder. Consider alternatives in discussion,
   without changing the proposed syntax prematurely.
+- **Low-confidence future idea — callable cardinality:** counting a callable with
+  `#function` could return a four-tuple `(inputCount, outputCount, optionCount,
+  callbackCount)` rather than exposing a full reflective signature. Fixed
+  contracts contribute integers; zero means none. A shared or bounded contract
+  has no finite cardinality, with `.inf` currently preferred conceptually to
+  `.null` for that position. This would keep the operation in the `#` counting
+  family without promising reflection over types, names, defaults, or callback
+  signatures. The idea intentionally treats shared `{...}` stacks and `<|`/`>|`
+  collections alike for count purposes even though their ownership semantics
+  differ. Before implementation, settle how `.inf` exists as a language value
+  (or choose a dedicated cardinality marker), its arithmetic/equality/printing
+  behavior, whether method options are counted by declaration fields, and whether
+  callback count means declarations or some future optional/overload expansion.
+  Examples to revisit: `#test` as `(1, 2, 0, 0)`, `#process` as
+  `(.inf, .inf, 0, 0)`, and a one-input/zero-output callable with one option and
+  one callback as `(1, 0, 1, 1)`. No executable spec or runtime behavior is
+  approved yet.
 - Adjacent symbol operators can become ambiguous as more double-character forms are
   added. Establish a tokenization policy using approved examples.
 - Multiline REPL input will become necessary for functions/loops. The current REPL

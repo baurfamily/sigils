@@ -58,6 +58,14 @@ code: |
 output:
 stack: [30, 10, 20]
 ---
+name: insertion accepts a bracketed numeric gap expression
+confidence: medium
+code: |
+  2 ->gap
+  10 20 30 ->?@[gap + 1]
+output:
+stack: [30, 10, 20]
+---
 name: insertion preserves null destination data
 confidence: medium
 code: |

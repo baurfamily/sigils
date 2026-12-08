@@ -2,6 +2,48 @@ import Foundation
 import Testing
 @testable import Sigils
 
+@Test func loopsWithoutOutputAnnotationsPublishAllWorkingValues() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99 | 1 2 3 |< (->element element element *)
+    """)
+    #expect(interpreter.stack == [
+        .number(99), .number(1), .number(4), .number(9),
+    ])
+}
+
+@Test func repetitionSeedsRunOnceAndParticipateInCarry() throws {
+    var interpreter = Interpreter()
+    let output = try interpreter.execute("""
+    0 ->visits
+    (*:again
+      "seed" !print
+      0;
+      visits 1 + ->visits
+      ?->current
+      ?[current < 2]
+      ?@0 1 +
+      ?[visits < 2]:again
+      ?[.false]
+    )>1
+    visits
+    """)
+    #expect(output == "seed\n")
+    #expect(interpreter.stack == [.number(2), .number(2)])
+}
+
+@Test func repetitionTestsCanInspectTheirPrivateStack() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    (*
+      0;
+      ?@0 1 +
+      ?[?@0 < 10]
+    )>1
+    """)
+    #expect(interpreter.stack == [.number(10)])
+}
+
 @Test func loopFailuresPreserveBindingsAndConsumeTheWholeSelectedSource() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("99 | 1 2")
@@ -124,7 +166,7 @@ import Testing
         999
         ?[n < 3]:outer
         ?[.false]
-      )
+      )>0
       ?[.false]
     )>1
     """)

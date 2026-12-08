@@ -380,7 +380,14 @@ Failed operations preserve their operands.
 Both variables hold `.true`; the last expression pushes `3`.
 Brackets allow exactly one binary operation, with explicit nesting for compound
 expressions and no precedence rules. Operands may be literals, scoped variable
-reads, or nested expressions. Calls and `@` reads inside brackets are not supported.
+reads, nested expressions, or non-consuming `?@index` stack peeks. Calls and
+consuming `@index` movement inside brackets are not supported.
+
+`#` reports cardinality without consuming its source. Bare `#` counts the
+nearest bounded stack segment, while `#name` counts a named array, tuple,
+record, struct instance, struct type, or string. Strings count graphemes.
+`#(...)` remains record construction, so count a constructed record as
+`#(...) #`; `##(...)` is intentionally invalid.
 Parsed binary expressions share the postfix operation evaluator without exposing
 intermediate values on the caller stack; source text is not arbitrarily reordered.
 
@@ -666,8 +673,9 @@ writes. Caller values outside the selected source remain untouched.
 
 Direct loop nesting within a function is limited to 32 as a runtime stack-safety guard.
 Source-preserving loops, labeled collection restarts, initialization-time control
-transfers, repetition initialization, and multiple initialization separators are
-not supported. Unknown/duplicate active labels and cross-function jumps are
+transfers, and multiple initialization separators are not supported.
+Repetition initialization runs once before the repeated body; restart transfers
+do not rerun the seed. Unknown/duplicate active labels and cross-function jumps are
 syntax errors; labels cannot cross function calls. Collection carry cannot
 contain unclosed private boundaries.
 
@@ -843,7 +851,7 @@ undesigned.
 Named structs describe typed field contracts:
 
 ```sigils
-{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+{#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
   paws~legs ->paws
 ;
   {:report sound !print paws !print}
@@ -853,7 +861,9 @@ Mammal#(sound) ->animal
 animal !report
 ```
 
-The seed initializes omitted inputs before a struct is usable. Field types are
+`~paws:integer` permits the `paws` key to be omitted, while
+`legs:integer~4` permits omission and supplies `4` as its initial value. The
+seed initializes omitted inputs before a struct is usable. Field types are
 `string`, `integer`, and `boolean`; supplied null or incorrectly typed values
 raise `argument-error`, and fields left unset by the seed raise
 `initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop

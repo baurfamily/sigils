@@ -57,6 +57,12 @@ entries upward from the bottom. After `@2`, the stack is `20 30 10`.
 leaves `10 20 30 10`.
 
 The `@` mnemonic is direct: select the value **at** a position.
+An index may also be computed with an attached bracketed expression:
+
+```sigils
+2 ->depth
+10 20 30 @[depth - 1]
+```
 
 ## Boundaries protect stack access
 

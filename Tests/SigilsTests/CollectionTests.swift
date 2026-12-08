@@ -91,6 +91,14 @@ func recursiveMethodsRespectDepthLimits(call: String) throws {
     Equivalent route keys: .true
 
     """),
+    ("route-manifest", """
+    Depot / south / 20m
+    Library / north / 15m
+    Park / west / 8m
+    Market / east / 12m
+    Visited 4 stops
+
+    """),
 ])
 func recordsAndStructsSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     let root = URL(fileURLWithPath: #filePath)
@@ -408,6 +416,59 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     """)
     #expect(interpreter.stack.count == 1)
     #expect(interpreter.evaluate("Animal#()").error?.code == .undefinedVariable)
+}
+
+@Test func structOptionalKeysUsePrefixTilde() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Animal<#(name:string, ~legs:integer)
+      legs~4 ->legs
+    ;}
+    Animal#(name: "Milo").legs
+    """)
+    #expect(interpreter.stack == [.number(4)])
+}
+
+@Test func cardinalitySupportsSegmentsBindingsTypesAndGraphemes() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99 | 10 20 30 #
+    | 5 6 |>items
+    #items
+    #"Aé👋"
+    {#Pet<#(name:string, ~age:integer)
+      age~0 ->age
+    ;}
+    Pet#(name: "Milo") ->pet
+    #pet #Pet
+    """)
+    #expect(interpreter.stack == [
+        .number(99), .boundary, .number(10), .number(20), .number(30),
+        .number(3), .number(2), .number(3), .number(2), .number(2),
+    ])
+}
+
+@Test func invalidStructOptionalSyntaxIsRejected() {
+    var interpreter = Interpreter()
+    let invalidContracts = [
+        "{#Animal<#(legs:integer~)}",
+        "{#Article<#(category:~string~\"general\")}",
+        "{#Article<#(~category:~string~\"general\")}",
+    ]
+    for source in invalidContracts {
+        #expect(interpreter.evaluate(source).error?.code == .syntaxError)
+    }
+}
+
+@Test func optionalMethodOptionsWithoutDefaultsRequireInitialization() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {#Stats<#(score:integer);
+      {:passes#(~threshold:integer)<0 [score >= threshold] }>1
+    }
+    Stats#(score: 80) !passes
+    """)
+    #expect(result.error?.code == .initializationError)
 }
 
 @Test func structConstructionWorksInRecordExpressionsAndShortCircuits() throws {

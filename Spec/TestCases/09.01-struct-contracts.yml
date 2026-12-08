@@ -2,9 +2,18 @@
 # All cases are medium confidence and enforced. The examples extend the
 # brainstorming syntax:
 # Within the struct declaration, field names declare fields rather than read
-# bindings. field:type~ marks an input that may be omitted and initialized by
-# the seed; field:type~value supplies an input default; ->field assigns a seed
-# field. Backslash is left undefined for possible future uses.
+# bindings. ~field:type marks an input that may be omitted and initialized by
+# the seed; field:type~value also permits omission and supplies an input default.
+# The seed always begins with a typed concrete-value model: an omitted input is
+# temporarily null, and every field must hold a value of its declared type when
+# the seed completes. ->field assigns a seed field.
+#
+# The leading ~ belongs to the key and the trailing ~ belongs to its initial
+# fallback. field:type~ is therefore invalid; use ~field:type when no fallback
+# is wanted. field:~type is reserved for a future optional value type and is not
+# implemented. Because struct fields are immutable, field:~type~value and
+# ~field:~type~value are explicitly invalid: once defaulted, a field cannot
+# retain an optional value. Backslash is left undefined for possible future uses.
 # A top-level ; separates a seed from methods. Without it, there is no seed
 # and the body contains only method definitions; the body may also be empty.
 # Semicolons inside nested constructs and strings are not separators.
@@ -28,10 +37,35 @@
 # Invalid supplied fields propose argument-error; other error categories remain
 # provisional.
 ---
+name: a bare trailing tilde does not mark a struct field optional
+confidence: medium
+code: |
+  {#Mammal<#(sound:string, paws:integer~)}
+output:
+error: syntax-error
+---
+name: an optional value type cannot have a struct default
+confidence: medium
+commentary: |
+  Optional value types are reserved for a future feature. A concrete default
+  makes this combination contradictory for an immutable field, so the syntax
+  is explicitly invalid rather than left for later interpretation.
+code: |
+  {#Article<#(category:~string~"general")}
+output:
+error: syntax-error
+---
+name: an optional key with an optional value type cannot have a struct default
+confidence: medium
+code: |
+  {#Article<#(~category:~string~"general")}
+output:
+error: syntax-error
+---
 name: explicit cast fills an omitted typed field in the seed
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark") !Mammal
@@ -41,7 +75,7 @@ stack: [{"struct:Mammal": {sound: "Bark", legs: 4, paws: 4}}]
 name: an explicitly supplied typed field is not replaced by the seed
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", legs: 3, paws: 2) !Mammal ->animal
@@ -52,7 +86,7 @@ stack: [3, 2]
 name: a seed can compute a field from another supplied field
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", legs: 3) !Mammal ->animal
@@ -67,7 +101,7 @@ commentary: |
   document and is sugar for #(sound: "Bark", legs: 3) !Mammal. This case
   does not specify factory selection.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   Mammal#(sound: "Bark", legs: 3)
@@ -81,7 +115,7 @@ commentary: |
   record does not change it, and casting still drops fields outside the
   contract from the resulting struct.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", color: "brown") ->attributes
@@ -97,7 +131,7 @@ commentary: |
   Mammal#(sound) constructs the same record as #(sound) before casting; the
   shorthand reads the existing sound binding rather than the whole record.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   "Bark" ->sound
@@ -111,7 +145,7 @@ commentary: |
   The input record can use existing expression, tuple, array, and nested-record
   forms. Extra fields are removed by the explicit cast, not by record creation.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   2 ->base
@@ -128,7 +162,7 @@ commentary: |
   struct with the same completed fields compare equal regardless of their
   construction form; equality across different struct types remains undecided.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   "Bark" ->sound
@@ -142,7 +176,7 @@ stack: [true, true, true]
 name: same-type structs with different fields are unequal
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   Mammal#(sound: "Bark") #(sound: "Meow") !Mammal ==
@@ -152,7 +186,7 @@ stack: [false]
 name: named construction and explicit casting produce the same typed fields
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     "seed" !print
     paws~legs ->paws
   ;}
@@ -169,7 +203,7 @@ stack:
 name: named construction and explicit casting both drop extra fields
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   Mammal#(sound: "Bark", color: "brown")
@@ -182,7 +216,7 @@ stack:
 name: named construction rejects an explicitly null integer input
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   Mammal#(sound: "Bark", paws: .null)
@@ -192,7 +226,7 @@ error: argument-error
 name: named construction rejects an uninitialized typed field
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~)}
+  {#Mammal<#(sound:string, ~paws:integer)}
   Mammal#(sound: "Bark")
 output:
 error: initialization-error
@@ -230,7 +264,7 @@ stack: []
 name: an empty seed may still use the separator
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~);}
+  {#Mammal<#(sound:string, ~paws:integer);}
   Mammal#(sound: "Bark")
 output:
 error: initialization-error
@@ -238,7 +272,7 @@ error: initialization-error
 name: a seed must end with a top-level separator
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
+  {#Mammal<#(sound:string, ~paws:integer)
     paws~4 ->paws
   }
 output:
@@ -247,7 +281,7 @@ error: syntax-error
 name: a semicolon in a seed string does not end the seed
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
+  {#Mammal<#(sound:string, ~paws:integer)
     "setting; paws" !print
     paws~4 ->paws
   ;
@@ -265,7 +299,7 @@ commentary: |
   A supplied null is not treated as an omitted input or silently replaced by
   the seed.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", paws: .null) !Mammal
@@ -278,7 +312,7 @@ commentary: |
   Like an explicit null, a supplied value of the wrong type is an invalid
   argument.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", paws: "four") !Mammal
@@ -291,7 +325,7 @@ commentary: |
   This is structural coercion, not a factory that constructs the required
   field from different inputs. The error category is provisional.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(legs: 4) !Mammal
@@ -305,7 +339,7 @@ commentary: |
   with a missing or null integer field. The failed initialization is reported
   separately from an invalid supplied argument.
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
+  {#Mammal<#(sound:string, ~paws:integer)
   ;}
   #(sound: "Bark") !Mammal
 output:
@@ -314,7 +348,7 @@ error: initialization-error
 name: a seed cannot finish with a value of the wrong field type
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
+  {#Mammal<#(sound:string, ~paws:integer)
     "four" ->paws
   ;}
   #(sound: "Bark") !Mammal
@@ -324,7 +358,7 @@ error: type-error
 name: direct method dispatch prepares an omitted field before the method runs
 confidence: medium
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;
     {:report paws !print}
@@ -340,7 +374,7 @@ commentary: |
   The empty expected output asserts that the method body does not run. It does
   not decide the caller stack or side effects of a failing seed.
 code: |
-  {#Mammal<#(sound:string, paws:integer~)
+  {#Mammal<#(sound:string, ~paws:integer)
     paws~4 ->paws
   ;
     {:report "method ran" !print}
@@ -355,7 +389,7 @@ commentary: |
   .self provides access to the prepared receiver. The method is declared by
   only one struct, so this case does not choose a collision rule.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;
     {:report paws !print .self^@"color" !print}
@@ -372,7 +406,7 @@ commentary: |
   Strict field access distinguishes a dropped key from a key retained with a
   null value. The original source record is not changed by the cast.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     paws~legs ->paws
   ;}
   #(sound: "Bark", color: "brown") ->source
@@ -390,7 +424,7 @@ commentary: |
   The printed seed marker observes both preparations; the final lookup shows
   that the original record was not filled in by either call.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     "seed" !print
     paws~legs ->paws
   ;
@@ -588,7 +622,7 @@ commentary: |
   Omitted typed inputs may be null during the seed. A later .self read sees
   the initialized value, while an earlier saved value remains unchanged.
 code: |
-  {#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+  {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     .self ->before
     paws~legs ->paws
     [before.paws == .null] !print
@@ -606,7 +640,7 @@ commentary: |
   The receiver has an uninitialized integer field, so the method must not
   run. initialization-error is proposed for this broken struct definition.
 code: |
-  {#Thing<#(value:integer~)
+  {#Thing<#(~value:integer)
     .self !report
     7 ->value
   ;

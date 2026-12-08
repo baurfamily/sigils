@@ -833,7 +833,8 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   next element above retained working values, execute the body, then `)>N` retains
   only the top N values and discards the rest. `)>|` retains everything. These are
   carried inputs to the next step, not a separately emitted result history.
-  No annotation or `)>0` retains nothing. At completion, fixed counts return
+  No annotation retains and publishes everything directly; `)>0` retains nothing.
+  At completion, fixed counts return
   those values directly; collection returns package an array for ordinary loops
   or a bounded result segment for marked loops, including empty result markers.
   An enclosing closure can select a different final return count.
@@ -849,8 +850,9 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   initialization, and initializer errors preserve earlier effects but return no
   partial working values. Multiple initial values need no tuple wrapper.
   No separator preserves unseeded behavior, including empty fixed-return shortfall.
-  Repetition-loop initialization, labeled restarts, and multiple separators
-  remain outside this first initialization case set.
+  Repetition loops use the same once-only prefix. Restarting a repetition loop
+  executes the repeated body without rerunning its seed. Multiple separators
+  remain unsupported.
 - `~` defaulting is implemented for empty current segments and explicit nulls.
   Other values, including zero/false, empty strings/arrays, and stored errors,
   remain present. Boundaries survive, and only the top explicit null is replaced.

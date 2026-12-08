@@ -1789,7 +1789,7 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func expressionOperand(
-        depth: Int, allowFields: Bool = true
+        depth: Int, allowFields: Bool = true, allowStackPeek: Bool = false
     ) throws(LanguageError) -> ParsedExpression {
         guard depth < 128 else { throw error("Expression nesting exceeds 128 levels") }
         skipWhitespace()
@@ -1828,7 +1828,7 @@ fileprivate struct Parser: Sendable {
                 expression = .reference(name, scopeDepth, start)
             }
         } else {
-            expression = .literal(try scalar(), start)
+            expression = .literal(try scalar(allowStackPeek: allowStackPeek), start)
         }
         while allowFields, position < characters.count, characters[position] == "." {
             let fieldStart = position
@@ -1963,7 +1963,7 @@ fileprivate struct Parser: Sendable {
     mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
         let start = position
         position += 1
-        let left = try expressionOperand(depth: depth + 1)
+        let left = try expressionOperand(depth: depth + 1, allowStackPeek: true)
         skipWhitespace()
         if position < characters.count, characters[position] == "]" {
             position += 1
@@ -1971,7 +1971,7 @@ fileprivate struct Parser: Sendable {
         }
         let operationStart = position
         let operation = try binaryOperation()
-        let right = try expressionOperand(depth: depth + 1)
+        let right = try expressionOperand(depth: depth + 1, allowStackPeek: true)
         skipWhitespace()
         guard position < characters.count, characters[position] == "]" else {
             throw error("A bracketed expression requires one binary operation or one coercion operand")
@@ -2182,8 +2182,8 @@ fileprivate struct Parser: Sendable {
             case "{", "[", "(":
                 cursor = try balancedEnd(from: cursor) + 1
             case ";":
-                guard separator == nil, !repeating else {
-                    throw error("Only one collection-loop initialization separator is supported")
+                guard separator == nil else {
+                    throw error("Only one loop initialization separator is supported")
                 }
                 separator = cursor
                 cursor += 1
@@ -2192,7 +2192,7 @@ fileprivate struct Parser: Sendable {
             }
         }
         position = end + 1
-        var returns: FunctionValue.FunctionOutputs = .fixed(0)
+        var returns: FunctionValue.FunctionOutputs = .shared
         if position < characters.count, characters[position] == ">" {
             position += 1
             if position < characters.count, characters[position] == "|" {
@@ -2262,7 +2262,11 @@ fileprivate struct Parser: Sendable {
             child.loopTransfer = nil
         }
         try child.retainLoopValues(configuration.returns, at: configuration.savedStart)
-        try returnValues(child.stack, outputs: configuration.returns, segmentOutput: segmentInput)
+        if case .shared = configuration.returns {
+            stack.append(contentsOf: child.stack.values)
+        } else {
+            try returnValues(child.stack, outputs: configuration.returns, segmentOutput: segmentInput)
+        }
     }
 
     // Keep batch parsing and slicing temporaries off the recursive loop execution frame.
@@ -3084,8 +3088,16 @@ fileprivate struct Parser: Sendable {
         }
     }
 
-    mutating func scalar() throws(LanguageError) -> Value {
+    mutating func scalar(allowStackPeek: Bool = false) throws(LanguageError) -> Value {
         guard position < characters.count else { throw error("Expected a value") }
+        if allowStackPeek, position + 1 < characters.count,
+           characters[position] == "?", characters[position + 1] == "@" {
+            position += 1
+            guard case .scalar(let index) = try stackIndexSelector() else {
+                throw error("Bracketed stack inspection requires a scalar index", code: .typeError)
+            }
+            return stack[try stackPosition(index, count: stack.count)]
+        }
         if characterStartsWithQuote(characters[position]) {
             return .string(try stringLiteral())
         }

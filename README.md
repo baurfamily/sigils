@@ -380,7 +380,8 @@ Failed operations preserve their operands.
 Both variables hold `.true`; the last expression pushes `3`.
 Brackets allow exactly one binary operation, with explicit nesting for compound
 expressions and no precedence rules. Operands may be literals, scoped variable
-reads, or nested expressions. Calls and `@` reads inside brackets are not supported.
+reads, nested expressions, or non-consuming `?@index` stack peeks. Calls and
+consuming `@index` movement inside brackets are not supported.
 Parsed binary expressions share the postfix operation evaluator without exposing
 intermediate values on the caller stack; source text is not arbitrarily reordered.
 
@@ -666,8 +667,9 @@ writes. Caller values outside the selected source remain untouched.
 
 Direct loop nesting within a function is limited to 32 as a runtime stack-safety guard.
 Source-preserving loops, labeled collection restarts, initialization-time control
-transfers, repetition initialization, and multiple initialization separators are
-not supported. Unknown/duplicate active labels and cross-function jumps are
+transfers, and multiple initialization separators are not supported.
+Repetition initialization runs once before the repeated body; restart transfers
+do not rerun the seed. Unknown/duplicate active labels and cross-function jumps are
 syntax errors; labels cannot cross function calls. Collection carry cannot
 contain unclosed private boundaries.
 

@@ -113,10 +113,16 @@ explicit nesting rather than precedence:
 [[1 + 2] * 3]        // valid: each bracket has one operation
 ```
 
-Operands may be literals, binding reads, or other bracketed expressions. Calls
-and stack access such as `@0` are not currently allowed inside brackets. A
-single operand has a special meaning: it explicitly coerces that value to a
+Operands may be literals, binding reads, other bracketed expressions, or
+non-consuming `?@index` stack peeks. Calls and consuming stack movement such
+as `@0` are not allowed inside brackets. This keeps expression evaluation from
+changing the stack and leaves a single stable view for every operand.
+A single operand has a special meaning: it explicitly coerces that value to a
 boolean.
+
+```sigils
+10 20 [?@0 + ?@1]  // leaves 10 20, then pushes 30
+```
 
 ```sigils
 [0]       // .false

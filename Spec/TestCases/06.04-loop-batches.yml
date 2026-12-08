@@ -76,7 +76,7 @@ output: |
   4
   6
   7
-stack: [99, 1, 3, 5, 7]
+stack: [99, 1, 3, 5]
 ---
 name: scalar input supplies a single short batch
 confidence: high

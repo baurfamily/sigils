@@ -18,7 +18,8 @@ commentary: |
   working stack and publishes 0 through 2 directly when the pre-test stops.
 code: |
   (* 0;
-    ?[?@0 < 2]
+    ?->current
+    ?[current < 2]
     ?@0 1 +
   )
 output:
@@ -31,7 +32,8 @@ commentary: |
   older value. The final test-false step still carries and returns 10.
 code: |
   (* 0;
-    ?[?@0 < 10]
+    ?->current
+    ?[current < 10]
     ?@0 1 +
   )>1
 output:
@@ -41,7 +43,8 @@ name: repetition collection output includes the seed in sequence order
 confidence: high
 code: |
   (* 0;
-    ?[?@0 < 9]
+    ?->current
+    ?[current < 9]
     ?@0 1 +
   )>|
 output:

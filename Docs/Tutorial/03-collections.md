@@ -79,6 +79,13 @@ produce `"h"` and `"e"`.
 
 This differs intentionally from live-stack `@0`, which selects the stack top.
 The `^` first changes the context from stack indexing to sequence indexing.
+As with stack access, an attached bracketed expression may compute the numeric
+sequence index:
+
+```sigils
+2 ->index
+| 10 20 30 |<^@[index - 1]
+```
 
 ## Unicode is grapheme-aware
 

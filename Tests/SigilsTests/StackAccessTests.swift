@@ -35,6 +35,21 @@ import Testing
     }
 }
 
+@Test func computedSelectorsWorkForStackAndSequenceAccess() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    2 ->depth
+    10 20 30 40 @[depth - 1]
+    10 20 30 40 ?@[depth - 1]
+    | 5 6 7 |<^@[depth - 1]
+    """)
+    #expect(interpreter.stack == [
+        .number(10), .number(20), .number(40), .number(30),
+        .number(10), .number(20), .number(30), .number(40),
+        .number(30), .number(6),
+    ])
+}
+
 @Test(arguments: [
     ("->?@0", [10.0, 20, 30]),
     ("->?@1", [10.0, 20, 30]),

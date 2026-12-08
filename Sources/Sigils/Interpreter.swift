@@ -1265,6 +1265,8 @@ fileprivate struct Parser: Sendable {
         if isIdentifierStart(characters[position]) || characters[position] == ":" {
             let reference = try scopedName()
             value = try variable(named: reference.name, in: reference.scope)
+        } else if characters[position] == "[" {
+            value = try evaluateExpression(expressionOperand(depth: 0))
         } else if characters[position] == "(" {
             value = try tupleLiteral(depth: 0)
         } else {

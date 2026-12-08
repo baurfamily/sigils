@@ -120,6 +120,18 @@ changing the stack and leaves a single stable view for every operand.
 A single operand has a special meaning: it explicitly coerces that value to a
 boolean.
 
+A bracketed numeric expression can also supply an attached selector index:
+
+```sigils
+2 ->depth
+10 20 30 40 @[depth - 1]
+| 10 20 30 |<^@[depth - 1]
+```
+
+The expression must produce a finite whole number. A one-operand bracket such
+as `[depth]` is boolean coercion, so use `[depth - 0]` when the index itself
+should be computed from a binding.
+
 ```sigils
 10 20 [?@0 + ?@1]  // leaves 10 20, then pushes 30
 ```

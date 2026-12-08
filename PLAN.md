@@ -1121,6 +1121,23 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Spreading signatures between the opening definition and trailing return annotation
   may make tooling and error messages harder. Consider alternatives in discussion,
   without changing the proposed syntax prematurely.
+- **Low-confidence future idea — callable cardinality:** counting a callable with
+  `#function` could return a four-tuple `(inputCount, outputCount, optionCount,
+  callbackCount)` rather than exposing a full reflective signature. Fixed
+  contracts contribute integers; zero means none. A shared or bounded contract
+  has no finite cardinality, with `.inf` currently preferred conceptually to
+  `.null` for that position. This would keep the operation in the `#` counting
+  family without promising reflection over types, names, defaults, or callback
+  signatures. The idea intentionally treats shared `{...}` stacks and `<|`/`>|`
+  collections alike for count purposes even though their ownership semantics
+  differ. Before implementation, settle how `.inf` exists as a language value
+  (or choose a dedicated cardinality marker), its arithmetic/equality/printing
+  behavior, whether method options are counted by declaration fields, and whether
+  callback count means declarations or some future optional/overload expansion.
+  Examples to revisit: `#test` as `(1, 2, 0, 0)`, `#process` as
+  `(.inf, .inf, 0, 0)`, and a one-input/zero-output callable with one option and
+  one callback as `(1, 0, 1, 1)`. No executable spec or runtime behavior is
+  approved yet.
 - Adjacent symbol operators can become ambiguous as more double-character forms are
   added. Establish a tokenization policy using approved examples.
 - Multiline REPL input will become necessary for functions/loops. The current REPL

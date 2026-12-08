@@ -254,6 +254,14 @@ stack: [99, 42]
 ---
 name: reverse early exit still consumes the whole selected segment
 confidence: high
+commentary: |
+  `|(` selects the segment from 1 through 7 and reverses its traversal because
+  the batch width is negative. The first batch is therefore [1, 2, 3, 4, 5],
+  in that bottom-first order. Its first instruction immediately stops the loop,
+  so 6 and 7 are never supplied to the body. The 99 below the selected segment
+  remains, and unrestricted output publishes the stopped batch's five untouched
+  values. Whole-segment consumption is proven by 6 and 7 not remaining as
+  caller-stack input after the loop exits.
 code: |
   99 | 1 2 3 4 5 6 7 |(<-5 ?[.false])
 output:

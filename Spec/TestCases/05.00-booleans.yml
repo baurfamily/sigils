@@ -217,7 +217,14 @@ error: syntax-error
 output:
 stack: [99]
 ---
-name: bracketed stack reads are outside the first pass
+name: bracketed expressions can inspect stack values without consuming them
+confidence: high
+code: |
+  10 20 [?@0 + ?@1]
+output:
+stack: [10, 20, 30]
+---
+name: bracketed expressions cannot move stack values
 confidence: high
 code: |
   99 [@0]

@@ -99,7 +99,8 @@ an error from missing dot access. Key existence checking is not yet provided.
 Structs declare named contracts with `string`, `integer`, and `boolean`
 fields. In `{#Mammal<#(sound:string, legs:integer~4); }`, `sound` is required
 and `legs` may be omitted and defaults to `4`. An omitted typed field without a
-default must be initialized by the seed before `;`.
+default uses prefix notation, as in `~paws:integer`, and must be initialized by
+the seed before `;`. A bare trailing `~` is invalid.
 `Mammal#(sound: "Bark")` and `#(sound: "Bark") !Mammal` construct the same
 typed value; a bound record also works as `Mammal#attributes`. Explicit casts
 drop extra keys, while direct method dispatch preserves them in `.self`.

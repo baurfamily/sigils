@@ -843,7 +843,7 @@ undesigned.
 Named structs describe typed field contracts:
 
 ```sigils
-{#Mammal<#(sound:string, legs:integer~4, paws:integer~)
+{#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
   paws~legs ->paws
 ;
   {:report sound !print paws !print}
@@ -853,7 +853,9 @@ Mammal#(sound) ->animal
 animal !report
 ```
 
-The seed initializes omitted inputs before a struct is usable. Field types are
+`~paws:integer` permits the `paws` key to be omitted, while
+`legs:integer~4` permits omission and supplies `4` as its initial value. The
+seed initializes omitted inputs before a struct is usable. Field types are
 `string`, `integer`, and `boolean`; supplied null or incorrectly typed values
 raise `argument-error`, and fields left unset by the seed raise
 `initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop

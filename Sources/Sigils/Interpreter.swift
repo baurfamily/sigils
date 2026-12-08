@@ -2446,7 +2446,12 @@ fileprivate struct Parser: Sendable {
         skipWhitespace()
         var fields: [StructOption] = []
         while position < characters.count, characters[position] != ")" {
-            guard isIdentifierStart(characters[position]) else {
+            var optional = false
+            if position < characters.count, characters[position] == "~" {
+                optional = true
+                position += 1
+            }
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
                 throw error("A struct field requires a name")
             }
             let fieldName = identifier()
@@ -2461,29 +2466,29 @@ fileprivate struct Parser: Sendable {
                 throw error("A field requires a type")
             }
             let typeName = identifier()
-            var optional = false
             var defaultValue: FunctionBody?
             if position < characters.count, characters[position] == "~" {
                 optional = true
                 position += 1
                 skipWhitespace()
-                if position < characters.count, characters[position] != ",", characters[position] != ")" {
-                    let start = position
-                    while position < characters.count, characters[position] != ",", characters[position] != ")" {
-                        if characterStartsWithQuote(characters[position]) {
-                            guard let end = quotedLiteralEnd(in: characters, from: position) else {
-                                throw error("Unterminated string in struct default")
-                            }
-                            position = end + 1
-                        } else if characters[position] == "(" || characters[position] == "["
-                                    || characters[position] == "{" {
-                            position = try balancedEnd(from: position) + 1
-                        } else {
-                            position += 1
-                        }
-                    }
-                    defaultValue = body(from: start, to: position)
+                guard position < characters.count, characters[position] != ",", characters[position] != ")" else {
+                    throw error("A struct default requires one value expression")
                 }
+                let start = position
+                while position < characters.count, characters[position] != ",", characters[position] != ")" {
+                    if characterStartsWithQuote(characters[position]) {
+                        guard let end = quotedLiteralEnd(in: characters, from: position) else {
+                            throw error("Unterminated string in struct default")
+                        }
+                        position = end + 1
+                    } else if characters[position] == "(" || characters[position] == "["
+                                || characters[position] == "{" {
+                        position = try balancedEnd(from: position) + 1
+                    } else {
+                        position += 1
+                    }
+                }
+                defaultValue = body(from: start, to: position)
             }
             fields.append(StructOption(name: fieldName, typeName: typeName,
                                        optional: optional, defaultValue: defaultValue))

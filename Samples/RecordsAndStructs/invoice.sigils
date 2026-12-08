@@ -3,9 +3,9 @@
 // Prices are integer cents so the total does not depend on decimal rounding.
 {#LineItem<#(
     name:string,
-    quantity:integer~,
+    ~quantity:integer,
     unitCents:integer,
-    category:string~
+    ~category:string
   )
   quantity~1 ->quantity
   category~"general" ->category

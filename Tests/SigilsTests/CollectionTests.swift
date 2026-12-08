@@ -410,6 +410,40 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     #expect(interpreter.evaluate("Animal#()").error?.code == .undefinedVariable)
 }
 
+@Test func structOptionalKeysUsePrefixTilde() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    {#Animal<#(name:string, ~legs:integer)
+      legs~4 ->legs
+    ;}
+    Animal#(name: "Milo").legs
+    """)
+    #expect(interpreter.stack == [.number(4)])
+}
+
+@Test func invalidStructOptionalSyntaxIsRejected() {
+    var interpreter = Interpreter()
+    let invalidContracts = [
+        "{#Animal<#(legs:integer~)}",
+        "{#Article<#(category:~string~\"general\")}",
+        "{#Article<#(~category:~string~\"general\")}",
+    ]
+    for source in invalidContracts {
+        #expect(interpreter.evaluate(source).error?.code == .syntaxError)
+    }
+}
+
+@Test func optionalMethodOptionsWithoutDefaultsRequireInitialization() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {#Stats<#(score:integer);
+      {:passes#(~threshold:integer)<0 [score >= threshold] }>1
+    }
+    Stats#(score: 80) !passes
+    """)
+    #expect(result.error?.code == .initializationError)
+}
+
 @Test func structConstructionWorksInRecordExpressionsAndShortCircuits() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("""

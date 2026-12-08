@@ -19,6 +19,7 @@ change meaning when separated or combined.
 | <code>&#124;!</code> | <code>&#124; 1 2 &#124;!sum</code> | call with a stack segment |
 | `^` | `"hello"^` | expose/raise a value into its sequence components |
 | `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
+| `#` | `1 2 3 #`, `#items`, `#"hello"` | count a stack segment, composite value, or string |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |

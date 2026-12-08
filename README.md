@@ -382,6 +382,12 @@ Brackets allow exactly one binary operation, with explicit nesting for compound
 expressions and no precedence rules. Operands may be literals, scoped variable
 reads, nested expressions, or non-consuming `?@index` stack peeks. Calls and
 consuming `@index` movement inside brackets are not supported.
+
+`#` reports cardinality without consuming its source. Bare `#` counts the
+nearest bounded stack segment, while `#name` counts a named array, tuple,
+record, struct instance, struct type, or string. Strings count graphemes.
+`#(...)` remains record construction, so count a constructed record as
+`#(...) #`; `##(...)` is intentionally invalid.
 Parsed binary expressions share the postfix operation evaluator without exposing
 intermediate values on the caller stack; source text is not arbitrarily reordered.
 

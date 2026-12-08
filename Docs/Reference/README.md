@@ -54,6 +54,7 @@ handlebars.
 | `&& \|\|` | strict boolean operators |
 | `[left op right]` | isolated infix expression |
 | `[value]` | explicit boolean coercion |
+| `#` / `#name` | count the active stack segment or a named composite/string |
 | `->name` | consume/store |
 | `?->name` | copy/store |
 | `@index` | move stack entry to top; `0` is the top |

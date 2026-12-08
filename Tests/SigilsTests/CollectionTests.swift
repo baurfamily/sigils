@@ -421,6 +421,25 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     #expect(interpreter.stack == [.number(4)])
 }
 
+@Test func cardinalitySupportsSegmentsBindingsTypesAndGraphemes() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("""
+    99 | 10 20 30 #
+    | 5 6 |>items
+    #items
+    #"Aé👋"
+    {#Pet<#(name:string, ~age:integer)
+      age~0 ->age
+    ;}
+    Pet#(name: "Milo") ->pet
+    #pet #Pet
+    """)
+    #expect(interpreter.stack == [
+        .number(99), .boundary, .number(10), .number(20), .number(30),
+        .number(3), .number(2), .number(3), .number(2), .number(2),
+    ])
+}
+
 @Test func invalidStructOptionalSyntaxIsRejected() {
     var interpreter = Interpreter()
     let invalidContracts = [

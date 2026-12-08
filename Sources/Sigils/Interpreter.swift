@@ -769,8 +769,12 @@ fileprivate struct Parser: Sendable {
             let expression = try bracketedExpression(depth: 0)
             stack.append(try evaluateExpression(expression))
         case "#":
-            let expression = try recordExpression(depth: 0)
-            stack.append(try evaluateExpression(expression))
+            if position + 1 < characters.count, characters[position + 1] == "(" {
+                let expression = try recordExpression(depth: 0)
+                stack.append(try evaluateExpression(expression))
+            } else {
+                try cardinality()
+            }
         case "{":
             if position + 1 < characters.count, characters[position + 1] == "#" {
                 let definition = try structDefinition()
@@ -1188,6 +1192,43 @@ fileprivate struct Parser: Sendable {
                 for position in positions.sorted(by: >) { stack.remove(at: position) }
             }
             stack.append(contentsOf: values)
+        }
+    }
+
+    mutating func cardinality() throws(LanguageError) {
+        position += 1
+        let count: Int
+        if position < characters.count {
+            if position + 1 < characters.count,
+               characters[position] == "#", characters[position + 1] == "(" {
+                throw error("Count and record construction require separate instructions")
+            }
+            if isIdentifierStart(characters[position]) || characters[position] == ":" {
+                let reference = try scopedName()
+                count = try cardinality(of: variable(named: reference.name, in: reference.scope))
+            } else if characterStartsWithQuote(characters[position]) {
+                count = try cardinality(of: .string(stringLiteral()))
+            } else if !characters[position].isWhitespace {
+                throw error("Attach count to a name or string, or use bare # for a stack segment")
+            } else {
+                count = stack.segmentCount
+            }
+        } else {
+            count = stack.segmentCount
+        }
+        stack.append(.number(Double(count)))
+    }
+
+    func cardinality(of value: Value) throws(LanguageError) -> Int {
+        switch value {
+        case .array(let values): return values.count
+        case .tuple(let values): return values.count
+        case .record(let record): return record.fields.count
+        case .structure(let structure): return structure.fields.fields.count
+        case .structType(let definition): return definition.fields.count
+        case .string(let string): return string.count
+        case .number, .boolean, .null, .function, .error, .boundary, .module:
+            throw error("Count requires a string or composite value", code: .typeError)
         }
     }
 

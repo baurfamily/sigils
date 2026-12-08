@@ -1,0 +1,53 @@
+// Models a small delivery route manifest: the dispatcher maintains a catalog of
+// stops, while the day's route is stored separately as an ordered list of
+// one-based catalog numbers. The program resolves that route, supplies a default
+// dwell time for stops without one, and prints the resulting visit plan.
+
+// A route order is separate from the stop records it refers to.
+{#Stop<#(
+    name:string,
+    zone:string,
+    ~minutes:integer
+  )
+  // Omitted minutes begin as null and are initialized by the seed.
+  minutes~15 ->minutes
+;
+  {:describe "{{name}} / {{zone}} / {{minutes}}m" !print}
+}
+
+// Route positions use the one-based stop numbers from a real manifest.
+| 3 1 4 2 |>order
+
+| #(name: "Library", zone: "north")
+  #(name: "Market", zone: "east", minutes: 12)
+  #(name: "Depot", zone: "south", minutes: 20)
+  #(name: "Park", zone: "west", minutes: 8)
+|>stops
+
+// #order reads the stored array's cardinality without changing the binding.
+#order ->total
+
+// The repetition seed provides the zero-based iterator. The first ?[...] is
+// the loop condition, as in a C-style for loop, and the repeated body ends by
+// incrementing that iterator.
+(*
+  0;
+  ?[?@0 < total]
+
+  // `order^@...` first reads order onto the stack as the selection source.
+  // ?@1 therefore sees the iterator below that temporary array copy, while
+  // `- 0` keeps this a numeric bracket expression rather than boolean coercion.
+  order^@[?@1 - 0] ->rank
+
+  // The manifest contains one-based stop numbers, but sequences use zero-based
+  // indexes. Computing the selector keeps that conversion explicit.
+  stops^@[rank - 1] ->stop
+
+  // Direct dispatch prepares the ordinary stop record as a Stop instance for
+  // this method call. The omitted Library minutes field receives the seed's 15.
+  stop !describe
+
+  ?@0 1 +
+)>1 ->visited
+
+"Visited {{visited}} stops" !print

@@ -91,6 +91,14 @@ func recursiveMethodsRespectDepthLimits(call: String) throws {
     Equivalent route keys: .true
 
     """),
+    ("route-manifest", """
+    Depot / south / 20m
+    Library / north / 15m
+    Park / west / 8m
+    Market / east / 12m
+    Visited 4 stops
+
+    """),
 ])
 func recordsAndStructsSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     let root = URL(fileURLWithPath: #filePath)

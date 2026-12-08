@@ -63,11 +63,12 @@ code: |
 output:
 stack: [[6, 7]]
 ---
-name: batch values are discarded by the default carry contract
+name: omitted output annotation carries remaining batch values
 confidence: high
 commentary: |
-  Printing consumes only the top of each batch. The remaining batch values
-  are discarded, not supplied again as unread source.
+  Printing consumes only the top of each batch. Omitting > retains the remaining
+  first value from every batch and publishes them separately on the caller stack.
+  Those retained values do not become additional unread source values.
 code: |
   99 | 1 2 3 4 5 6 7 |< (<2 !print)
 output: |
@@ -75,7 +76,7 @@ output: |
   4
   6
   7
-stack: [99]
+stack: [99, 1, 3, 5, 7]
 ---
 name: scalar input supplies a single short batch
 confidence: high
@@ -136,7 +137,7 @@ confidence: high
 code: |
   99 | 1 2 3 4 5 6 7 |(<5 ?[.false])
 output:
-stack: [99]
+stack: [99, 7, 6, 5, 4, 3]
 ---
 name: batch failures return no partial results and consume unread source
 confidence: high
@@ -256,7 +257,7 @@ confidence: high
 code: |
   99 | 1 2 3 4 5 6 7 |(<-5 ?[.false])
 output:
-stack: [99]
+stack: [99, 1, 2, 3, 4, 5]
 ---
 name: negative zero is invalid before selecting the source
 confidence: high

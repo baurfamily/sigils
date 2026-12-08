@@ -3,8 +3,9 @@
 # |(...) consumes the nearest segment, or whole stack, visiting top-to-bottom.
 # Unread source elements are isolated from the iteration's working stack.
 # Each element is pushed above retained working values; parentheses add no scope.
-# No annotation or >0 discards working values after each iteration.
-# >N carries only the top N values; >| carries everything.
+# Omitting > carries and returns the whole private working stack directly.
+# >0 discards all working values; >N carries only the top N values.
+# >| carries everything and packages it for return.
 # At completion, >N returns N values directly; >| packages an array for (...)
 # or a bounded result segment for |(...). Collect segment results to check markers.
 # Explicit seeding and source-preserving loops remain outside this first case set.
@@ -147,15 +148,16 @@ code: |
 output:
 stack: [1, 2, 3]
 ---
-name: loops discard working values by default
+name: omitted output annotation publishes all carried working values
 confidence: high
 commentary: |
-  Each body computes a square, but no carry annotation retains it. Successful
-  body computations do not implicitly become caller-stack results.
+  Omitting > applies no output restriction. Earlier results remain in the
+  private working stack and are published directly after the final iteration.
+  The caller's unrelated 99 is never part of that working stack.
 code: |
   99 | 1 2 3 |< (->element element element *)
 output:
-stack: [99]
+stack: [99, 1, 4, 9]
 ---
 name: explicit zero carry discards every iteration result
 confidence: high

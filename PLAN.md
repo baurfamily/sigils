@@ -1001,6 +1001,22 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Separate named options from named primary inputs. A future primary-input
   signature such as `<(str)` still needs its own declaration grammar and
   binding/evaluation rules.
+- A possible future `#(key:type, optionalKey:)` construct is a record shape
+  rather than a record value. Untyped entries express key presence without a
+  value or type constraint. Shapes could select/project fields more clearly
+  than parallel string arrays, for example `record^@#(bar:, baz:)`, and could
+  also describe structural matching, dispatch clauses, and subtraction by key.
+  Define first-class shape values, access failure, ordering, nesting, optional
+  fields, and whether a shape can also be used to construct from matching
+  bindings before implementing any of these operations.
+- The related notation `:string` for "this is a type named string" is not
+  authorized. It would require reversing the current meanings of colon and
+  dot: parent/root binding reads (`:x`, `::x`) would become dot paths (`.x`,
+  `..x`), while literals such as `.true` would become `:true`. This has a Unix
+  path mnemonic but is a broad breaking migration across literals, scope
+  lookup, qualified module calls, field labels, field access, editor
+  highlighting, documentation, and all examples. Consider it only in a dedicated
+  pre-1.0 token migration discussion, not as part of record-shape design.
 - Font/style printing is a syntax illustration, not approval for rich-text
   console output or a change to the portable plain-text `!print` built-in.
 

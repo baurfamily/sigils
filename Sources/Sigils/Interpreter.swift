@@ -595,6 +595,12 @@ fileprivate enum PreparedStructCall {
 }
 
 fileprivate struct Parser: Sendable {
+    private static let parseNumberIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C001"
+    )!
+    private static let tryParseNumberIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C002"
+    )!
     let characters: [Character]
     let locations: [SourceLocation]
     let debugging: Bool
@@ -853,6 +859,9 @@ fileprivate struct Parser: Sendable {
                     code: .typeError
                 )
             }
+        }
+        if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
+            return preparedFunction.outputs
         }
         try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
                    structContext: isSelfCall ? structContext : nil)
@@ -1686,6 +1695,20 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "numbers" {
+            let key = "native:numbers"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "parse": .function(nativeNumberFunction(named: "parse", kind: .parseNumber)),
+                    "tryParse": .function(nativeNumberFunction(named: "tryParse", kind: .tryParseNumber)),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         var roots: [URL] = []
         if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
             roots.append(URL(fileURLWithPath: override))
@@ -1700,6 +1723,22 @@ fileprivate struct Parser: Sendable {
             }
         }
         throw error("Cannot resolve system library :\(name)", code: .nameLookupError)
+    }
+
+    func nativeNumberFunction(
+        named name: String, kind: FunctionValue.NativeFunction
+    ) -> FunctionValue {
+        let identity = switch kind {
+        case .parseNumber: Self.parseNumberIdentity
+        case .tryParseNumber: Self.tryParseNumberIdentity
+        }
+        return FunctionValue(
+            identity: identity, name: name, exported: true,
+            inputs: .fixed(1), copiesInputs: false, outputs: .fixed(1),
+            options: nil, optionsPrepared: false, callback: nil,
+            body: FunctionBody(characters: [], locations: []),
+            captured: [:], parentScope: lexicalRoot()
+        )
     }
 
     /// Resolves name.rune before the folder name/: the file wins and the
@@ -3263,6 +3302,88 @@ fileprivate struct Parser: Sendable {
             else { try child.executeInstruction(output: &output) }
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
+    }
+
+    mutating func invokeNativeIfNeeded(
+        _ function: FunctionValue, segmentInput: Bool
+    ) throws(LanguageError) -> Bool {
+        guard let native = nativeFunction(for: function.identity) else { return false }
+        guard !segmentInput, let input = stack.last else {
+            throw error("Function needs one input value", code: .stackUnderflow)
+        }
+        guard case .string(let text) = input else {
+            throw error("\(function.name ?? "Native function") requires a string",
+                        code: .typeError)
+        }
+
+        let number = parseFiniteNumber(text)
+        switch native {
+        case .parseNumber:
+            guard let number else {
+                throw error("Cannot parse \(String(reflecting: text)) as a finite number",
+                            code: .argumentError)
+            }
+            _ = stack.removeLast()
+            stack.append(.number(number))
+        case .tryParseNumber:
+            _ = stack.removeLast()
+            stack.append(number.map(Value.number) ?? .null)
+        }
+        return true
+    }
+
+    func nativeFunction(for identity: UUID) -> FunctionValue.NativeFunction? {
+        if identity == Self.parseNumberIdentity { return .parseNumber }
+        if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
+        return nil
+    }
+
+    func parseFiniteNumber(_ text: String) -> Double? {
+        let trimmed = trimASCIIWhitespace(text)
+        let bytes = Array(trimmed.utf8)
+        var cursor = 0
+        if cursor < bytes.count, bytes[cursor] == 43 || bytes[cursor] == 45 { cursor += 1 }
+        let integerStart = cursor
+        while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+        guard cursor > integerStart else { return nil }
+        if cursor < bytes.count, bytes[cursor] == 46 {
+            cursor += 1
+            let fractionStart = cursor
+            while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+            guard cursor > fractionStart else { return nil }
+        }
+        if cursor < bytes.count, bytes[cursor] == 101 || bytes[cursor] == 69 {
+            cursor += 1
+            if cursor < bytes.count, bytes[cursor] == 43 || bytes[cursor] == 45 { cursor += 1 }
+            let exponentStart = cursor
+            while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+            guard cursor > exponentStart else { return nil }
+        }
+        guard cursor == bytes.count, let number = Double(trimmed), number.isFinite else {
+            return nil
+        }
+        return number
+    }
+
+    func trimASCIIWhitespace(_ text: String) -> String {
+        var start = text.startIndex
+        var end = text.endIndex
+        while start < end, isASCIIWhitespace(text[start]) {
+            start = text.index(after: start)
+        }
+        while end > start {
+            let previous = text.index(before: end)
+            guard isASCIIWhitespace(text[previous]) else { break }
+            end = previous
+        }
+        return String(text[start..<end])
+    }
+
+    func isASCIIWhitespace(_ character: Character) -> Bool {
+        character.unicodeScalars.count == 1
+            && character.unicodeScalars.first.map { scalar in
+                scalar.value == 9 || (11...13).contains(scalar.value) || scalar.value == 32
+            } == true
     }
 
     mutating func protectMethodFields(in scope: Int, structContext: StructExecutionContext?) {

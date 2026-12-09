@@ -45,7 +45,7 @@ code: |
   "12px" !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["12px"]
 ---
 name: parse rejects empty and whitespace-only text
 confidence: low
@@ -54,7 +54,7 @@ code: |
   "   " !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["   "]
 ---
 name: parse rejects multiple decimal points and invalid exponent forms
 confidence: low
@@ -63,7 +63,7 @@ code: |
   "1.2.3" !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["1.2.3"]
 ---
 name: parse rejects platform special values
 confidence: low
@@ -72,7 +72,7 @@ code: |
   "NaN" !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["NaN"]
 ---
 name: parse rejects infinity
 confidence: low
@@ -81,7 +81,7 @@ code: |
   "Infinity" !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["Infinity"]
 ---
 name: parse rejects values outside the finite Double range
 confidence: low
@@ -90,7 +90,7 @@ code: |
   "1e309" !numbers:parse
 output:
 error: argument-error
-stack:
+stack: ["1e309"]
 ---
 name: parse requires a string input
 confidence: low

@@ -41,6 +41,11 @@ public struct FunctionValue: Hashable, Sendable {
         let outputs: FunctionOutputs
     }
 
+    internal enum NativeFunction: Hashable, Sendable {
+        case parseNumber
+        case tryParseNumber
+    }
+
     public var signature: String {
         let input = switch inputs {
         case .shared: "…"

@@ -1,0 +1,25 @@
+&:collections
+&:numbers
+
+file://readings.txt !open#(mode: "read") ->input
+input !readLines ->lines
+input !close
+
+lines !collections:map%{<1 !numbers:parse }>1 ->readings
+
+readings !collections:length ->count
+readings !collections:sum ->total
+total count / ->average
+
+file://numeric-statistics.txt !open#(mode: "write") ->output
+| "Reading statistics"
+  "count={{count}}"
+  "sum={{total}}"
+  "average={{average}}"
+  output
+|!writeLines
+output !close
+
+file://numeric-statistics.txt !open#(mode: "read") ->report
+report !read !print
+report !close

@@ -894,6 +894,18 @@ such as `| "one" "two" output |!writeLines` writes the selected values with line
 endings and returns no value. Relative paths resolve against the executing file
 or REPL working directory.
 
+The `numbers` system rune provides strict native conversion from strings:
+
+```sigils
+&:numbers
+"12.5e2" !numbers:parse
+"not a number" !numbers:tryParse
+```
+
+`parse` accepts a complete finite decimal number, including an optional sign
+and exponent, and reports `argument-error` for invalid text. `tryParse` follows
+the same grammar but returns `.null` for invalid or out-of-range text.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.

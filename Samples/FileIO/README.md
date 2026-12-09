@@ -15,3 +15,14 @@ swift run sigils run Samples/FileIO/line-statistics.sigils
 ```
 
 Relative file URIs resolve beside the executing source file.
+
+`numeric-statistics.sigils` demonstrates the same file flow with parsed numeric
+data:
+
+```sh
+swift run sigils run Samples/FileIO/numeric-statistics.sigils
+```
+
+It converts line text with `numbers:parse`, then computes the count, total, and
+average. A production parser could instead use `numbers:tryParse` to retain or
+report malformed lines.

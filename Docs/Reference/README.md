@@ -221,7 +221,6 @@ preconditions, including callbacks, validate.
 - ordinary string escapes
 - regex and additional string escape/raw forms
 - struct factories, static methods, and method collision rules
-- structured named call arguments
 - multiple/optional callbacks
 - module spill/selective imports
 - tail-call optimization and arbitrary recursion depth

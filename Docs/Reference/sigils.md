@@ -23,7 +23,7 @@ change meaning when separated or combined.
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
-| `#` on a method | `!passes#(threshold: 75)` | supply a method's named options |
+| `#` on a call | `!passes#(threshold: 75)` | supply a function or method's named options |
 | `{}` | `{ 1 2 + }` | capture executable text as a callable value |
 | `{:name` | `{:double<1 2 * }>1` | exported root definition |
 | `<N` | `{<2 + }>1` | take N private inputs |
@@ -62,4 +62,6 @@ change meaning when separated or combined.
 - `|!` selects caller segments; `!` selects ordinary top inputs.
 - `%` at a call site is attached to `!function`; whitespace before `%` changes
   the attachment.
+- A callable option contract follows its name before the ordinary input
+  contract: `{format#(prefix:string)<1 ...}>1`.
 - `::` means lexical root, while `:` means one parent scope.

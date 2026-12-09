@@ -26,7 +26,7 @@
 name: an ordinary function accepts a required attached record option
 confidence: low
 code: |
-  {report#(prefix:string)<1 prefix "> " + + }>1
+  {report#(prefix:string)<1 ->message prefix "> " + message + }>1
   "hello" !report#(prefix: "notice")
 output:
 stack: ["notice> hello"]
@@ -34,7 +34,7 @@ stack: ["notice> hello"]
 name: an option contract can provide a typed default
 confidence: low
 code: |
-  {report#(prefix:string~"info")<1 prefix "> " + + }>1
+  {report#(prefix:string~"info")<1 ->message prefix "> " + message + }>1
   "one" !report
   "two" !report#()
   "three" !report#(prefix: "warn")
@@ -44,7 +44,7 @@ stack: ["info> one", "info> two", "warn> three"]
 name: an attached option record can be supplied through a binding
 confidence: low
 code: |
-  {report#(prefix:string)<1 prefix + }>1
+  {report#(prefix:string)<1 ->message prefix message + }>1
   #(prefix: "saved: ") ->options
   "message" !report#options
 output:
@@ -53,7 +53,7 @@ stack: ["saved: message"]
 name: attached option records support field shorthand
 confidence: low
 code: |
-  {report#(prefix:string)<1 prefix + }>1
+  {report#(prefix:string)<1 ->message prefix message + }>1
   "bound: " ->prefix
   "message" !report#(prefix)
 output:
@@ -133,7 +133,7 @@ confidence: low
 code: |
   {#Settings<#(prefix:string);
   }
-  {report#(settings:Settings)<1 settings.prefix + }>1
+  {report#(settings:Settings)<1 ->message settings.prefix message + }>1
   Settings#(prefix: "typed: ") ->settings
   "message" !report#(settings)
 output:
@@ -147,7 +147,7 @@ commentary: |
 code: |
   {#Settings<#(prefix:string);
   }
-  {report#(settings:Settings)<1 settings.prefix + }>1
+  {report#(settings:Settings)<1 ->message settings.prefix message + }>1
   #(prefix: "typed: ") ->settings
   "message" !report#(settings)
   settings^@"prefix"
@@ -180,7 +180,7 @@ output:
 stack: ["direct: message"]
 files:
   "helper.rune": |
-    {:report#(prefix:string)<1 prefix + }>1
+    {:report#(prefix:string)<1 ->message prefix message + }>1
 ---
 name: a bare trailing option tilde is invalid
 confidence: low

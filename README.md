@@ -869,8 +869,8 @@ raise `argument-error`, and fields left unset by the seed raise
 `initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop
 additional keys, while direct method dispatch preserves them in `.self`.
 Method field bindings are read-only; `.type` identifies the declaring type,
-and `!!method` calls a sibling method on the current receiver. Methods may
-use ordinary input contracts and attached option records.
+and `!!method` calls a sibling method on the current receiver. Functions and
+methods may use ordinary input contracts and attached option records.
 `Mammal#attributes` casts a bound record. Struct equality compares fields of
 the same type. Factories, static methods, and collision rules remain deferred.
 

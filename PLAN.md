@@ -370,8 +370,9 @@ Keep these higher-order follow-ups together in a later focused branch:
   signature. Required clauses should precede optional clauses so positional
   resolution remains unambiguous.
 - Explore expression callback sugar such as `%[...]`. Keep it low confidence
-  until implicit argument spelling, inferred callback signature, and modulo
-  support are settled.
+  until implicit argument spelling and inferred callback signature are settled.
+  Detached `%` is now floor modulo; attachment still distinguishes callback
+  clauses from arithmetic.
 - Consider callback type/value contracts only when the language has enough
   signature or pattern infrastructure to express them. Do not hide filter,
   comparator, or predicate result-type failures behind silent coercion.

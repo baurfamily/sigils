@@ -30,7 +30,7 @@ change meaning when separated or combined.
 | `?<N` | `{?<2 + }>1` | copy N private inputs |
 | <code>&gt;&#124;</code> / `>N` | <code>}&gt;&#124;</code>, `}>1` | collection return / fixed return count |
 | <code>&lt;&#124;</code> | <code>{&lt;&#124; ... }&gt;&#124;</code> | private collection input |
-| `%` | `!map%{...}` | attached “per-item” callback |
+| `%` | `17 5 %`, `!map%{...}` | floor modulo when detached; callback when attached |
 | `%name<I>O` | `%predicate<1>1` | callback declaration and arity contract |
 | `:` | `:x`, `!:f` | one lexical scope outward |
 | `::` | `::x` | lexical root |
@@ -62,6 +62,8 @@ change meaning when separated or combined.
 - `|!` selects caller segments; `!` selects ordinary top inputs.
 - `%` at a call site is attached to `!function`; whitespace before `%` changes
   the attachment.
+- Detached `%` is floor modulo; the result has the divisor's sign and zero
+  divisor produces null.
 - A callable option contract follows its name before the ordinary input
   contract: `{format#(prefix:string)<1 ...}>1`.
 - `::` means lexical root, while `:` means one parent scope.

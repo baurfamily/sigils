@@ -394,15 +394,20 @@ the call:
 
 ```text
 "hello" "h" !strings:contains
-"hello" !strings:contains<<needle: "h">>
+"hello" !strings:contains#(needle: "h")
 ```
 
-`<<...>>` is parser-distinguishable from ordinary stack inputs, so the
-structured form can be additive rather than replacing receiver-first calls.
-The eventual call model may have three channels: ordinary stack inputs,
-attached callbacks with `%`, and named secondary arguments with `<<...>>`.
+`#(...)` is already the language's record syntax, and struct methods use an
+attached record for named options. Extend that same channel to ordinary
+functions rather than introducing a second structured-argument syntax.
+The call model therefore has three channels: ordinary stack inputs, attached
+record options with `#(...)` or `#name`, and callbacks with `%`.
 Keep ordinary data selection and structured options distinct; do not silently
 interpret an option record as another stack value.
+`Spec/TestCases/04.02-function-options.yml` captures the proposed ordinary
+function declaration/call order, preparation timing, typed options, bound
+records, callbacks, and pre-transfer failures for designer review. Receiver
+dispatch precedence and ambiguity remain a separate design slice.
 
 A possible longer-term declaration model would allow one binding to retain
 multiple callable clauses, analogous to a lookup table or pattern-matching
@@ -522,8 +527,9 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Loops use private working stacks without introducing lexical scope; their
   retained results feed the next step, as described in the loop-review cases.
 - Establish explicit token/context rules for `|` versus `||`, `<`/`>` comparisons
-  versus function counts and `<<`/`>>` records, `?` inspection versus `(?`
-  control forms, and colon scope hints versus field labels and qualified names.
+  versus function counts, `#` counting versus records versus attached options,
+  `?` inspection versus `(?` control forms, and colon scope hints versus field
+  labels and qualified names.
   Prefix lookahead and context are sufficient in principle; the current parser
   dispatches characters directly and has no shared tokenization layer.
 - Parentheses are proposed for tuples `(a, b)`, conditionals `(? ...)`, dispatch
@@ -980,26 +986,23 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 
 ### Anonymous records and optional named arguments
 
-- Do another one or two design passes on flow syntax, pipe boundaries, and boolean
-  literals before starting structs. None of these clarifications authorizes runtime
-  implementation or changes to behavior cases yet.
-- `<<name: value, ...>>` proposes a record/dictionary-like value, with shorthand
-  `<<font, size, style>>` reading matching local bindings. Settle duplicate/unknown
-  fields, key syntax, field access, ordering/equality, nesting, and whether values
-  are expressions or literals/reads only. Inline pipe computation needs a separate
-  evaluation context if it must not disturb the caller's working stack.
-- Attached `!name<<...>>` would supply optional configuration separately from the
-  primary stack operands. Parse the attachment before executing the call: today
-  `!name` executes immediately, so parsing a suffix afterwards would be too late.
-  Retain ordinary positional/private stack ownership unless explicitly revised.
-- `{:name<1 >(font, size, style) ...}` and named primary inputs such as `<(str)`
-  require a new signature grammar. Decide defaults and required/optional status,
-  parameter scope/binding, conflicts with captured locals, evaluation timing,
-  and interaction with the existing trailing `}>count` return declaration.
-- Passing an existing record needs a chosen syntax; `>>saved<<` is only a question
-  in the design doc. Do not commit the runtime to reversed delimiters yet.
-  Font/style printing is a syntax illustration, not approval for rich-text console
-  output or a change to the portable plain-text `!print` built-in.
+- `#(name: value, ...)` is the implemented record syntax, including shorthand
+  `#(font, size, style)` for matching bindings. Records already define duplicate
+  and unknown-key behavior at their use sites, equality, ordering caveats,
+  nesting, literal field values, and binding reads.
+- Struct methods establish attached call-option syntax as `!method#(...)` or
+  `!method#saved`; declarations use the same record contract immediately after
+  the name: `{:method#(...)<1 ...}>count`. Generalize this to ordinary
+  functions with the same defaults, required options, type preparation, unknown
+  key errors, and no-body-on-invalid-options guarantees.
+- Parse attached records as part of the call before transferring ordinary
+  inputs. A record on the stack remains an ordinary data input; only an attached
+  `#(...)` or `#name` is configuration.
+- Separate named options from named primary inputs. A future primary-input
+  signature such as `<(str)` still needs its own declaration grammar and
+  binding/evaluation rules.
+- Font/style printing is a syntax illustration, not approval for rich-text
+  console output or a change to the portable plain-text `!print` built-in.
 
 ### Conditional dispatch and named types
 
@@ -1010,9 +1013,10 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   cardinality, selected body ownership, result merging, and output shortfall.
   Copied stacks do not isolate explicit outer writes, printed output, or future
   reference objects; define which effects survive unsuccessful predicates.
-- Named `<<StyledString ...>>` types propose required fields, defaults, methods,
-  quick construction, and possible coercion. Resolve record/type distinction and
-  construction before visibility, static members, type annotations, or classes.
+- Named struct contracts such as `{#StyledString<#(...) ... }` define required
+  fields, defaults, methods, quick construction, and coercion. Resolve general
+  structural dispatch and conversion priority before extending this model to
+  classes.
 - `!StyledString:print` requires qualified-name parsing; `StyledString:"World"`
   requires constructor/conversion rules. Neither follows from current `:name`
   lexical-parent access. Built-in `!print` currently wins over a local callable,

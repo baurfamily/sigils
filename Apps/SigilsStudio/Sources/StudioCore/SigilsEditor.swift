@@ -95,6 +95,13 @@ public enum SigilsTokenization {
                 continue
             }
 
+            if isURIStart(characters, at: cursor) {
+                cursor = consumeURI(
+                    characters, from: cursor, utf16Offsets: utf16Offsets, tokens: &tokens
+                )
+                continue
+            }
+
             if cursor + 1 < characters.count, characters[cursor] == "/", characters[cursor + 1] == "/" {
                 let start = cursor
                 while cursor < characters.count, !characters[cursor].isNewline { cursor += 1 }
@@ -236,6 +243,63 @@ public enum SigilsTokenization {
 
         add(.string, from: stringStart, to: characters.count)
         return characters.count
+    }
+
+    private static func consumeURI(
+        _ characters: [Character],
+        from start: Int,
+        utf16Offsets: [Int],
+        tokens: inout [SigilsToken]
+    ) -> Int {
+        var cursor = start
+        var uriStart = start
+
+        func add(_ kind: SigilsTokenKind, from start: Int, to end: Int) {
+            guard start < end else { return }
+            tokens.append(
+                SigilsToken(
+                    kind: kind,
+                    range: NSRange(location: utf16Offsets[start], length: utf16Offsets[end] - utf16Offsets[start])
+                )
+            )
+        }
+
+        while cursor < characters.count, !characters[cursor].isWhitespace {
+            if startsWith(characters, at: cursor, text: "{{"),
+               !(cursor + 2 < characters.count && characters[cursor + 2] == "{"),
+               let close = interpolationClose(in: characters, from: cursor + 2) {
+                add(.string, from: uriStart, to: cursor)
+                add(.interpolationDelimiter, from: cursor, to: cursor + 2)
+                tokenizeExpression(
+                    characters, in: (cursor + 2)..<close,
+                    utf16Offsets: utf16Offsets, tokens: &tokens
+                )
+                add(.interpolationDelimiter, from: close, to: close + 2)
+                cursor = close + 2
+                uriStart = cursor
+                continue
+            }
+            cursor += 1
+        }
+        add(.string, from: uriStart, to: cursor)
+        return cursor
+    }
+
+    private static func isURIStart(_ characters: [Character], at start: Int) -> Bool {
+        var cursor = start
+        guard cursor < characters.count, characters[cursor].isSigilsIdentifierStart else {
+            return false
+        }
+        cursor += 1
+        while cursor < characters.count,
+              characters[cursor].isSigilsIdentifierPart
+                || ["+", "-", "."].contains(characters[cursor]) {
+            cursor += 1
+        }
+        return cursor + 2 < characters.count
+            && characters[cursor] == ":"
+            && characters[cursor + 1] == "/"
+            && characters[cursor + 2] == "/"
     }
 
     private static func interpolationClose(in characters: [Character], from start: Int) -> Int? {

@@ -802,6 +802,8 @@ fileprivate struct Parser: Sendable {
         case ":":
             let reference = try scopedName()
             stack.append(try variable(named: reference.name, in: reference.scope))
+        case "%":
+            try applyPostfixModulo()
         default:
             if isURIStart(in: characters, at: position) {
                 stack.append(.resource(ResourceLocation(try uriLiteral())))
@@ -1933,6 +1935,19 @@ fileprivate struct Parser: Sendable {
         throw error("Expected a binary operation")
     }
 
+    mutating func applyPostfixModulo() throws(LanguageError) {
+        position += 1
+        let available = stack.segmentCount
+        guard available >= 2 || stack.segmentStart > 0 else {
+            throw error("Operator % needs two values on the stack", code: .stackUnderflow)
+        }
+        let left: Value = available >= 2 ? stack[stack.count - 2] : .null
+        let right: Value = available >= 1 ? stack[stack.count - 1] : .null
+        let result = try evaluateModulo(left, right: right)
+        stack.removeLast(min(2, available))
+        stack.append(result)
+    }
+
     mutating func applyPostfixOperation() throws(LanguageError) {
         let operation = try binaryOperation()
         let available = stack.segmentCount
@@ -1997,6 +2012,7 @@ fileprivate struct Parser: Sendable {
         case .subtract: return try evaluate("-", left: left, right: right)
         case .multiply: return try evaluate("*", left: left, right: right)
         case .divide: return try evaluate("/", left: left, right: right)
+        case .modulo: preconditionFailure("Modulo is dispatched before general binary evaluation")
         case .and, .or:
             guard case .boolean(let lhs) = left, case .boolean(let rhs) = right else {
                 throw error("Logical operators require two booleans; use [value] to coerce",
@@ -2307,6 +2323,9 @@ fileprivate struct Parser: Sendable {
             }
             let rhs = try evaluateExpression(right)
             instructionStart = start
+            if operation == .modulo {
+                return try evaluateModulo(lhs, right: rhs)
+            }
             return try evaluateOperation(operation, left: lhs, right: rhs)
         case .boolean(let operand, let start):
             let value = try evaluateExpression(operand)
@@ -3489,6 +3508,25 @@ fileprivate struct Parser: Sendable {
             throw error(operation == "+"
                         ? "Addition requires two numbers or two strings (null may coerce)"
                         : "Operator \(operation) requires numbers (null may propagate)", code: .typeError)
+        }
+    }
+
+    func floorModulo(_ lhs: Double, _ rhs: Double) -> Double {
+        let remainder = lhs.truncatingRemainder(dividingBy: rhs)
+        return remainder != 0 && (remainder.sign == .minus) != (rhs.sign == .minus)
+            ? remainder + rhs
+            : remainder
+    }
+
+    func evaluateModulo(_ left: Value, right: Value) throws(LanguageError) -> Value {
+        switch (left, right) {
+        case (.null, .number), (.number, .null), (.null, .null):
+            return .null
+        case (.number(let lhs), .number(let rhs)):
+            guard rhs != 0 else { return .null }
+            return .number(floorModulo(lhs, rhs))
+        default:
+            throw error("Operator % requires numbers (null may propagate)", code: .typeError)
         }
     }
 

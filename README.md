@@ -912,7 +912,10 @@ the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.
 
 Division is true floating-point division: `5 2 /` produces `2.5`. Dividing by zero
 (including `0 0 /` and negative zero) consumes the operands and pushes null instead
-of infinity or an error. Other numeric overflow remains an error.
+of infinity or an error. Detached `%` is floor modulo, so the result has the
+divisor's sign: `-17 5 %` produces `3`, while `17 -5 %` produces `-3`.
+Modulo by zero also produces null. Attached `%callback` remains callback syntax.
+Other numeric overflow remains an error.
 
 **Provisional null behavior:** numeric arithmetic propagates null, and string
 concatenation treats it as empty text. `!print` consumes null without emitting any

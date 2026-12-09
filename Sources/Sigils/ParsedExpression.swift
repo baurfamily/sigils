@@ -3,6 +3,7 @@ internal enum BinaryOperation: String, Sendable {
     case subtract = "-"
     case multiply = "*"
     case divide = "/"
+    case modulo = "%"
     case less = "<"
     case lessOrEqual = "<="
     case greater = ">"

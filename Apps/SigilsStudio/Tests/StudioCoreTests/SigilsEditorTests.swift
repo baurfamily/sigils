@@ -22,6 +22,7 @@ import Testing
     "Hello, {{name}}!" // greeting
     /* note */
     12.5 -3 value !print
+    7 3 %
     """
     let tokens = lexemes(in: source)
 
@@ -34,6 +35,7 @@ import Testing
     #expect(tokens.contains { $0.kind == .number && $0.text == "12.5" })
     #expect(tokens.contains { $0.kind == .number && $0.text == "-3" })
     #expect(tokens.contains { $0.kind == .invocationOperator && $0.text == "!" })
+    #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "%" })
 }
 
 @Test func tokenizerRecognizesURIsBeforeComments() {

@@ -9,8 +9,12 @@
     // With a positive divisor, modulo 2 gives parity: 0 is even and 1 is odd.
     // Floor modulo also keeps the result in 0...<2 for all finite inputs.
     number 2 % ->remainder
-    (? [remainder == 0] number 2 / ->number)
-    (? [remainder <> 0] number 3 * 1 + ->number)
+    !(?
+      [remainder == 0]
+        { number 2 / } 
+        { number 3 * 1 + }
+    ) ->number
+
     number !print
   )
 }>0

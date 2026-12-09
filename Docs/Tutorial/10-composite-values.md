@@ -176,6 +176,20 @@ The declaration order is `name`, attached `#(...)` options, then `<...>`
 ordinary inputs. At a call site, ordinary inputs remain on the stack while
 the attached record configures the callable.
 
+Inside a function, `!!` retains its current prepared options. A recursive
+call can attach another record to override only selected values:
+
+```sigils
+{count#(limit:integer, step:integer)<1
+  ->n
+  (? [n >= limit] n)
+  (? [n < limit] n step + !!#(step: 1))
+}>1
+```
+
+Here later recursive calls inherit `limit` and retain the overridden `step`.
+An ordinary call still prepares a complete option record independently.
+
 ## Multiple callable clauses
 
 A later binding model may hold more than one clause:

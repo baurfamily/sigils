@@ -2716,7 +2716,8 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) {
         try prepareOptions(
             method.options ?? [], supplied: supplied, function: method.function,
-            owner: "Method", receiver: receiver, captured: &captured, output: &output
+            owner: "Method", inheritExisting: false, receiver: receiver,
+            captured: &captured, output: &output
         )
     }
 
@@ -2742,7 +2743,8 @@ fileprivate struct Parser: Sendable {
         var captured = function.captured
         try prepareOptions(
             function.options ?? [], supplied: supplied, function: function,
-            owner: "Function", receiver: nil, captured: &captured, output: &output
+            owner: "Function", inheritExisting: function.optionsPrepared,
+            receiver: nil, captured: &captured, output: &output
         )
         return FunctionValue(
             identity: function.identity, name: function.name, exported: function.exported,
@@ -2755,8 +2757,8 @@ fileprivate struct Parser: Sendable {
 
     mutating func prepareOptions(
         _ options: [StructOption], supplied: RecordValue, function: FunctionValue,
-        owner: String, receiver: StructValue?, captured: inout [String: Value],
-        output: inout String
+        owner: String, inheritExisting: Bool, receiver: StructValue?,
+        captured: inout [String: Value], output: inout String
     ) throws(LanguageError) {
         for key in supplied.fields.keys {
             guard case .string(let name) = key, options.contains(where: { $0.name == name }) else {
@@ -2768,6 +2770,8 @@ fileprivate struct Parser: Sendable {
             var value: Value
             if let suppliedValue {
                 value = suppliedValue
+            } else if inheritExisting, let inherited = captured[option.name] {
+                value = inherited
             } else if let defaultValue = option.defaultValue {
                 let local = context.makeScope(bindings: captured, parent: function.parentScope)
                 var parser = Parser(

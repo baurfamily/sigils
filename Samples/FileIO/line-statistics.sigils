@@ -1,0 +1,26 @@
+&:collections
+
+file://line-lengths.txt !open#(mode: "read") ->input
+input !readLines ->lines
+input !close
+
+lines !collections:length ->count
+lines !collections:map%{<1
+  ->line
+  #line
+}>1 ->lengths
+lengths !collections:sum ->total
+total count / ->average
+
+file://line-statistics.txt !open#(mode: "write") ->output
+| "Line statistics"
+  "count={{count}}"
+  "total graphemes={{total}}"
+  "average length={{average}}"
+  output
+|!writeLines
+output !close
+
+file://line-statistics.txt !open#(mode: "read") ->report
+report !read !print
+report !close

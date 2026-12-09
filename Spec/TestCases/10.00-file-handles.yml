@@ -22,7 +22,7 @@
 name: a relative file URI opens a fixture and reads its UTF-8 text
 confidence: low
 files:
-  input.txt: |
+  input.txt: |-
     hello
     world
 code: |
@@ -120,7 +120,7 @@ code: |
   input !readLine ->first
   input !readLines
 output:
-stack: ["one", ["", "three"]]
+stack: [["", "three"]]
 ---
 name: a terminal newline does not add a synthetic final readLine
 confidence: low
@@ -231,6 +231,7 @@ code: |
 output:
 error: argument-error
 stack:
+  - {resource: "file://output.txt"}
 ---
 name: write on a read-only handle fails before consuming its payload
 confidence: low
@@ -272,6 +273,7 @@ code: |
 output:
 error: name-lookup-error
 stack:
+  - {resource: "file://does-not-exist.txt"}
 ---
 name: a closed handle cannot be closed twice
 confidence: low

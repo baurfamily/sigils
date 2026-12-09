@@ -36,6 +36,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case record(RecordValue)
     case structType(StructDefinition)
     case structure(StructValue)
+    case resource(ResourceLocation)
+    case fileHandle(FileHandleValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -88,6 +90,10 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<struct \(definition.name)>"
         case .structure(let instance):
             return instance.name + Value.record(instance.fields).description
+        case .resource(let resource):
+            return resource.uri
+        case .fileHandle(let handle):
+            return "<file-handle \(handle.location.uri) mode=\(handle.specMode)>"
         case .boundary:
             return "|"
         }
@@ -791,7 +797,9 @@ fileprivate struct Parser: Sendable {
             let reference = try scopedName()
             stack.append(try variable(named: reference.name, in: reference.scope))
         default:
-            if isIdentifierStart(characters[position]) {
+            if isURIStart(in: characters, at: position) {
+                stack.append(.resource(ResourceLocation(try uriLiteral())))
+            } else if isIdentifierStart(characters[position]) {
                 let name = identifier()
                 let value = try variable(named: name)
                 if position < characters.count, characters[position] == "#",
@@ -819,6 +827,9 @@ fileprivate struct Parser: Sendable {
             return try callSelfMethod(segmentInput: segmentInput, output: &output)
         }
         let isSelfCall = position + 1 < characters.count && characters[position + 1] == "!"
+        if let outputs = try ioCall(segmentInput: segmentInput) {
+            return outputs
+        }
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
            let outputs = try structCall(segmentInput: segmentInput, output: &output) {
             return outputs
@@ -880,6 +891,174 @@ fileprivate struct Parser: Sendable {
         _ = stack.removeLast()
         try invoke(function, callback: nil, segmentInput: segmentInput, output: &output)
         return function.outputs
+    }
+
+    @discardableResult
+    mutating func ioCall(
+        segmentInput: Bool
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]),
+              let receiver = stack.last else { return nil }
+        var end = position + 1
+        while end < characters.count, isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let method = String(characters[(position + 1)..<end])
+        switch (method, receiver) {
+        case ("open", .resource):
+            break
+        case ("read", .fileHandle),
+             ("readLine", .fileHandle),
+             ("readLines", .fileHandle),
+             ("write", .fileHandle),
+             ("writeLines", .fileHandle),
+             ("close", .fileHandle):
+            break
+        default:
+            return nil
+        }
+
+        position = end
+        switch receiver {
+        case .resource(let location):
+            guard position < characters.count, characters[position] == "#" else {
+                throw error("open requires attached mode options", code: .argumentError)
+            }
+            let options = try structInputExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(options),
+                  record.fields.keys.allSatisfy({ $0 == .string("mode") }),
+                  let modeValue = record.fields[.string("mode")],
+                  case .string(let modeText) = modeValue,
+                  let mode = FileHandleMode(rawValue: modeText) else {
+                throw error("open options require a valid string mode", code: .argumentError)
+            }
+            let handle: FileHandleValue
+            do {
+                handle = try openFileHandle(location, mode: mode, relativeTo: importBase)
+            } catch FileIOError.invalidUTF8 {
+                throw error("File is not valid UTF-8", code: .typeError)
+            } catch FileIOError.system(let underlying) {
+                let nsError = underlying as NSError
+                let missing = (nsError.domain == NSCocoaErrorDomain
+                    && (nsError.code == NSFileReadNoSuchFileError
+                        || nsError.code == NSFileNoSuchFileError))
+                    || (nsError.domain == NSPOSIXErrorDomain && nsError.code == ENOENT)
+                let code: ErrorCode = missing
+                    ? .nameLookupError : .invalidContext
+                throw error("Cannot open \(location.uri): \(underlying.localizedDescription)", code: code)
+            } catch FileIOError.invalidState {
+                throw error("Cannot open resource \(location.uri)", code: .invalidContext)
+            } catch let underlying {
+                throw error("Cannot open \(location.uri): \(underlying.localizedDescription)",
+                            code: .invalidContext)
+            }
+            _ = stack.removeLast()
+            stack.append(.fileHandle(handle))
+            return .fixed(1)
+        case .fileHandle(let handle):
+            guard !handle.closed else {
+                throw error("File handle \(handle.location.uri) is closed", code: .invalidContext)
+            }
+            switch method {
+            case "read":
+                guard !segmentInput else {
+                    throw error("read does not accept segment input", code: .typeError)
+                }
+                let text: String
+                do { text = try handle.read() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.string(text))
+                return .fixed(1)
+            case "readLine":
+                guard !segmentInput else {
+                    throw error("readLine does not accept segment input", code: .typeError)
+                }
+                let line: String?
+                do { line = try handle.readLine() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(line.map(Value.string) ?? .null)
+                return .fixed(1)
+            case "readLines":
+                guard !segmentInput else {
+                    throw error("readLines does not accept segment input", code: .typeError)
+                }
+                let lines: [String]
+                do { lines = try handle.readLines() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.array(lines.map(Value.string)))
+                return .fixed(1)
+            case "write":
+                guard !segmentInput else {
+                    throw error("write does not accept segment input", code: .typeError)
+                }
+                guard stack.segmentCount >= 2 else {
+                    throw error("write requires a value beneath its handle", code: .stackUnderflow)
+                }
+                let value = stack[stack.count - 2]
+                guard case .string(let text) = value else {
+                    throw error("write requires a string", code: .typeError)
+                }
+                do { try handle.write(text) }
+                catch { throw fileIOError(error, handle: handle) }
+                stack.removeLast(2)
+                return .fixed(0)
+            case "writeLines":
+                guard segmentInput else {
+                    throw error("writeLines requires a marked segment call", code: .typeError)
+                }
+                let start = stack.segmentStart
+                let values = Array(stack.values[start..<(stack.count - 1)])
+                var text = ""
+                for value in values {
+                    guard isWritableLine(value) else {
+                        throw error("writeLines requires scalar values", code: .typeError)
+                    }
+                    text += try interpolationDescription(value) + "\n"
+                }
+                do { try handle.write(text) }
+                catch { throw fileIOError(error, handle: handle) }
+                stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
+                return .fixed(0)
+            case "close":
+                guard !segmentInput else {
+                    throw error("close does not accept segment input", code: .typeError)
+                }
+                do { try handle.close() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                return .fixed(0)
+            default:
+                preconditionFailure("Validated method changed")
+            }
+        default:
+            return nil
+        }
+    }
+
+    func isWritableLine(_ value: Value) -> Bool {
+        switch value {
+        case .string, .number, .boolean, .null: return true
+        default: return false
+        }
+    }
+
+    func fileIOError(_ failure: Error, handle: FileHandleValue) -> LanguageError {
+        switch failure {
+        case FileIOError.invalidUTF8:
+            return error("File \(handle.location.uri) is not valid UTF-8", code: .typeError)
+        case FileIOError.invalidState:
+            return error("File handle \(handle.location.uri) is unavailable for this operation",
+                         code: .invalidContext)
+        case FileIOError.system(let underlying):
+            return error("I/O failed for \(handle.location.uri): \(underlying.localizedDescription)",
+                         code: .invalidContext)
+        default:
+            return error("I/O failed for \(handle.location.uri)", code: .invalidContext)
+        }
     }
 
     mutating func callbackClause() throws(LanguageError) -> FunctionValue? {
@@ -1230,7 +1409,8 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module:
+        case .number, .boolean, .null, .function, .error, .boundary, .module,
+             .resource, .fileHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -1829,7 +2009,8 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .structType, .structure, .boundary, .module:
+        case .function, .error, .array, .tuple, .record, .structType, .structure,
+             .boundary, .module, .resource, .fileHandle:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -3237,6 +3418,26 @@ fileprivate struct Parser: Sendable {
             + (try interpolatedText(quoted: true, allowNewlines: false))
     }
 
+    mutating func uriLiteral() throws(LanguageError) -> String {
+        var text = ""
+        while position < characters.count, !characters[position].isWhitespace {
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "{" }) {
+                text += "{{"
+                position += 3
+                continue
+            }
+            if position + 1 < characters.count,
+               characters[position] == "{", characters[position + 1] == "{" {
+                text += try interpolate()
+                continue
+            }
+            text.append(characters[position])
+            position += 1
+        }
+        return text
+    }
+
     mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {
         var text = ""
         while position < characters.count {
@@ -3342,9 +3543,9 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record, .structure: return value.description
+        case .number, .boolean, .array, .tuple, .record, .structure, .resource: return value.description
         case .null: return ""
-        case .function, .module, .structType, .error, .boundary:
+        case .function, .module, .structType, .error, .boundary, .fileHandle:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

@@ -874,6 +874,26 @@ methods may use ordinary input contracts and attached option records.
 `Mammal#attributes` casts a bound record. Struct equality compares fields of
 the same type. Factories, static methods, and collision rules remain deferred.
 
+Local file locations are values written as interpolated URIs:
+
+```sigils
+file://input.txt !open#(mode: "read") ->input
+input !readLine ->line
+input !close
+
+file://output.txt !open#(mode: "write") ->output
+"hello" output !write
+output !close
+```
+
+The location receiver opens a shared runtime handle. Copies of a handle share
+position and closed state. `!read` consumes the remaining UTF-8 text, `!readLine`
+returns one line or `.null` at EOF, and `!readLines` returns the remaining lines
+as an array. `!write` writes exact text without a result. A marked method call
+such as `| "one" "two" output |!writeLines` writes the selected values with line
+endings and returns no value. Relative paths resolve against the executing file
+or REPL working directory.
+
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits
 the `.0` suffix. Numeric equality in specs is exact, not tolerance-based.

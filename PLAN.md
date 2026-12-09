@@ -1020,6 +1020,42 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
 - Font/style printing is a syntax illustration, not approval for rich-text
   console output or a change to the portable plain-text `!print` built-in.
 
+### File and I/O handles
+
+- The first I/O slice should cover local files and standard streams before
+  networking, asynchronous callbacks, or rescue syntax. URI construction,
+  handle opening, whole UTF-8 read/write/append, close, relative resolution,
+  and operation failures are independent of classes.
+- Resource locations and open handles are distinct values. Re-evaluating
+  `file://...` creates a new location; convenience operations may open and
+  close it, while a bound handle preserves position and shared closed state.
+- File and network handles are runtime-managed receiver types, so I/O methods
+  use receiver-first calls:
+
+  ```text
+  "hello" output !write
+  input !read ->text
+  input !close
+  ```
+
+  A marked batch call keeps the handle as receiver above the segment:
+  `| 1 2 3 4 output |!writeLines`. Higher-level operations unrelated to the
+  handle's method set may still accept a handle in an option record, such as
+  `input !parser:parse` or an attached parser configuration. The generic
+  `!io:...#(handle: ...)` form is a wrapper alternative, not the fundamental
+  handle API.
+- Initial standard streams use `stdio://in`, `stdio://out`, and `stdio://err`.
+  Keep `!print` unchanged; it may delegate to the output stream internally
+  once the native I/O provider exists. `!write` writes exact text without a
+  newline, while `!print` remains the line-oriented operation.
+- Specify URI lexical recognition, `file://` relative versus absolute spelling,
+  interpolation, UTF-8 failures, permission/not-found/closed-handle/mode
+  failures, handle aliasing, and best-effort interpreter-teardown cleanup before
+  implementing. Handle cleanup semantics must not rely on garbage collection.
+  `Spec/TestCases/10.00-file-handles.yml` is the first review packet for URI
+  parsing, receiver methods, aliases, exact/line writes, append, and provisional
+  failure categories.
+
 ### Conditional dispatch and named types
 
 - Proposed `?(<2 ...)>1` consumes inputs and gives each condition a copy. Define

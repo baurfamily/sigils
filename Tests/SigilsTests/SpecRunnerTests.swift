@@ -169,6 +169,23 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results.allSatisfy { $0.contains("stack expected") })
 }
 
+@Test func fileHandleExpectationsAreDecodedForFutureOpaqueValues() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: file handle expectation
+    confidence: low
+    code: '1'
+    output:
+    stack:
+      - file-handle:
+          location: file://input.txt
+          mode: read
+          closed: false
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 1)
+    #expect(report.results[0].contains("stack expected"))
+}
+
 @Test func structExpectationsMatchNameAndNestedFields() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: typed instance in an array

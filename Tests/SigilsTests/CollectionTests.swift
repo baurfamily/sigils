@@ -65,12 +65,27 @@ func recursiveMethodsRespectDepthLimits(call: String) throws {
         (? [n > 0] | n 1 - |< (\(call))>1 +)
       }>1
     }
+
     Thing#(value: 1) ->receiver
     """)
     _ = try interpreter.execute("15 receiver !count")
     #expect(interpreter.stack == [.number(120)])
     let result = interpreter.evaluate("16 receiver !count")
     #expect(result.error?.code == .typeError)
+}
+
+@Test func collatzTrailSampleUsesFloorModuloForParity() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/Math/collatz-trail.sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    let output = try interpreter.execute(source)
+    #expect(output.split(separator: "\n").first == "27")
+    #expect(output.split(separator: "\n").last == "1")
+    #expect(output.split(separator: "\n").count == 112)
 }
 
 @Test(arguments: [

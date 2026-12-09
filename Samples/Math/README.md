@@ -2,6 +2,8 @@
 
 Small numeric algorithms.
 
+- **collatz-trail.sigils** — follows a Collatz sequence using floor modulo to
+  select the even or odd transition
 - **moving-average.sigils** — a closure holding a three-reading window that
   slides with each new sample
 - **newton-sqrt.sigils** — square root by Newton's method: a guarded `(*`

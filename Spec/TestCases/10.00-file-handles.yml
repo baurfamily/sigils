@@ -1,0 +1,290 @@
+# Proposed file URI, local handle, and I/O method behavior.
+#
+# A file URI is a resource location, not an open file. Receiver methods open
+# the location or operate on an existing handle:
+#
+#   file://input.txt !open#(mode: "read") ->input
+#   input !read ->text
+#   input !close
+#
+# A fresh URI location/handle starts at the beginning; aliases of one opened
+# handle share position and closed state. !write consumes one ordinary value.
+# !readLine consumes one line and returns .null at EOF. !readLines returns all
+# remaining lines as an array, excluding line endings.
+# |!writeLines consumes a marked segment beneath its receiver and writes one
+# representation per line. A line-oriented print operation is expected to add
+# a newline after each item; exact bytes and scalar formatting need separate
+# review if this changes.
+#
+# Relative file paths resolve against the active import/execution root. Empty
+# reads at EOF return "". Methods are validated before ordinary inputs transfer.
+---
+name: a relative file URI opens a fixture and reads its UTF-8 text
+confidence: low
+files:
+  input.txt: |-
+    hello
+    world
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: ["hello\nworld"]
+---
+name: file URIs do not begin a line comment at double slash
+confidence: low
+files:
+  greeting.txt: "hello"
+code: |
+  file://greeting.txt // the URI is complete before the comment
+    !open#(mode: "read")
+    !read
+output:
+stack: ["hello"]
+---
+name: file URI interpolation resolves bindings
+confidence: low
+files:
+  reports/today.txt: "current"
+code: |
+  "today" ->name
+  file://reports/{{name}}.txt !open#(mode: "read") !read
+output:
+stack: ["current"]
+---
+name: reopening the same file URI starts from the beginning
+confidence: low
+files:
+  input.txt: "first"
+code: |
+  file://input.txt !open#(mode: "read") ->one
+  one !read ->first
+  one !close
+  file://input.txt !open#(mode: "read") ->two
+  two !read ->second
+  first second
+output:
+stack: ["first", "first"]
+---
+name: aliases of an open handle share their read position
+confidence: low
+commentary: |
+  The read operation itself may be made incremental later. This case only
+  requires aliases to target the same resource state rather than cloned state.
+files:
+  input.txt: "abc"
+code: |
+  file://input.txt !open#(mode: "read") ->first
+  first ->second
+  first !read ->all
+  second !read ->eof
+  all eof
+output:
+stack: ["abc", ""]
+---
+name: readLine returns successive lines without line endings
+confidence: low
+files:
+  input.txt: |-
+    one
+    two
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !readLine
+  input !readLine
+  input !readLine
+output:
+stack: ["one", "two", null]
+---
+name: readLine preserves blank lines
+confidence: low
+files:
+  input.txt: "one\n\nthree"
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !readLine
+  input !readLine
+  input !readLine
+output:
+stack: ["one", "", "three"]
+---
+name: readLines returns all remaining lines as one array
+confidence: low
+files:
+  input.txt: |-
+    one
+
+    three
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !readLine ->first
+  input !readLines
+output:
+stack: [["", "three"]]
+---
+name: a terminal newline does not add a synthetic final readLine
+confidence: low
+files:
+  input.txt: "one\n"
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !readLines
+  input !readLine
+output:
+stack: [["one"], null]
+---
+name: writing and reopening a relative file preserves exact text
+confidence: low
+commentary: |
+  The final string on the stack comes from the explicit readback. !write itself
+  consumes its ordinary input and returns no value.
+code: |
+  file://output.txt !open#(mode: "write") ->output
+  "hello" output !write
+  output !close
+  file://output.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: ["hello"]
+---
+name: write produces no stack result
+confidence: low
+code: |
+  99
+  file://output.txt !open#(mode: "write") ->output
+  "hello" output !write
+  output !close
+output:
+stack: [99]
+---
+name: append mode preserves existing text
+confidence: low
+commentary: |
+  "hello world" is produced by the final readback, not by the append write.
+files:
+  output.txt: "hello"
+code: |
+  file://output.txt !open#(mode: "append") ->output
+  " world" output !write
+  output !close
+  file://output.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: ["hello world"]
+---
+name: writeLines consumes a marked segment beneath its receiver
+confidence: low
+commentary: |
+  The handle is the top value and therefore the receiver. |! selects the
+  values beneath it from the nearest structural boundary. writeLines returns
+  no value; the final string comes from reopening and reading the file.
+code: |
+  file://lines.txt !open#(mode: "write") ->output
+  | "one" "two" "three" output |!writeLines
+  output !close
+  file://lines.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: ["one\ntwo\nthree\n"]
+---
+name: an ordinary handle method can return a value while retaining the prefix stack
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  99
+  file://input.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: [99, "hello"]
+---
+name: close consumes no caller payload
+confidence: low
+code: |
+  99
+  file://output.txt !open#(mode: "write") ->output
+  99 output !close
+output:
+stack: [99, 99]
+---
+name: a closed alias cannot be read
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input ->alias
+  input !close
+  alias !read
+output:
+error: invalid-context
+stack:
+  - file-handle:
+      location: file://input.txt
+      mode: read
+      closed: true
+---
+name: invalid open mode fails before the handle opens
+confidence: low
+code: |
+  file://output.txt !open#(mode: "unknown")
+output:
+error: argument-error
+stack:
+  - {resource: "file://output.txt"}
+---
+name: write on a read-only handle fails before consuming its payload
+confidence: low
+commentary: |
+  Failed instructions retain both the ordinary payload and handle receiver.
+files:
+  input.txt: "hello"
+code: |
+  99
+  file://input.txt !open#(mode: "read") ->input
+  "replacement" input !write
+output:
+error: invalid-context
+stack:
+  - 99
+  - "replacement"
+  - file-handle:
+      location: file://input.txt
+      mode: read
+      closed: false
+---
+name: read on a write-only handle is invalid
+confidence: low
+code: |
+  file://output.txt !open#(mode: "write") ->output
+  output !read
+output:
+error: invalid-context
+stack:
+  - file-handle:
+      location: file://output.txt
+      mode: write
+      closed: false
+---
+name: missing relative file is a name lookup failure
+confidence: low
+code: |
+  file://does-not-exist.txt !open#(mode: "read")
+output:
+error: name-lookup-error
+stack:
+  - {resource: "file://does-not-exist.txt"}
+---
+name: a closed handle cannot be closed twice
+confidence: low
+code: |
+  file://output.txt !open#(mode: "write") ->output
+  output !close
+  output !close
+output:
+error: invalid-context
+stack:
+  - file-handle:
+      location: file://output.txt
+      mode: write
+      closed: true

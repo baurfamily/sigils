@@ -57,19 +57,18 @@ public enum SpecRunner {
                 defer {
                     if let root = fixtureRoot { try? FileManager.default.removeItem(at: root) }
                 }
-                if !spec.files.isEmpty {
-                    let root = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("sigils-spec-\(UUID().uuidString)", isDirectory: true)
-                    fixtureRoot = root
-                    for (path, source) in spec.files {
-                        let file = root.appendingPathComponent(path)
-                        try FileManager.default.createDirectory(
-                            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
-                        )
-                        try source.write(to: file, atomically: true, encoding: .utf8)
-                    }
-                    interpreter.importRoot = root
+                let root = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("sigils-spec-\(UUID().uuidString)", isDirectory: true)
+                fixtureRoot = root
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                for (path, source) in spec.files {
+                    let file = root.appendingPathComponent(path)
+                    try FileManager.default.createDirectory(
+                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+                    )
+                    try source.write(to: file, atomically: true, encoding: .utf8)
                 }
+                interpreter.importRoot = root
                 let execution = interpreter.evaluate(spec.code)
                 let output = execution.output
                 var differences: [String] = []
@@ -138,6 +137,8 @@ public enum SpecRunner {
         case tuple([ExpectedValue])
         case record([ExpectedField])
         case structure(String, [ExpectedField])
+        case resource(String)
+        case fileHandle(location: String, mode: String, closed: Bool)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
             switch (lhs, rhs) {
@@ -149,6 +150,11 @@ public enum SpecRunner {
             case (.structure(let leftName, let left), .structure(let rightName, let right)):
                 return leftName == rightName
                     && left.count == right.count && left.allSatisfy { right.contains($0) }
+            case (.fileHandle(let leftLocation, let leftMode, let leftClosed),
+                  .fileHandle(let rightLocation, let rightMode, let rightClosed)):
+                return leftLocation == rightLocation && leftMode == rightMode && leftClosed == rightClosed
+            case (.resource(let left), .resource(let right)):
+                return left == right
             default: return false
             }
         }
@@ -167,6 +173,10 @@ public enum SpecRunner {
                 }
             case (.structure(let name, let expected), .structure(let instance)):
                 return name == instance.name && ExpectedValue.record(expected).matches(.record(instance.fields))
+            case (.fileHandle(let location, let mode, let closed), .fileHandle(let handle)):
+                return location == handle.location.uri && mode == handle.specMode && closed == handle.closed
+            case (.resource(let location), .resource(let resource)):
+                return location == resource.uri
             default: return false
             }
         }
@@ -185,6 +195,10 @@ public enum SpecRunner {
             case .structure(let name, let fields):
                 return name + "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
                     .joined(separator: ", ") + ")"
+            case .fileHandle(let location, let mode, let closed):
+                return "file-handle:(\(String(reflecting: location)), \(String(reflecting: mode)), closed: \(closed))"
+            case .resource(let location):
+                return "resource:(\(String(reflecting: location)))"
             }
         }
     }
@@ -279,7 +293,7 @@ public enum SpecRunner {
             guard mapping.count == 1,
                   mapping[0].key.tag == Tag(.str),
                   let tag = mapping[0].key.string else {
-                throw invalid("Expected composite values require a single 'tuple', 'record', or 'struct:Name' field")
+                throw invalid("Expected composite values require a single 'tuple', 'record', 'struct:Name', or 'file-handle' field")
             }
             if tag == "tuple", mapping[0].value.tag == Tag(.seq),
                let elements = mapping[0].value.sequence {
@@ -301,7 +315,51 @@ public enum SpecRunner {
                 if let structName { return .structure(structName, fields) }
                 return .record(fields)
             }
-            throw invalid("Expected composite values require a 'tuple' sequence, 'record' mapping, or 'struct:Name' mapping")
+            if tag == "file-handle", mapping[0].value.tag == Tag(.map),
+               let fields = mapping[0].value.mapping {
+                guard fields.count == 3 else {
+                    throw invalid("file-handle requires location, mode, and closed")
+                }
+                var location: String?
+                var mode: String?
+                var closed: Bool?
+                for field in fields {
+                    guard field.key.tag == Tag(.str), let name = field.key.string else {
+                        throw invalid("file-handle fields require string names")
+                    }
+                    switch name {
+                    case "location":
+                        guard location == nil, field.value.tag == Tag(.str),
+                              let text = field.value.string else {
+                            throw invalid("file-handle location must be one string")
+                        }
+                        location = text
+                    case "mode":
+                        guard mode == nil, field.value.tag == Tag(.str),
+                              let text = field.value.string else {
+                            throw invalid("file-handle mode must be one string")
+                        }
+                        mode = text
+                    case "closed":
+                        guard closed == nil, field.value.tag == Tag(.bool),
+                              let value = field.value.bool else {
+                            throw invalid("file-handle closed must be one boolean")
+                        }
+                        closed = value
+                    default:
+                        throw invalid("Unknown file-handle field \(name)")
+                    }
+                }
+                guard let location, let mode, let closed else {
+                    throw invalid("file-handle requires location, mode, and closed")
+                }
+                return .fileHandle(location: location, mode: mode, closed: closed)
+            }
+            if tag == "resource", mapping[0].value.tag == Tag(.str),
+               let location = mapping[0].value.string {
+                return .resource(location)
+            }
+            throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
         }
         if node.tag == Tag(.null) { return .scalar(.null) }
         if node.tag == Tag(.str), let text = node.string { return .scalar(.string(text)) }
@@ -311,7 +369,7 @@ public enum SpecRunner {
             return .scalar(.number(number))
         }
         throw invalid(
-            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, or structs"
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, resources, or file handles"
         )
     }
 

@@ -1,3 +1,5 @@
 .build/
 .swiftpm/
 .DS_Store
+Samples/FileIO/line-statistics.txt
+Samples/FileIO/numeric-statistics.txt

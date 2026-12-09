@@ -1,0 +1,296 @@
+# Proposed ordinary function option records, for designer review.
+#
+# A function declaration may attach one option contract to its name:
+#
+#   {process#(mode:string~"safe")<1 ...}>1
+#
+# The parser reads the attached #(...) contract before the ordinary input
+# declaration beginning with <. This keeps a leading #(...) in the body from
+# being confused with the declaration's option contract.
+#
+# Calls attach one option record after the function name:
+#
+#   input !process#(mode: "strict")
+#   input !process#options
+#
+# Attached options, ordinary stack inputs, and % callbacks are separate
+# channels. A record left on the stack is an ordinary input; only an attached
+# #(...) or #name is interpreted as call configuration.
+#
+# Option contracts use the struct/method field rules. A required option must be
+# present. option:type~value supplies a default, while ~option:type permits
+# omission but has no callable-local seed; the option then fails initialization
+# if omitted. Unknown options are argument errors. The complete call, including
+# its options, is prepared before ordinary inputs transfer or the body runs.
+---
+name: an ordinary function accepts a required attached record option
+confidence: low
+code: |
+  {report#(prefix:string)<1 ->message prefix "> " + message + }>1
+  "hello" !report#(prefix: "notice")
+output:
+stack: ["notice> hello"]
+---
+name: an option contract can provide a typed default
+confidence: low
+code: |
+  {report#(prefix:string~"info")<1 ->message prefix "> " + message + }>1
+  "one" !report
+  "two" !report#()
+  "three" !report#(prefix: "warn")
+output:
+stack: ["info> one", "info> two", "warn> three"]
+---
+name: an attached option record can be supplied through a binding
+confidence: low
+code: |
+  {report#(prefix:string)<1 ->message prefix message + }>1
+  #(prefix: "saved: ") ->options
+  "message" !report#options
+output:
+stack: ["saved: message"]
+---
+name: attached option records support field shorthand
+confidence: low
+code: |
+  {report#(prefix:string)<1 ->message prefix message + }>1
+  "bound: " ->prefix
+  "message" !report#(prefix)
+output:
+stack: ["bound: message"]
+---
+name: a record on the stack remains an ordinary function input
+confidence: low
+commentary: |
+  The first call has no attached option contract. Its record is the ordinary
+  <1 input, not hidden call configuration.
+code: |
+  {identity<1 }>1
+  {optional#(prefix:string~"info")<1 }>1
+  #(name: "Ada") !identity
+  #(name: "Grace") !optional
+output:
+stack:
+  - {record: {name: "Ada"}}
+  - {record: {name: "Grace"}}
+---
+name: a required function option cannot be omitted
+confidence: low
+code: |
+  {report#(prefix:string)<0 "body" !print prefix }>1
+  !report
+output:
+error: type-error
+---
+name: an empty record cannot satisfy a required option
+confidence: low
+code: |
+  {report#(prefix:string)<0 "body" !print prefix }>1
+  !report#()
+output:
+error: type-error
+---
+name: an unknown function option is rejected before the body runs
+confidence: low
+code: |
+  {report#(prefix:string~"info")<0 "body" !print prefix }>1
+  !report#(unknown: "value")
+output:
+error: argument-error
+---
+name: a wrong option type is rejected before the body runs
+confidence: low
+commentary: |
+  Empty output verifies that option preparation happens before the function
+  body. The ordinary input remains on the caller stack in the failing run.
+code: |
+  {report#(prefix:string)<1 "body" !print prefix }>1
+  99 "message" !report#(prefix: 7)
+output:
+error: argument-error
+stack: [99, "message"]
+---
+name: omitted option without a default fails initialization before the body
+confidence: low
+code: |
+  {report#(~prefix:string)<0 "body" !print prefix }>1
+  !report
+output:
+error: initialization-error
+---
+name: a defaulted option is evaluated in the function preparation scope
+confidence: low
+code: |
+  "captured" ->fallback
+  {report#(prefix:string~fallback)<0 prefix }>1
+  "later" ->fallback
+  !report
+output:
+stack: ["captured"]
+---
+name: an option can use a bound struct value
+confidence: low
+code: |
+  {#Settings<#(prefix:string);
+  }
+  {report#(settings:Settings)<1 ->message settings.prefix message + }>1
+  Settings#(prefix: "typed: ") ->settings
+  "message" !report#(settings)
+output:
+stack: ["typed: message"]
+---
+name: a structurally matching record is prepared for a typed option
+confidence: low
+commentary: |
+  The attached record still retains its ordinary RecordValue in its binding;
+  only the option binding inside report receives the prepared struct.
+code: |
+  {#Settings<#(prefix:string);
+  }
+  {report#(settings:Settings)<1 ->message settings.prefix message + }>1
+  #(prefix: "typed: ") ->settings
+  "message" !report#(settings)
+  settings^@"prefix"
+output:
+stack: ["typed: message", "typed: "]
+---
+name: function options coexist with a required callback
+confidence: low
+code: |
+  {apply#(offset:integer)<1 %operation<1>1 !operation offset + }>1
+  5 !apply#(offset: 2)%{<1 3 * }>1
+output:
+stack: [17]
+---
+name: callback validation happens before ordinary input transfer
+confidence: low
+code: |
+  {apply#(offset:integer)<1 %operation<1>1 !operation offset + }>1
+  99 5 !apply#(offset: 2)
+output:
+error: type-error
+stack: [99, 5]
+---
+name: options work with qualified calls
+confidence: low
+code: |
+  &helper
+  "message" !helper:report#(prefix: "direct: ")
+output:
+stack: ["direct: message"]
+files:
+  "helper.rune": |
+    {:report#(prefix:string)<1 ->message prefix message + }>1
+---
+name: a bare trailing option tilde is invalid
+confidence: low
+code: |
+  {report#(prefix:string~)<0 prefix }>1
+output:
+error: syntax-error
+---
+name: malformed option records remain syntax errors
+confidence: low
+code: |
+  {report#(prefix:string suffix:string)<0 prefix }>1
+output:
+error: syntax-error
+---
+name: bare self invocation retains the current function options
+confidence: low
+commentary: |
+  Recursive !! calls do not need to repeat an ordinary call's attached record.
+  Every active invocation observes the options prepared for its caller.
+code: |
+  {count#(limit:integer)<1
+    ->n
+    (? [n >= limit] n)
+    (? [n < limit] n 1 + !!)
+  }>1
+  0 !count#(limit: 3)
+output:
+stack: [3]
+---
+name: recursive attached options partially override and persist
+confidence: low
+commentary: |
+  The first recursive call replaces step, while retaining the omitted limit.
+  Once step is one, the following recursive call uses bare !!, proving that the
+  override persists for the remainder of that call chain.
+code: |
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] (n, step))
+    (? [n < limit]
+      (? [step > 1] n step + !!#(step: 1))
+      (? [step == 1] n step + !!)
+    )
+  }>1
+  0 !advance#(limit: 4, step: 2)
+output:
+stack: [{tuple: [4, 1]}]
+---
+name: recursive attached options inherit omitted values only for that call chain
+confidence: low
+commentary: |
+  A later ordinary call starts from its own attached record rather than the
+  options left by an earlier recursive chain.
+code: |
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] (n, step))
+    (? [n < limit] n step + !!#(step: 1))
+  }>1
+  0 !advance#(limit: 4, step: 2)
+  0 !advance#(limit: 3, step: 3)
+output:
+stack: [{tuple: [4, 1]}, {tuple: [3, 1]}]
+---
+name: recursive option overrides can use a bound record
+confidence: low
+code: |
+  #(step: 1) ->next
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] step)
+    (? [n < limit] n 2 + !!#next)
+  }>1
+  0 !advance#(limit: 4, step: 2)
+output:
+stack: [1]
+---
+name: an empty recursive option record retains all current options
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    (? [n >= limit] n)
+    (? [n < limit] n 1 + !!#())
+  }>1
+  0 !count#(limit: 2)
+output:
+stack: [2]
+---
+name: a recursive option override is type checked before recursive input transfers
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    n 1 + !!#(limit: "wrong")
+  }>1
+  99 0 !count#(limit: 2)
+output:
+error: argument-error
+stack: [99]
+---
+name: an unknown recursive option is rejected before recursive input transfers
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    n 1 + !!#(unknown: 2)
+  }>1
+  99 0 !count#(limit: 2)
+output:
+error: argument-error
+stack: [99]

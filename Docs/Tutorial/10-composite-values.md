@@ -154,14 +154,41 @@ function recursively.
 
 ## Structured call arguments
 
-The possible long-term call channels are:
+Call channels are:
 
 1. ordinary stack inputs;
-2. attached `%` callbacks;
-3. method options attached as `#(...)` records.
+2. options attached as `#(...)` records or `#binding`;
+3. attached `%` callbacks.
 
-Keep these visually and semantically distinct.
-The earlier proposed `<<...>>` syntax and general function options are not implemented.
+Ordinary functions use the same option contract as methods:
+
+```sigils
+{report#(prefix:string~"info")<1
+  ->message
+  prefix ": " + message +
+}>1
+
+"ready" !report
+"blocked" !report#(prefix: "warn")
+```
+
+The declaration order is `name`, attached `#(...)` options, then `<...>`
+ordinary inputs. At a call site, ordinary inputs remain on the stack while
+the attached record configures the callable.
+
+Inside a function, `!!` retains its current prepared options. A recursive
+call can attach another record to override only selected values:
+
+```sigils
+{count#(limit:integer, step:integer)<1
+  ->n
+  (? [n >= limit] n)
+  (? [n < limit] n step + !!#(step: 1))
+}>1
+```
+
+Here later recursive calls inherit `limit` and retain the overridden `step`.
+An ordinary call still prepares a complete option record independently.
 
 ## Multiple callable clauses
 
@@ -185,7 +212,7 @@ also remain outside the current language tutorial.
 Imagine adding this call:
 
 ```sigils
-source !strings:contains<<needle: "x">>
+source !strings:contains#(needle: "x")
 ```
 
 without removing:
@@ -203,11 +230,11 @@ It must distinguish:
 
 - the primary stack input `source`;
 - ordinary secondary stack values in the legacy form;
-- attached `<<...>>` named arguments;
+- the attached `#(...)` option record;
 - attached `%...` callback values.
 
-Keeping those channels distinct is what could let new named-argument syntax
-coexist with current receiver-first calls.
+Keeping those channels distinct lets option records coexist with current
+receiver-first calls.
 
 </details>
 

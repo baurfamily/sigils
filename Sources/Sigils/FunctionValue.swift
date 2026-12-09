@@ -8,6 +8,8 @@ public struct FunctionValue: Hashable, Sendable {
     internal let inputs: FunctionInputs
     internal let copiesInputs: Bool
     internal let outputs: FunctionOutputs
+    internal let options: [StructOption]?
+    internal let optionsPrepared: Bool
     internal let callback: CallbackContract?
     internal let body: FunctionBody
     internal let captured: [String: Value]
@@ -37,6 +39,11 @@ public struct FunctionValue: Hashable, Sendable {
         let name: String
         let inputs: FunctionInputs
         let outputs: FunctionOutputs
+    }
+
+    internal enum NativeFunction: Hashable, Sendable {
+        case parseNumber
+        case tryParseNumber
     }
 
     public var signature: String {

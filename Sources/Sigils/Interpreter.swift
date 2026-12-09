@@ -36,6 +36,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case record(RecordValue)
     case structType(StructDefinition)
     case structure(StructValue)
+    case resource(ResourceLocation)
+    case fileHandle(FileHandleValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -88,6 +90,10 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<struct \(definition.name)>"
         case .structure(let instance):
             return instance.name + Value.record(instance.fields).description
+        case .resource(let resource):
+            return resource.uri
+        case .fileHandle(let handle):
+            return "<file-handle \(handle.location.uri) mode=\(handle.specMode)>"
         case .boundary:
             return "|"
         }
@@ -589,6 +595,12 @@ fileprivate enum PreparedStructCall {
 }
 
 fileprivate struct Parser: Sendable {
+    private static let parseNumberIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C001"
+    )!
+    private static let tryParseNumberIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C002"
+    )!
     let characters: [Character]
     let locations: [SourceLocation]
     let debugging: Bool
@@ -612,7 +624,6 @@ fileprivate struct Parser: Sendable {
     var loopTransfer: LoopTransfer?
     var pendingOutput = ""
     var structContext: StructExecutionContext?
-    var parsedMethodOptions: [StructOption]?
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -792,7 +803,9 @@ fileprivate struct Parser: Sendable {
             let reference = try scopedName()
             stack.append(try variable(named: reference.name, in: reference.scope))
         default:
-            if isIdentifierStart(characters[position]) {
+            if isURIStart(in: characters, at: position) {
+                stack.append(.resource(ResourceLocation(try uriLiteral())))
+            } else if isIdentifierStart(characters[position]) {
                 let name = identifier()
                 let value = try variable(named: name)
                 if position < characters.count, characters[position] == "#",
@@ -820,6 +833,9 @@ fileprivate struct Parser: Sendable {
             return try callSelfMethod(segmentInput: segmentInput, output: &output)
         }
         let isSelfCall = position + 1 < characters.count && characters[position + 1] == "!"
+        if let outputs = try ioCall(segmentInput: segmentInput) {
+            return outputs
+        }
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
            let outputs = try structCall(segmentInput: segmentInput, output: &output) {
             return outputs
@@ -827,13 +843,14 @@ fileprivate struct Parser: Sendable {
         guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
             return .shared
         }
+        let preparedFunction = try prepareFunctionOptions(function, output: &output)
         let callback = try callbackClause()
-        if function.callback == nil, callback != nil {
-            throw error("Function \(function.name ?? "value") does not accept a callback", code: .typeError)
+        if preparedFunction.callback == nil, callback != nil {
+            throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
         }
-        if let contract = function.callback {
+        if let contract = preparedFunction.callback {
             guard let callback else {
-                throw error("Function \(function.name ?? "value") requires callback %\(contract.name)",
+                throw error("Function \(preparedFunction.name ?? "value") requires callback %\(contract.name)",
                             code: .typeError)
             }
             guard callback.inputs == contract.inputs, callback.outputs == contract.outputs else {
@@ -843,9 +860,12 @@ fileprivate struct Parser: Sendable {
                 )
             }
         }
-        try invoke(function, callback: callback, segmentInput: segmentInput, output: &output,
+        if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
+            return preparedFunction.outputs
+        }
+        try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
                    structContext: isSelfCall ? structContext : nil)
-        return function.outputs
+        return preparedFunction.outputs
     }
 
     mutating func callSelfMethod(
@@ -880,6 +900,174 @@ fileprivate struct Parser: Sendable {
         _ = stack.removeLast()
         try invoke(function, callback: nil, segmentInput: segmentInput, output: &output)
         return function.outputs
+    }
+
+    @discardableResult
+    mutating func ioCall(
+        segmentInput: Bool
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]),
+              let receiver = stack.last else { return nil }
+        var end = position + 1
+        while end < characters.count, isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let method = String(characters[(position + 1)..<end])
+        switch (method, receiver) {
+        case ("open", .resource):
+            break
+        case ("read", .fileHandle),
+             ("readLine", .fileHandle),
+             ("readLines", .fileHandle),
+             ("write", .fileHandle),
+             ("writeLines", .fileHandle),
+             ("close", .fileHandle):
+            break
+        default:
+            return nil
+        }
+
+        position = end
+        switch receiver {
+        case .resource(let location):
+            guard position < characters.count, characters[position] == "#" else {
+                throw error("open requires attached mode options", code: .argumentError)
+            }
+            let options = try structInputExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(options),
+                  record.fields.keys.allSatisfy({ $0 == .string("mode") }),
+                  let modeValue = record.fields[.string("mode")],
+                  case .string(let modeText) = modeValue,
+                  let mode = FileHandleMode(rawValue: modeText) else {
+                throw error("open options require a valid string mode", code: .argumentError)
+            }
+            let handle: FileHandleValue
+            do {
+                handle = try openFileHandle(location, mode: mode, relativeTo: importBase)
+            } catch FileIOError.invalidUTF8 {
+                throw error("File is not valid UTF-8", code: .typeError)
+            } catch FileIOError.system(let underlying) {
+                let nsError = underlying as NSError
+                let missing = (nsError.domain == NSCocoaErrorDomain
+                    && (nsError.code == NSFileReadNoSuchFileError
+                        || nsError.code == NSFileNoSuchFileError))
+                    || (nsError.domain == NSPOSIXErrorDomain && nsError.code == ENOENT)
+                let code: ErrorCode = missing
+                    ? .nameLookupError : .invalidContext
+                throw error("Cannot open \(location.uri): \(underlying.localizedDescription)", code: code)
+            } catch FileIOError.invalidState {
+                throw error("Cannot open resource \(location.uri)", code: .invalidContext)
+            } catch let underlying {
+                throw error("Cannot open \(location.uri): \(underlying.localizedDescription)",
+                            code: .invalidContext)
+            }
+            _ = stack.removeLast()
+            stack.append(.fileHandle(handle))
+            return .fixed(1)
+        case .fileHandle(let handle):
+            guard !handle.closed else {
+                throw error("File handle \(handle.location.uri) is closed", code: .invalidContext)
+            }
+            switch method {
+            case "read":
+                guard !segmentInput else {
+                    throw error("read does not accept segment input", code: .typeError)
+                }
+                let text: String
+                do { text = try handle.read() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.string(text))
+                return .fixed(1)
+            case "readLine":
+                guard !segmentInput else {
+                    throw error("readLine does not accept segment input", code: .typeError)
+                }
+                let line: String?
+                do { line = try handle.readLine() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(line.map(Value.string) ?? .null)
+                return .fixed(1)
+            case "readLines":
+                guard !segmentInput else {
+                    throw error("readLines does not accept segment input", code: .typeError)
+                }
+                let lines: [String]
+                do { lines = try handle.readLines() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.array(lines.map(Value.string)))
+                return .fixed(1)
+            case "write":
+                guard !segmentInput else {
+                    throw error("write does not accept segment input", code: .typeError)
+                }
+                guard stack.segmentCount >= 2 else {
+                    throw error("write requires a value beneath its handle", code: .stackUnderflow)
+                }
+                let value = stack[stack.count - 2]
+                guard case .string(let text) = value else {
+                    throw error("write requires a string", code: .typeError)
+                }
+                do { try handle.write(text) }
+                catch { throw fileIOError(error, handle: handle) }
+                stack.removeLast(2)
+                return .fixed(0)
+            case "writeLines":
+                guard segmentInput else {
+                    throw error("writeLines requires a marked segment call", code: .typeError)
+                }
+                let start = stack.segmentStart
+                let values = Array(stack.values[start..<(stack.count - 1)])
+                var text = ""
+                for value in values {
+                    guard isWritableLine(value) else {
+                        throw error("writeLines requires scalar values", code: .typeError)
+                    }
+                    text += try interpolationDescription(value) + "\n"
+                }
+                do { try handle.write(text) }
+                catch { throw fileIOError(error, handle: handle) }
+                stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
+                return .fixed(0)
+            case "close":
+                guard !segmentInput else {
+                    throw error("close does not accept segment input", code: .typeError)
+                }
+                do { try handle.close() }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                return .fixed(0)
+            default:
+                preconditionFailure("Validated method changed")
+            }
+        default:
+            return nil
+        }
+    }
+
+    func isWritableLine(_ value: Value) -> Bool {
+        switch value {
+        case .string, .number, .boolean, .null: return true
+        default: return false
+        }
+    }
+
+    func fileIOError(_ failure: Error, handle: FileHandleValue) -> LanguageError {
+        switch failure {
+        case FileIOError.invalidUTF8:
+            return error("File \(handle.location.uri) is not valid UTF-8", code: .typeError)
+        case FileIOError.invalidState:
+            return error("File handle \(handle.location.uri) is unavailable for this operation",
+                         code: .invalidContext)
+        case FileIOError.system(let underlying):
+            return error("I/O failed for \(handle.location.uri): \(underlying.localizedDescription)",
+                         code: .invalidContext)
+        default:
+            return error("I/O failed for \(handle.location.uri)", code: .invalidContext)
+        }
     }
 
     mutating func callbackClause() throws(LanguageError) -> FunctionValue? {
@@ -963,6 +1151,9 @@ fileprivate struct Parser: Sendable {
             reference = (identifier(), scopeID)
         }
         if reference.name == "print", reference.scope == scopeID {
+            guard position >= characters.count || characters[position] != "#" else {
+                throw error("!print does not declare options", code: .argumentError)
+            }
             guard position >= characters.count || characters[position] != "%" else {
                 throw error("!print does not accept a callback", code: .typeError)
             }
@@ -1227,7 +1418,8 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module:
+        case .number, .boolean, .null, .function, .error, .boundary, .module,
+             .resource, .fileHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -1503,6 +1695,20 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "numbers" {
+            let key = "native:numbers"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "parse": .function(nativeNumberFunction(named: "parse", kind: .parseNumber)),
+                    "tryParse": .function(nativeNumberFunction(named: "tryParse", kind: .tryParseNumber)),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         var roots: [URL] = []
         if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
             roots.append(URL(fileURLWithPath: override))
@@ -1517,6 +1723,22 @@ fileprivate struct Parser: Sendable {
             }
         }
         throw error("Cannot resolve system library :\(name)", code: .nameLookupError)
+    }
+
+    func nativeNumberFunction(
+        named name: String, kind: FunctionValue.NativeFunction
+    ) -> FunctionValue {
+        let identity = switch kind {
+        case .parseNumber: Self.parseNumberIdentity
+        case .tryParseNumber: Self.tryParseNumberIdentity
+        }
+        return FunctionValue(
+            identity: identity, name: name, exported: true,
+            inputs: .fixed(1), copiesInputs: false, outputs: .fixed(1),
+            options: nil, optionsPrepared: false, callback: nil,
+            body: FunctionBody(characters: [], locations: []),
+            captured: [:], parentScope: lexicalRoot()
+        )
     }
 
     /// Resolves name.rune before the folder name/: the file wins and the
@@ -1826,7 +2048,8 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .structType, .structure, .boundary, .module:
+        case .function, .error, .array, .tuple, .record, .structType, .structure,
+             .boundary, .module, .resource, .fileHandle:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -2457,16 +2680,16 @@ fileprivate struct Parser: Sendable {
         skipWhitespace()
         while position < characters.count, characters[position] != "}" {
             guard characters[position] == "{" else { throw error("Expected a struct method") }
-            let method = try functionDefinition(allowStructOptions: true)
+            let method = try functionDefinition()
             guard let methodName = method.name, method.exported, method.callback == nil else {
                 throw error("Struct methods require exported definitions without callbacks")
             }
-            if let options = parsedMethodOptions,
+            if let options = method.options,
                options.contains(where: { option in fields.contains(where: { $0.name == option.name }) }) {
                 throw error("Method options cannot shadow struct fields")
             }
             guard methods[methodName] == nil else { throw error("Duplicate struct method \(methodName)") }
-            methods[methodName] = StructMethod(function: method, options: parsedMethodOptions)
+            methods[methodName] = StructMethod(function: method, options: method.options)
             skipWhitespace()
         }
         guard position < characters.count, characters[position] == "}" else {
@@ -2696,7 +2919,8 @@ fileprivate struct Parser: Sendable {
         let callable = FunctionValue(
             identity: methodFunction.identity, name: methodFunction.name, exported: methodFunction.exported,
             inputs: methodFunction.inputs, copiesInputs: methodFunction.copiesInputs, outputs: methodFunction.outputs,
-            callback: methodFunction.callback, body: methodFunction.body, captured: captured,
+            options: methodFunction.options, optionsPrepared: true, callback: methodFunction.callback,
+            body: methodFunction.body, captured: captured,
             parentScope: methodFunction.parentScope
         )
         var probe = self
@@ -2710,10 +2934,55 @@ fileprivate struct Parser: Sendable {
         _ method: StructMethod, supplied: RecordValue, receiver: StructValue,
         captured: inout [String: Value], output: inout String
     ) throws(LanguageError) {
-        let options = method.options ?? []
+        try prepareOptions(
+            method.options ?? [], supplied: supplied, function: method.function,
+            owner: "Method", inheritExisting: false, receiver: receiver,
+            captured: &captured, output: &output
+        )
+    }
+
+    mutating func prepareFunctionOptions(
+        _ function: FunctionValue, output: inout String
+    ) throws(LanguageError) -> FunctionValue {
+        let supplied: RecordValue
+        if position < characters.count, characters[position] == "#" {
+            guard function.options != nil else {
+                throw error("Function \(function.name ?? "value") does not declare options",
+                            code: .argumentError)
+            }
+            let expression = try structInputExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(expression) else {
+                throw error("Function options require a record", code: .argumentError)
+            }
+            supplied = record
+        } else {
+            if function.optionsPrepared { return function }
+            guard function.options != nil else { return function }
+            supplied = RecordValue([:])
+        }
+        var captured = function.captured
+        try prepareOptions(
+            function.options ?? [], supplied: supplied, function: function,
+            owner: "Function", inheritExisting: function.optionsPrepared,
+            receiver: nil, captured: &captured, output: &output
+        )
+        return FunctionValue(
+            identity: function.identity, name: function.name, exported: function.exported,
+            inputs: function.inputs, copiesInputs: function.copiesInputs,
+            outputs: function.outputs, options: function.options, optionsPrepared: true,
+            callback: function.callback,
+            body: function.body, captured: captured, parentScope: function.parentScope
+        )
+    }
+
+    mutating func prepareOptions(
+        _ options: [StructOption], supplied: RecordValue, function: FunctionValue,
+        owner: String, inheritExisting: Bool, receiver: StructValue?,
+        captured: inout [String: Value], output: inout String
+    ) throws(LanguageError) {
         for key in supplied.fields.keys {
             guard case .string(let name) = key, options.contains(where: { $0.name == name }) else {
-                throw error("Unknown method option \(key)", code: .argumentError)
+                throw error("Unknown \(owner.lowercased()) option \(key)", code: .argumentError)
             }
         }
         for option in options {
@@ -2721,14 +2990,18 @@ fileprivate struct Parser: Sendable {
             var value: Value
             if let suppliedValue {
                 value = suppliedValue
+            } else if inheritExisting, let inherited = captured[option.name] {
+                value = inherited
             } else if let defaultValue = option.defaultValue {
-                let local = context.makeScope(bindings: captured, parent: method.function.parentScope)
+                let local = context.makeScope(bindings: captured, parent: function.parentScope)
                 var parser = Parser(
                     body: defaultValue,
                     stack: EvaluationStack([]), context: context,
                     scopeID: local, debugging: debugging
                 )
-                parser.structContext = .method(receiver)
+                if let receiver {
+                    parser.structContext = .method(receiver)
+                }
                 do {
                     value = try parser.structDefaultValue()
                     context = parser.context
@@ -2739,27 +3012,33 @@ fileprivate struct Parser: Sendable {
                     throw error
                 }
             } else if option.optional {
-                throw error("Method option \(option.name) was not initialized", code: .initializationError)
+                throw error("\(owner) option \(option.name) was not initialized",
+                            code: .initializationError)
             } else {
-                throw error("Missing required method option \(option.name)", code: .typeError)
+                throw error("Missing required \(owner.lowercased()) option \(option.name)",
+                            code: .typeError)
             }
             if let type = StructFieldType(rawValue: option.typeName) {
                 guard type.accepts(value) else {
-                    throw error("Method option \(option.name) requires \(option.typeName)", code: .argumentError)
+                    throw error("\(owner) option \(option.name) requires \(option.typeName)",
+                                code: .argumentError)
                 }
             } else {
                 let target: StructDefinition
-                if option.typeName == receiver.definition.name {
+                if let receiver, option.typeName == receiver.definition.name {
                     target = receiver.definition
-                } else if case .structType(let found) = method.function.captured[option.typeName] {
+                } else if case .structType(let found) = function.captured[option.typeName] {
                     target = found
-                } else if case .structType(let found) = context.scopes[method.function.parentScope]?.bindings[option.typeName] {
+                } else if case .structType(let found) =
+                            context.scopes[function.parentScope]?.bindings[option.typeName] {
                     target = found
                 } else {
-                    throw error("Unknown method option type \(option.typeName)", code: .nameLookupError)
+                    throw error("Unknown \(owner.lowercased()) option type \(option.typeName)",
+                                code: .nameLookupError)
                 }
                 guard keyedFields(value) != nil else {
-                    throw error("Method option \(option.name) requires \(option.typeName)", code: .argumentError)
+                    throw error("\(owner) option \(option.name) requires \(option.typeName)",
+                                code: .argumentError)
                 }
                 if case .structure(let instance) = value, instance.definition == target {
                     // Already prepared values retain their identity and do not rerun their seed.
@@ -2853,7 +3132,7 @@ fileprivate struct Parser: Sendable {
         return try evaluateExpression(expression)
     }
 
-    mutating func functionDefinition(allowStructOptions: Bool = false) throws(LanguageError) -> FunctionValue {
+    mutating func functionDefinition() throws(LanguageError) -> FunctionValue {
         let opening = position
         position += 1
         var name: String?
@@ -2868,10 +3147,8 @@ fileprivate struct Parser: Sendable {
         } else if position < characters.count, isIdentifierStart(characters[position]) {
             name = identifier()
         }
-        if allowStructOptions {
-            parsedMethodOptions = position < characters.count && characters[position] == "#"
-                ? try methodOptionContract() : nil
-        }
+        let options = name != nil && position < characters.count && characters[position] == "#"
+            ? try methodOptionContract() : nil
         var copiesInputs = false
         if position < characters.count, characters[position] == "?" {
             copiesInputs = true
@@ -2952,6 +3229,8 @@ fileprivate struct Parser: Sendable {
             identity: UUID(), name: name, exported: exported, inputs: inputs,
             copiesInputs: copiesInputs,
             outputs: outputs,
+            options: options,
+            optionsPrepared: false,
             callback: callback,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd]),
@@ -3023,6 +3302,88 @@ fileprivate struct Parser: Sendable {
             else { try child.executeInstruction(output: &output) }
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
+    }
+
+    mutating func invokeNativeIfNeeded(
+        _ function: FunctionValue, segmentInput: Bool
+    ) throws(LanguageError) -> Bool {
+        guard let native = nativeFunction(for: function.identity) else { return false }
+        guard !segmentInput, let input = stack.last else {
+            throw error("Function needs one input value", code: .stackUnderflow)
+        }
+        guard case .string(let text) = input else {
+            throw error("\(function.name ?? "Native function") requires a string",
+                        code: .typeError)
+        }
+
+        let number = parseFiniteNumber(text)
+        switch native {
+        case .parseNumber:
+            guard let number else {
+                throw error("Cannot parse \(String(reflecting: text)) as a finite number",
+                            code: .argumentError)
+            }
+            _ = stack.removeLast()
+            stack.append(.number(number))
+        case .tryParseNumber:
+            _ = stack.removeLast()
+            stack.append(number.map(Value.number) ?? .null)
+        }
+        return true
+    }
+
+    func nativeFunction(for identity: UUID) -> FunctionValue.NativeFunction? {
+        if identity == Self.parseNumberIdentity { return .parseNumber }
+        if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
+        return nil
+    }
+
+    func parseFiniteNumber(_ text: String) -> Double? {
+        let trimmed = trimASCIIWhitespace(text)
+        let bytes = Array(trimmed.utf8)
+        var cursor = 0
+        if cursor < bytes.count, bytes[cursor] == 43 || bytes[cursor] == 45 { cursor += 1 }
+        let integerStart = cursor
+        while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+        guard cursor > integerStart else { return nil }
+        if cursor < bytes.count, bytes[cursor] == 46 {
+            cursor += 1
+            let fractionStart = cursor
+            while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+            guard cursor > fractionStart else { return nil }
+        }
+        if cursor < bytes.count, bytes[cursor] == 101 || bytes[cursor] == 69 {
+            cursor += 1
+            if cursor < bytes.count, bytes[cursor] == 43 || bytes[cursor] == 45 { cursor += 1 }
+            let exponentStart = cursor
+            while cursor < bytes.count, (48...57).contains(bytes[cursor]) { cursor += 1 }
+            guard cursor > exponentStart else { return nil }
+        }
+        guard cursor == bytes.count, let number = Double(trimmed), number.isFinite else {
+            return nil
+        }
+        return number
+    }
+
+    func trimASCIIWhitespace(_ text: String) -> String {
+        var start = text.startIndex
+        var end = text.endIndex
+        while start < end, isASCIIWhitespace(text[start]) {
+            start = text.index(after: start)
+        }
+        while end > start {
+            let previous = text.index(before: end)
+            guard isASCIIWhitespace(text[previous]) else { break }
+            end = previous
+        }
+        return String(text[start..<end])
+    }
+
+    func isASCIIWhitespace(_ character: Character) -> Bool {
+        character.unicodeScalars.count == 1
+            && character.unicodeScalars.first.map { scalar in
+                scalar.value == 9 || (11...13).contains(scalar.value) || scalar.value == 32
+            } == true
     }
 
     mutating func protectMethodFields(in scope: Int, structContext: StructExecutionContext?) {
@@ -3178,6 +3539,26 @@ fileprivate struct Parser: Sendable {
             + (try interpolatedText(quoted: true, allowNewlines: false))
     }
 
+    mutating func uriLiteral() throws(LanguageError) -> String {
+        var text = ""
+        while position < characters.count, !characters[position].isWhitespace {
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "{" }) {
+                text += "{{"
+                position += 3
+                continue
+            }
+            if position + 1 < characters.count,
+               characters[position] == "{", characters[position + 1] == "{" {
+                text += try interpolate()
+                continue
+            }
+            text.append(characters[position])
+            position += 1
+        }
+        return text
+    }
+
     mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {
         var text = ""
         while position < characters.count {
@@ -3283,9 +3664,9 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record, .structure: return value.description
+        case .number, .boolean, .array, .tuple, .record, .structure, .resource: return value.description
         case .null: return ""
-        case .function, .module, .structType, .error, .boundary:
+        case .function, .module, .structType, .error, .boundary, .fileHandle:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

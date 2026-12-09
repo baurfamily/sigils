@@ -55,6 +55,11 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
             continue
         }
 
+        if isURIStart(in: characters, at: cursor) {
+            cursor = uriEnd(in: characters, from: cursor)
+            continue
+        }
+
         if cursor + 1 < characters.count,
            characters[cursor] == "/", characters[cursor + 1] == "/" {
             characters[cursor] = " "
@@ -64,6 +69,7 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
                 characters[cursor] = " "
                 cursor += 1
             }
+
             continue
         }
 
@@ -103,6 +109,37 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
 
     if locations.isEmpty { locations = [SourceLocation(line: 1, column: 1)] }
     return SanitizedSource(characters: characters, locations: locations, error: lexicalError)
+}
+
+internal func isURIStart(in characters: [Character], at position: Int) -> Bool {
+    var cursor = position
+    guard cursor < characters.count,
+          (characters[cursor] == "_" || characters[cursor].isLetter) else { return false }
+    while cursor < characters.count,
+          characters[cursor] == "_" || characters[cursor].isLetter
+            || characters[cursor].isNumber || characters[cursor] == "+" || characters[cursor] == "-" {
+        cursor += 1
+    }
+    return cursor + 2 < characters.count
+        && characters[cursor] == ":"
+        && characters[cursor + 1] == "/"
+        && characters[cursor + 2] == "/"
+}
+
+internal func uriEnd(in characters: [Character], from position: Int) -> Int {
+    var cursor = position
+    while cursor < characters.count {
+        if cursor + 1 < characters.count,
+           characters[cursor] == "{", characters[cursor + 1] == "{",
+           !(cursor + 2 < characters.count && characters[cursor + 2] == "{"),
+           let end = interpolationEnd(in: characters, from: cursor) {
+            cursor = end + 1
+            continue
+        }
+        if characters[cursor].isWhitespace { break }
+        cursor += 1
+    }
+    return cursor
 }
 
 internal func characterStartsWithQuote(_ character: Character) -> Bool {

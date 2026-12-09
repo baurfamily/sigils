@@ -36,6 +36,18 @@ import Testing
     #expect(tokens.contains { $0.kind == .invocationOperator && $0.text == "!" })
 }
 
+@Test func tokenizerRecognizesURIsBeforeComments() {
+    let source = "file://reports/{{name}}.txt // note"
+    let tokens = lexemes(in: source)
+    #expect(tokens.contains { $0.kind == .string && $0.text == "file://reports/" })
+    #expect(tokens.contains { $0.kind == .interpolationDelimiter && $0.text == "{{" })
+    #expect(tokens.contains { $0.kind == .identifier && $0.text == "name" })
+    #expect(tokens.contains { $0.kind == .interpolationDelimiter && $0.text == "}}" })
+    #expect(tokens.contains { $0.kind == .string && $0.text == ".txt" })
+    #expect(tokens.contains { $0.kind == .comment && $0.text == "// note" })
+    #expect(!tokens.contains { $0.kind == .comment && $0.text.contains("reports") })
+}
+
 @Test func tokenizerRecoversAfterIncompleteStringsAndMalformedTokens() {
     let source = """
     "unterminated

@@ -869,10 +869,42 @@ raise `argument-error`, and fields left unset by the seed raise
 `initialization-error`. Explicit casts (`#(sound: "Bark") !Mammal`) drop
 additional keys, while direct method dispatch preserves them in `.self`.
 Method field bindings are read-only; `.type` identifies the declaring type,
-and `!!method` calls a sibling method on the current receiver. Methods may
-use ordinary input contracts and attached option records.
+and `!!method` calls a sibling method on the current receiver. Functions and
+methods may use ordinary input contracts and attached option records.
 `Mammal#attributes` casts a bound record. Struct equality compares fields of
 the same type. Factories, static methods, and collision rules remain deferred.
+
+Local file locations are values written as interpolated URIs:
+
+```sigils
+file://input.txt !open#(mode: "read") ->input
+input !readLine ->line
+input !close
+
+file://output.txt !open#(mode: "write") ->output
+"hello" output !write
+output !close
+```
+
+The location receiver opens a shared runtime handle. Copies of a handle share
+position and closed state. `!read` consumes the remaining UTF-8 text, `!readLine`
+returns one line or `.null` at EOF, and `!readLines` returns the remaining lines
+as an array. `!write` writes exact text without a result. A marked method call
+such as `| "one" "two" output |!writeLines` writes the selected values with line
+endings and returns no value. Relative paths resolve against the executing file
+or REPL working directory.
+
+The `numbers` system rune provides strict native conversion from strings:
+
+```sigils
+&:numbers
+"12.5e2" !numbers:parse
+"not a number" !numbers:tryParse
+```
+
+`parse` accepts a complete finite decimal number, including an optional sign
+and exponent, and reports `argument-error` for invalid text. `tryParse` follows
+the same grammar but returns `.null` for invalid or out-of-range text.
 
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits

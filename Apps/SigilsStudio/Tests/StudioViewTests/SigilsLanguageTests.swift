@@ -29,6 +29,21 @@ import Testing
     #expect(tokens[1].contains { $0.token == .operator(nil) })
 }
 
+@Test func languageServiceHighlightsAnEntireURIAsStringSyntax() async throws {
+    let service = SigilsLanguageService()
+    let source = "file://reports/{{name}}.txt // note"
+    try await service.openDocument(with: source, locationService: TestLocationService(source: source))
+
+    let tokens = try await service.tokens(for: 0..<1)
+    #expect(tokens[0].contains {
+        $0.token == .string && $0.range == NSRange(location: 0, length: 15)
+    })
+    #expect(tokens[0].contains {
+        $0.token == .string && $0.range == NSRange(location: 23, length: 4)
+    })
+    #expect(tokens[0].contains { $0.token == .singleLineComment })
+}
+
 @Test func languageServiceReturnsTheTrailingEmptyLine() async throws {
     let service = SigilsLanguageService()
     let source = "value\n"

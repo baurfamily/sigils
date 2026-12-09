@@ -195,3 +195,102 @@ code: |
   {report#(prefix:string suffix:string)<0 prefix }>1
 output:
 error: syntax-error
+---
+name: bare self invocation retains the current function options
+confidence: low
+commentary: |
+  Recursive !! calls do not need to repeat an ordinary call's attached record.
+  Every active invocation observes the options prepared for its caller.
+code: |
+  {count#(limit:integer)<1
+    ->n
+    (? [n >= limit] n)
+    (? [n < limit] n 1 + !!)
+  }>1
+  0 !count#(limit: 3)
+output:
+stack: [3]
+---
+name: recursive attached options partially override and persist
+confidence: low
+commentary: |
+  The first recursive call replaces step, while retaining the omitted limit.
+  Once step is one, the following recursive call uses bare !!, proving that the
+  override persists for the remainder of that call chain.
+code: |
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] (n, step))
+    (? [n < limit]
+      (? [step > 1] n step + !!#(step: 1))
+      (? [step == 1] n step + !!)
+    )
+  }>1
+  0 !advance#(limit: 4, step: 2)
+output:
+stack: [{tuple: [4, 1]}]
+---
+name: recursive attached options inherit omitted values only for that call chain
+confidence: low
+commentary: |
+  A later ordinary call starts from its own attached record rather than the
+  options left by an earlier recursive chain.
+code: |
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] (n, step))
+    (? [n < limit] n step + !!#(step: 1))
+  }>1
+  0 !advance#(limit: 4, step: 2)
+  0 !advance#(limit: 3, step: 3)
+output:
+stack: [{tuple: [4, 1]}, {tuple: [3, 1]}]
+---
+name: recursive option overrides can use a bound record
+confidence: low
+code: |
+  #(step: 1) ->next
+  {advance#(limit:integer, step:integer)<1
+    ->n
+    (? [n >= limit] step)
+    (? [n < limit] n 2 + !!#next)
+  }>1
+  0 !advance#(limit: 4, step: 2)
+output:
+stack: [1]
+---
+name: an empty recursive option record retains all current options
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    (? [n >= limit] n)
+    (? [n < limit] n 1 + !!#())
+  }>1
+  0 !count#(limit: 2)
+output:
+stack: [2]
+---
+name: a recursive option override is type checked before recursive input transfers
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    n 1 + !!#(limit: "wrong")
+  }>1
+  99 0 !count#(limit: 2)
+output:
+error: argument-error
+stack: [99]
+---
+name: an unknown recursive option is rejected before recursive input transfers
+confidence: low
+code: |
+  {count#(limit:integer)<1
+    ->n
+    n 1 + !!#(unknown: 2)
+  }>1
+  99 0 !count#(limit: 2)
+output:
+error: argument-error
+stack: [99]

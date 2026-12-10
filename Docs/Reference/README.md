@@ -14,7 +14,7 @@ Result: `7`.
 
 ## Value model
 
-- `5`, `12.2`, `-8` — `Double`-backed numbers
+- `5`, `12.2`, `-8` — finite `Double`-backed numbers
 - `"text"` — single-line string with `{{...}}` interpolation
 - `"""` text `"""` — indentation-normalized multiline string
 - `.true`, `.false`, `.null` — boolean/null values
@@ -22,6 +22,8 @@ Result: `7`.
 - `(1, "two")` — immutable tuple
 - `#(name: "Ada")` — immutable anonymous record
 - `{ ... }` — closure/function value
+- `file://path` — local resource location
+- `stdio://in`, `stdio://out`, `stdio://err` — persistent standard-stream handles
 - imported modules are opaque namespaced values
 - `|` is structural stack data, not a storable language value
 
@@ -49,7 +51,7 @@ handlebars.
 
 | Syntax | Meaning |
 | --- | --- |
-| `+ - * /` | postfix arithmetic; `+` also concatenates strings |
+| `+ - * / %` | postfix arithmetic; `+` also concatenates strings; `%` is floor modulo |
 | `< <= > >= == <>` | numeric ordering or same-type scalar equality |
 | `&& \|\|` | strict boolean operators |
 | `[left op right]` | isolated infix expression |
@@ -194,6 +196,35 @@ bindings are visible. Folder imports create nested module tables.
 
 See [Standard libraries](libraries.md).
 
+## Files and standard streams
+
+```sigils
+file://input.txt !open#(mode: "read") ->input
+input !readLine
+input !close
+
+"hello" stdio://out !write
+stdio://in !readLine
+"warning" stdio://err !write
+```
+
+File handles share position and closed state across aliases. `!read` consumes
+the remaining text; `!readLine` returns `.null` at EOF; `!readLines` returns an
+array. Standard streams are persistent and cannot be closed. `!print` converts
+one scalar and appends a newline, while `!write` emits exact text.
+
+```sigils
+&:console
+&:numbers
+
+"Guess? " !console:prompt
+!numbers:randomInt#(min: 1, max: 100)
+```
+
+`!console:prompt` writes without an added newline and reads one line. It returns
+`.null` at EOF. `randomInt` uses inclusive integer bounds. The `numbers` library
+also provides strict `parse` and `.null`-returning `tryParse` conversion.
+
 ## Errors and invariants
 
 Important categories:
@@ -219,11 +250,18 @@ preconditions, including callbacks, validate.
 ## Deferred surfaces
 
 - ordinary string escapes
+- networking and asynchronous I/O
 - regex and additional string escape/raw forms
 - struct factories, static methods, and method collision rules
 - multiple/optional callbacks
 - module spill/selective imports
 - tail-call optimization and arbitrary recursion depth
+
+## Reading order
+
+The tutorial is the recommended human learning order. Executable spec groups
+use the same chapter numbers; see the
+[specification map](../../Spec/README.md) for the exact file grouping.
 
 ## Full glyph index
 

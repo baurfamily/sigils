@@ -11,8 +11,9 @@ tutorial is organized by topic and draws on the cases in `Spec/TestCases`:
 6. [Loops and transformations](06-loops.md)
 7. [Recursion and carried state](07-recursion.md)
 8. [Imports and libraries](08-libraries.md)
-9. [Working with strings](09-strings.md)
-10. [Composite values and upcoming forms](10-composite-values.md)
+9. [Files and interactive I/O](09-io.md)
+10. [Working with strings](10-strings.md)
+11. [Composite values and upcoming forms](11-composite-values.md)
 
 Each chapter introduces the visual idea behind its sigils. The goal is not
 to assign arbitrary mnemonics: the shapes are intended as cues for how data
@@ -32,3 +33,7 @@ swift run sigils run path/to/example.sigils
 
 When behavior must be authoritative, consult `Spec/TestCases` and the
 library-local `*.spec.yml` files.
+
+The numeric prefixes in `Spec/TestCases` match these tutorial chapters.
+[The specification map](../../Spec/README.md) records the exact file groupings
+for review.

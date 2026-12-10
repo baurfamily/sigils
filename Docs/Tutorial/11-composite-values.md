@@ -1,4 +1,4 @@
-# 10. Composite values and upcoming forms
+# 11. Composite values and upcoming forms
 
 This chapter covers implemented tuples, records, and structs alongside
 composite forms still under design.
@@ -89,10 +89,16 @@ Any omitted typed field must be initialized before the seed finishes. A bare
 trailing `~` is invalid. `string`, `integer`, and `boolean` are supported field
 types. A supplied `.null` is not a valid value for these types.
 
-`Mammal#(sound)` is shorthand for `#(sound) !Mammal`. If `attributes` is a
-bound record, `Mammal#attributes` is shorthand for `attributes !Mammal`.
-Explicit casting constructs a new typed value and drops keys outside the
-contract; it does not change the original record.
+On a successful construction, `Mammal#(sound)` produces the same result as
+`#(sound) !Mammal`. Likewise, if `attributes` is a bound record,
+`Mammal#attributes` and `attributes !Mammal` produce the same typed value.
+Both routes run the seed, construct a fresh value, and drop keys outside the
+contract without changing the original record.
+
+The forms are not identical failure-state shorthand. Attached construction
+evaluates the record and cast as one atomic instruction, so validation failure
+does not append the temporary record. Explicit `#(...) !Mammal` first pushes the
+record, then casts it; if the cast fails, that record remains on a REPL stack.
 
 Direct method dispatch can prepare a matching record without discarding its
 extra keys. Methods see declared fields as read-only bindings and the prepared
@@ -241,11 +247,15 @@ receiver-first calls.
 ## Go deeper
 
 - [String design notes](../../Spec/Brainstorming/strings.md)
-- [Anonymous record specs](../../Spec/TestCases/09.00-anonymous-records.yml)
-- [Struct contract specs](../../Spec/TestCases/09.01-struct-contracts.yml)
-- [Struct method call specs](../../Spec/TestCases/09.02-struct-method-calls.yml)
+- [11.00 tuples](../../Spec/TestCases/11.00-tuples.yml)
+- [11.01 tuple vectors](../../Spec/TestCases/11.01-tuple-vectors.yml)
+- [11.02 tuple construction](../../Spec/TestCases/11.02-tuple-construction.yml)
+- [11.03 tuple sequences](../../Spec/TestCases/11.03-tuple-sequences.yml)
+- [11.04 sequence slices](../../Spec/TestCases/11.04-sequence-slice-access.yml)
+- [11.05 anonymous records](../../Spec/TestCases/11.05-anonymous-records.yml)
+- [11.06 struct contracts](../../Spec/TestCases/11.06-struct-contracts.yml)
+- [11.07 struct methods](../../Spec/TestCases/11.07-struct-method-calls.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the
-[quick reference](../Reference/README.md) while the next chapters are being
-designed.
+[quick reference](../Reference/README.md) for compact lookup.

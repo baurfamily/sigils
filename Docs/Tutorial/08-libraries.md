@@ -111,4 +111,4 @@ used by it can remain bare.
 - [08.01 comments](../../Spec/TestCases/08.01-comments.yml)
 - [08.02 rune metadata](../../Spec/TestCases/08.02-rune-metadata.yml)
 
-Next: [working with strings](09-strings.md).
+Next: [files and interactive I/O](09-io.md).

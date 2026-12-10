@@ -1,4 +1,4 @@
-# 9. Working with strings
+# 10. Working with strings
 
 ## Overview
 
@@ -165,7 +165,10 @@ a separate Unicode scalar.
 ## Go deeper
 
 - [03.03 sequence access](../../Spec/TestCases/03.03-sequence-access.yml)
+- [10.00 string basics](../../Spec/TestCases/10.00-strings.yml)
+- [10.01 string interpolation](../../Spec/TestCases/10.01-string-interpolation.yml)
+- [10.02 multiline strings](../../Spec/TestCases/10.02-multiline-strings.yml)
 - [strings library specs](../../Sources/Sigils/Resources/Grimoire/strings.spec.yml)
 - [string design notes](../../Spec/Brainstorming/strings.md)
 
-Next: [composite values and upcoming forms](10-composite-values.md).
+Next: [composite values and upcoming forms](11-composite-values.md).

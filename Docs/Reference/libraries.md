@@ -5,11 +5,46 @@ System libraries are imported from the bundled Grimoire:
 ```sigils
 &:collections
 &:math
+&:numbers
+&:console
 &:strings
 ```
 
 All current library behavior is implemented in `.rune` source, not bespoke
-Swift calls.
+Swift calls. The `numbers:randomInt` native boundary and stream-backed `console`
+operations are exceptions: their rune exports call explicitly supported
+interpreter primitives.
+
+## `numbers`
+
+| Export | Contract |
+| --- | --- |
+| `parse` | complete finite decimal string → number or `argument-error` |
+| `tryParse` | complete finite decimal string → number or null |
+| `randomInt` | `min`, `max` integer options → inclusive random integer |
+
+```sigils
+&:numbers
+"12.5e2" !numbers:parse
+"not a number" !numbers:tryParse
+!numbers:randomInt#(min: 1, max: 100)
+```
+
+## `console`
+
+| Export | Contract |
+| --- | --- |
+| `print` | converted top value → standard output with LF |
+| `prompt` | display value exactly, then read one line from standard input |
+
+```sigils
+&:console
+"Name? " !console:prompt ->name
+name !console:print
+```
+
+`prompt` returns `.null` at EOF. Standard input, output, and error remain
+available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 
 ## `collections`
 

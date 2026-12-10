@@ -11,5 +11,6 @@ For executable behavior, start with [`Spec/TestCases`](../Spec/TestCases) and
 the library-local `*.spec.yml` files. For runnable programs, see
 [`Samples`](../Samples).
 
-The project README remains the broad project entry point and the most detailed
-single-file description of confirmed behavior.
+The project README is the concise project entry point. Use
+[`CLI.md`](../CLI.md), [`Studio.md`](../Studio.md), and
+[`TESTING.md`](../TESTING.md) for executable and development workflows.

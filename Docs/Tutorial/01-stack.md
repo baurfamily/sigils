@@ -50,7 +50,7 @@ Both push `2`, push `3`, add the two top values, and store the result as
 stream of instructions.
 
 Ordinary strings use double quotes and stay on one source line. Triple-quoted
-multiline strings are introduced in [working with strings](09-strings.md).
+multiline strings are introduced in [working with strings](10-strings.md).
 
 ## Postfix operations
 
@@ -59,6 +59,7 @@ Operators appear after their operands:
 ```sigils
 2 3 +
 8 2 /
+17 5 %
 "hello" " " + "world" +
 ```
 
@@ -95,6 +96,17 @@ but the one-line spelling executes identically.
 
 There is no infix precedence in stack expressions. If an expression becomes
 hard to read, write one postfix step per line.
+
+Detached `%` is floor modulo. The result follows the sign of the divisor:
+
+```sigils
+-17 5 %   // 3
+17 -5 %   // -3
+```
+
+Modulo by zero produces `.null`, just as division by zero does. When `%` is
+attached to a call, it has its separate callback meaning:
+`!map%{ ... }`. The whitespace makes the two roles visually distinct.
 
 ## Restricted infix expressions
 
@@ -209,6 +221,7 @@ Whitespace changes readability, not when the instructions run.
 
 - [01.00 scalars on the stack](../../Spec/TestCases/01.00-scalars-on-the-stack.yml)
 - [01.01 arithmetic](../../Spec/TestCases/01.01-arithmetic.yml)
-- [01.02 string basics](../../Spec/TestCases/01.02-strings.yml)
+- [01.02 floor modulo](../../Spec/TestCases/01.02-modulo.yml)
+- [01.03 number parsing](../../Spec/TestCases/01.03-number-parsing.yml)
 
 Next: [bindings and stack access](02-bindings.md).

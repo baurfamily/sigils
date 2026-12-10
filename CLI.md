@@ -1,0 +1,82 @@
+# Sigils command-line interface
+
+Sigils requires Swift 6 or newer. The tracked `bin/sigils` launcher points to
+the debug executable, so build before using it:
+
+```sh
+swift build
+bin/sigils repl
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `bin/sigils repl` | Start the persistent interactive REPL |
+| `bin/sigils program.sigils` | Execute a source file |
+| `bin/sigils run program.sigils` | Explicit long form for file execution |
+| `bin/sigils -` | Execute one program from standard input |
+| `bin/sigils run -` | Explicit long form for standard-input execution |
+| `bin/sigils spec [paths ...]` | Run YAML behavior cases |
+| `bin/sigils runes [paths ...]` | Discover rune libraries and metadata |
+| `bin/sigils --help` | Print the command summary |
+
+Examples:
+
+```sh
+bin/sigils Samples/Fibonacci/fibonacci.sigils
+bin/sigils run Samples/Interactive/number-guess.sigils
+printf '"hello" !print\n' | bin/sigils -
+printf '1 4 + !print\n' | bin/sigils run -
+```
+
+`bin/sigils` with no arguments starts the REPL when stdin is a terminal.
+Redirected input without arguments is executed as one program.
+
+## REPL sessions
+
+The REPL evaluates one submission at a time. It retains the stack and bindings
+between submissions and displays the resulting stack bottom-to-top after each
+line. EOF—usually Ctrl-D on Unix—exits.
+
+A script or standard-input run starts with an empty stack and bindings and emits
+only explicitly produced output. Imports resolve relative to the executing file;
+REPL and standard-input imports resolve from the working directory.
+
+## Errors and output
+
+Normal program output goes to standard output and diagnostics go to standard
+error. Execution stops at the first error and exits unsuccessfully for file and
+standard-input programs.
+
+Successful instructions before the failure retain their output and state.
+Failed primitive instructions retain their operands and bindings. Private
+function, loop, and cast failures follow the ownership rules described in the
+tutorial and quick reference.
+
+The REPL remains available after an error and appends a structured error value
+to the stack. Its compact display is `err:<category, line>`; the diagnostic
+includes the column and message. Scripts do not append this REPL-only value.
+
+## Rune discovery
+
+`bin/sigils runes` searches:
+
+- the directory provided on the command line, when any;
+- the working directory;
+- a local `Grimoire/`;
+- paths in `SIGILS_GRIMOIRE`;
+- the package-bundled Grimoire.
+
+It prints discovered `.rune` paths and optional YAML-frontmatter metadata
+without executing the libraries.
+
+For import syntax and library behavior, see
+[Tutorial chapter 8](Docs/Tutorial/08-libraries.md) and the
+[standard-library reference](Docs/Reference/libraries.md).
+
+## Build output
+
+`bin/sigils` is a tracked symlink to `.build/debug/sigils`. You can also invoke
+that executable directly, but the `bin/` launcher is the repository's concise
+entry point.

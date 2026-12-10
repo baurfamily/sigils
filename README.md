@@ -894,6 +894,19 @@ such as `| "one" "two" output |!writeLines` writes the selected values with line
 endings and returns no value. Relative paths resolve against the executing file
 or REPL working directory.
 
+Standard streams are persistent, unclosable handles:
+
+```sigils
+"hello" stdio://out !print
+stdio://in !readLine
+"warning" stdio://err !write
+```
+
+Receiver `!write` emits exact strings, while receiver `!print` applies the
+standard display conversion and appends LF. `!toString` provides the reusable
+runtime conversion; the `console` rune implements qualified `!console:print`
+from `!toString` plus the output handle.
+
 The `numbers` system rune provides strict native conversion from strings:
 
 ```sigils

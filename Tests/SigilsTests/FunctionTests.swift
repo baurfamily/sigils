@@ -126,12 +126,12 @@ func invalidDefinitionsDoNotInstallBindingsOrChangeTheStack(code: String) throws
     var interpreter = Interpreter()
     let result = interpreter.evaluate("{:recursive<0 !:recursive }>0 !recursive")
     #expect(result.error?.code == .typeError)
-    #expect(result.error?.message.contains("16 or more active function frames") == true)
+    #expect(result.error?.message.contains("14 or more active function frames") == true)
 }
 
 @Test(arguments: ["!!", "!:descend", "!:other", "loop", "segment"])
 func recursiveDepthLimitsIncludeNamedAndMutualCallsAndRecover(call: String) throws {
-    for depth in [16, 17, 160] {
+    for depth in [14, 15, 160] {
         var interpreter = Interpreter()
         let inputs = call == "segment" ? "|" : "1"
         let recursiveStep: String
@@ -153,12 +153,12 @@ func recursiveDepthLimitsIncludeNamedAndMutualCallsAndRecover(call: String) thro
         }>1
         """)
         let result = interpreter.evaluate("99 \(depth - 1) !descend")
-        if depth == 16 {
+        if depth == 14 {
             #expect(result.error == nil)
-            #expect(interpreter.stack == [.number(99), .number(120)])
+            #expect(interpreter.stack == [.number(99), .number(91)])
         } else {
             #expect(result.error?.code == .typeError)
-            #expect(result.error?.message.contains("16 or more active function frames") == true)
+            #expect(result.error?.message.contains("14 or more active function frames") == true)
             #expect(interpreter.stack == [.number(99)])
         }
         let before = interpreter.stack

@@ -22,7 +22,8 @@ func writeOutput(_ message: String) {
 }
 
 func runSource(
-    _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+    _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false,
+    standardInput: String = ""
 ) throws {
     if allowsFrontmatter {
         do {
@@ -34,9 +35,13 @@ func runSource(
     var interpreter = Interpreter()
     interpreter.importRoot = importRoot
     interpreter.allowsFrontmatter = allowsFrontmatter
+    interpreter.standardInput = standardInput
     let result = interpreter.evaluate(source)
     if !result.diagnostics.isEmpty {
         FileHandle.standardError.write(Data(result.diagnostics.utf8))
+    }
+    if !result.standardError.isEmpty {
+        FileHandle.standardError.write(Data(result.standardError.utf8))
     }
     writeOutput(result.output)
     if let error = result.error { throw error }
@@ -62,6 +67,9 @@ func runREPL() {
         let result = interpreter.executeInteractive(line)
         if !result.diagnostics.isEmpty {
             FileHandle.standardError.write(Data(result.diagnostics.utf8))
+        }
+        if !result.standardError.isEmpty {
+            FileHandle.standardError.write(Data(result.standardError.utf8))
         }
         writeOutput(result.output)
         let values = interpreter.stack.map { value in
@@ -179,7 +187,8 @@ func runFile(_ path: String) throws {
         try runSource(
             String(contentsOf: file, encoding: .utf8),
             importRoot: file.deletingLastPathComponent(),
-            allowsFrontmatter: file.pathExtension.lowercased() == "rune"
+            allowsFrontmatter: file.pathExtension.lowercased() == "rune",
+            standardInput: standardInputIsTerminal() ? "" : readStandardInput()
         )
     }
 }

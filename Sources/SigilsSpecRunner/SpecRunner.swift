@@ -69,6 +69,7 @@ public enum SpecRunner {
                     try source.write(to: file, atomically: true, encoding: .utf8)
                 }
                 interpreter.importRoot = root
+                interpreter.standardInput = spec.stdin
                 let execution = interpreter.evaluate(spec.code)
                 let output = execution.output
                 var differences: [String] = []
@@ -85,6 +86,12 @@ public enum SpecRunner {
                             "output expected \(String(reflecting: expected)), got \(String(reflecting: output))"
                         )
                     }
+                }
+                if let expected = spec.standardError,
+                   execution.standardError != expected {
+                    differences.append(
+                        "stderr expected \(String(reflecting: expected)), got \(String(reflecting: execution.standardError))"
+                    )
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
@@ -120,6 +127,8 @@ public enum SpecRunner {
         let error: ErrorCode?
         let confidence: Confidence
         let files: [String: String]
+        let stdin: String
+        let standardError: String?
     }
 
     private enum Confidence: String {
@@ -139,6 +148,7 @@ public enum SpecRunner {
         case structure(String, [ExpectedField])
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
+        case stdioHandle(String)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
             switch (lhs, rhs) {
@@ -154,6 +164,8 @@ public enum SpecRunner {
                   .fileHandle(let rightLocation, let rightMode, let rightClosed)):
                 return leftLocation == rightLocation && leftMode == rightMode && leftClosed == rightClosed
             case (.resource(let left), .resource(let right)):
+                return left == right
+            case (.stdioHandle(let left), .stdioHandle(let right)):
                 return left == right
             default: return false
             }
@@ -177,6 +189,9 @@ public enum SpecRunner {
                 return location == handle.location.uri && mode == handle.specMode && closed == handle.closed
             case (.resource(let location), .resource(let resource)):
                 return location == resource.uri
+            case (.stdioHandle(let stream), _):
+                if case .stdioHandle(let actual) = actual { return stream == actual.rawValue }
+                return false
             default: return false
             }
         }
@@ -199,6 +214,8 @@ public enum SpecRunner {
                 return "file-handle:(\(String(reflecting: location)), \(String(reflecting: mode)), closed: \(closed))"
             case .resource(let location):
                 return "resource:(\(String(reflecting: location)))"
+            case .stdioHandle(let stream):
+                return "stdio-handle:(\(String(reflecting: stream)))"
             }
         }
     }
@@ -207,6 +224,7 @@ public enum SpecRunner {
         guard let mapping = node.mapping else { throw invalid("Case must be a mapping") }
         let allowed: Set<String> = [
             "name", "code", "output", "stack", "commentary", "confidence", "error", "files",
+            "stdin", "stderr",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -270,11 +288,26 @@ public enum SpecRunner {
             }
             files = entries
         } else { files = [:] }
+        let stdin: String
+        if let node = node["stdin"] {
+            guard node.tag == Tag(.str), let text = node.string else {
+                throw invalid("stdin must be a string")
+            }
+            stdin = text
+        } else { stdin = "" }
+        let standardError: String?
+        if let node = node["stderr"] {
+            guard node.tag == Tag(.str) || node.tag == Tag(.null) else {
+                throw invalid("stderr must be a string or null")
+            }
+            standardError = node.tag == Tag(.null) ? "" : node.string
+        } else { standardError = nil }
         let style = node["output"]?.scalar?.style
         return Case(
             name: nameText, code: source, output: outputText,
             exactOutput: style == .literal || style == .folded, stack: stack,
-            error: expectedError, confidence: confidence, files: files
+            error: expectedError, confidence: confidence, files: files,
+            stdin: stdin, standardError: standardError
         )
     }
 
@@ -358,6 +391,11 @@ public enum SpecRunner {
             if tag == "resource", mapping[0].value.tag == Tag(.str),
                let location = mapping[0].value.string {
                 return .resource(location)
+            }
+            if tag == "stdio-handle", mapping[0].value.tag == Tag(.str),
+               let stream = mapping[0].value.string,
+               ["in", "out", "err"].contains(stream) {
+                return .stdioHandle(stream)
             }
             throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
         }

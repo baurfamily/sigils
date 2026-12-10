@@ -68,9 +68,9 @@ func recursiveMethodsRespectDepthLimits(call: String) throws {
 
     Thing#(value: 1) ->receiver
     """)
-    _ = try interpreter.execute("15 receiver !count")
-    #expect(interpreter.stack == [.number(120)])
-    let result = interpreter.evaluate("16 receiver !count")
+    _ = try interpreter.execute("13 receiver !count")
+    #expect(interpreter.stack == [.number(91)])
+    let result = interpreter.evaluate("14 receiver !count")
     #expect(result.error?.code == .typeError)
 }
 

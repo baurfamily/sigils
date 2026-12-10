@@ -44,6 +44,7 @@ public struct FunctionValue: Hashable, Sendable {
     internal enum NativeFunction: Hashable, Sendable {
         case parseNumber
         case tryParseNumber
+        case toString
     }
 
     public var signature: String {
@@ -114,6 +115,7 @@ internal struct FunctionContext: Sendable {
     var activeLoads: [String] = []
     /// Non-fatal channel: import-time library output diverts here.
     var diagnostics = ""
+    var standardIO = StandardIOState()
 
     mutating func makeScope(bindings: [String: Value], parent: Int?) -> Int {
         let id = nextScope

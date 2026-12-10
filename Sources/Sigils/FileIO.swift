@@ -14,6 +14,18 @@ public enum FileHandleMode: String, Sendable {
     case append
 }
 
+public enum StandardStream: String, Hashable, Sendable {
+    case input = "in"
+    case output = "out"
+    case error = "err"
+}
+
+internal final class StandardIOState: @unchecked Sendable {
+    var input = ""
+    var inputOffset = 0
+    var error = ""
+}
+
 public final class FileHandleValue: Hashable, @unchecked Sendable {
     public let identity = UUID()
     public let location: ResourceLocation

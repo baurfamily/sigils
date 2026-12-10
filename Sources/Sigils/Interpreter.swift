@@ -38,6 +38,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case structure(StructValue)
     case resource(ResourceLocation)
     case fileHandle(FileHandleValue)
+    case stdioHandle(StandardStream)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -94,6 +95,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return resource.uri
         case .fileHandle(let handle):
             return "<file-handle \(handle.location.uri) mode=\(handle.specMode)>"
+        case .stdioHandle(let stream):
+            return "<stdio-handle \(stream.rawValue)>"
         case .boundary:
             return "|"
         }
@@ -132,12 +135,17 @@ public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible 
 
 public struct ExecutionResult: Sendable {
     public let output: String
+    public let standardError: String
     public let error: LanguageError?
     /// Non-fatal channel: import-time library output, and future warnings.
     public let diagnostics: String
 
-    internal init(output: String, error: LanguageError?, diagnostics: String = "") {
+    internal init(
+        output: String, error: LanguageError?, diagnostics: String = "",
+        standardError: String = ""
+    ) {
         self.output = output
+        self.standardError = standardError
         self.error = error
         self.diagnostics = diagnostics
     }
@@ -152,6 +160,7 @@ public struct Interpreter {
     /// Allows rune YAML frontmatter; file-based CLI execution enables it for
     /// `.rune` inputs. Imports enable it independently.
     public var allowsFrontmatter = false
+    public var standardInput = ""
     private var context = FunctionContext()
 
     public init() {}
@@ -165,6 +174,9 @@ public struct Interpreter {
     /// Stops at the first error while retaining successful instructions and output.
     public mutating func evaluate(_ source: String) -> ExecutionResult {
         context.diagnostics = ""
+        if context.standardIO.input.isEmpty {
+            context.standardIO.input = standardInput
+        }
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             allowsFrontmatter: allowsFrontmatter
@@ -174,9 +186,14 @@ public struct Interpreter {
         variables = session.variables
         context = session.parser.context
         let diagnostics = context.diagnostics
+        let standardError = context.standardIO.error
         context.diagnostics = ""
+        context.standardIO.error = ""
         context.collect(stack: stack)
-        return ExecutionResult(output: session.output, error: session.error, diagnostics: diagnostics)
+        return ExecutionResult(
+            output: session.output, error: session.error, diagnostics: diagnostics,
+            standardError: standardError
+        )
     }
 
     public mutating func executeInteractive(_ source: String) -> ExecutionResult {
@@ -601,6 +618,9 @@ fileprivate struct Parser: Sendable {
     private static let tryParseNumberIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C002"
     )!
+    private static let toStringIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C004"
+    )!
     let characters: [Character]
     let locations: [SourceLocation]
     let debugging: Bool
@@ -806,7 +826,16 @@ fileprivate struct Parser: Sendable {
             try applyPostfixModulo()
         default:
             if isURIStart(in: characters, at: position) {
-                stack.append(.resource(ResourceLocation(try uriLiteral())))
+                let uri = try uriLiteral()
+                if uri == "stdio://in" {
+                    stack.append(.stdioHandle(.input))
+                } else if uri == "stdio://out" {
+                    stack.append(.stdioHandle(.output))
+                } else if uri == "stdio://err" {
+                    stack.append(.stdioHandle(.error))
+                } else {
+                    stack.append(.resource(ResourceLocation(uri)))
+                }
             } else if isIdentifierStart(characters[position]) {
                 let name = identifier()
                 let value = try variable(named: name)
@@ -835,7 +864,7 @@ fileprivate struct Parser: Sendable {
             return try callSelfMethod(segmentInput: segmentInput, output: &output)
         }
         let isSelfCall = position + 1 < characters.count && characters[position + 1] == "!"
-        if let outputs = try ioCall(segmentInput: segmentInput) {
+        if let outputs = try ioCall(segmentInput: segmentInput, output: &output) {
             return outputs
         }
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
@@ -906,7 +935,7 @@ fileprivate struct Parser: Sendable {
 
     @discardableResult
     mutating func ioCall(
-        segmentInput: Bool
+        segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
         guard position + 1 < characters.count, characters[position] == "!",
               isIdentifierStart(characters[position + 1]),
@@ -924,7 +953,26 @@ fileprivate struct Parser: Sendable {
              ("readLines", .fileHandle),
              ("write", .fileHandle),
              ("writeLines", .fileHandle),
+             ("print", .fileHandle),
              ("close", .fileHandle):
+            break
+        case ("read", .stdioHandle(.input)),
+             ("read", .stdioHandle(.output)),
+             ("read", .stdioHandle(.error)),
+             ("readLine", .stdioHandle(.input)),
+             ("readLine", .stdioHandle(.output)),
+             ("readLine", .stdioHandle(.error)),
+             ("readLines", .stdioHandle(.input)),
+             ("readLines", .stdioHandle(.output)),
+             ("readLines", .stdioHandle(.error)),
+             ("write", .stdioHandle(.input)),
+             ("write", .stdioHandle(.output)),
+             ("write", .stdioHandle(.error)),
+             ("writeLines", .stdioHandle(.output)),
+             ("writeLines", .stdioHandle(.error)),
+             ("print", .stdioHandle(.output)),
+             ("print", .stdioHandle(.error)),
+             ("close", .stdioHandle):
             break
         default:
             return nil
@@ -1034,6 +1082,18 @@ fileprivate struct Parser: Sendable {
                 catch { throw fileIOError(error, handle: handle) }
                 stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
                 return .fixed(0)
+            case "print":
+                guard !segmentInput, stack.segmentCount >= 2 else {
+                    throw error("print requires one value beneath its handle",
+                                code: .stackUnderflow)
+                }
+                let value = stack[stack.count - 2]
+                if value != .null {
+                    do { try handle.write(try printableDescription(value) + "\n") }
+                    catch { throw fileIOError(error, handle: handle) }
+                }
+                stack.removeLast(2)
+                return .fixed(0)
             case "close":
                 guard !segmentInput else {
                     throw error("close does not accept segment input", code: .typeError)
@@ -1045,9 +1105,118 @@ fileprivate struct Parser: Sendable {
             default:
                 preconditionFailure("Validated method changed")
             }
+        case .stdioHandle(let stream):
+            return try standardIOCall(
+                stream, method: method, segmentInput: segmentInput, output: &output
+            )
         default:
             return nil
         }
+    }
+
+    mutating func standardIOCall(
+        _ stream: StandardStream, method: String, segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        switch method {
+            case "read":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                let start = context.standardIO.input.index(
+                    context.standardIO.input.startIndex,
+                    offsetBy: context.standardIO.inputOffset
+                )
+                let text = String(context.standardIO.input[start...])
+                context.standardIO.inputOffset = context.standardIO.input.count
+                _ = stack.removeLast()
+                stack.append(.string(text))
+                return .fixed(1)
+            case "readLine":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                let value = nextStandardInputLine()
+                _ = stack.removeLast()
+                stack.append(value.map(Value.string) ?? .null)
+                return .fixed(1)
+            case "readLines":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                var lines: [Value] = []
+                while let line = nextStandardInputLine() { lines.append(.string(line)) }
+                _ = stack.removeLast()
+                stack.append(.array(lines))
+                return .fixed(1)
+            case "write":
+                guard stream != .input, !segmentInput else {
+                    throw error("This standard stream cannot be written", code: .invalidContext)
+                }
+                guard stack.segmentCount >= 2 else {
+                    throw error("write requires a value beneath its handle", code: .stackUnderflow)
+                }
+                let value = stack[stack.count - 2]
+                guard case .string(let text) = value else {
+                    throw error("write requires a string", code: .typeError)
+                }
+                writeStandard(stream, text: text, output: &output)
+                stack.removeLast(2)
+                return .fixed(0)
+            case "writeLines":
+                guard stream != .input, segmentInput else {
+                    throw error("Standard writeLines requires a writable stream segment",
+                                code: .invalidContext)
+                }
+                let start = stack.segmentStart
+                let values = Array(stack.values[start..<(stack.count - 1)])
+                var text = ""
+                for value in values {
+                    guard isWritableLine(value) else {
+                        throw error("writeLines requires scalar values", code: .typeError)
+                    }
+                    text += try interpolationDescription(value) + "\n"
+                }
+                writeStandard(stream, text: text, output: &output)
+                stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
+                return .fixed(0)
+            case "print":
+                guard stream != .input, !segmentInput, stack.segmentCount >= 2 else {
+                    throw error("Standard print requires a writable stream and one input",
+                                code: .invalidContext)
+                }
+                let value = stack[stack.count - 2]
+                if value != .null {
+                    writeStandard(
+                        stream, text: try printableDescription(value) + "\n", output: &output
+                    )
+                }
+                stack.removeLast(2)
+                return .fixed(0)
+            case "close":
+                throw error("Standard stream stdio://\(stream.rawValue) cannot be closed",
+                            code: .invalidContext)
+            default:
+                preconditionFailure("Validated standard stream method changed")
+        }
+    }
+
+    mutating func nextStandardInputLine() -> String? {
+        let input = Array(context.standardIO.input)
+        guard context.standardIO.inputOffset < input.count else { return nil }
+        let start = context.standardIO.inputOffset
+        var next = start
+        while next < input.count, input[next] != "\n" { next += 1 }
+        var end = next
+        if end > start, input[end - 1] == "\r" { end -= 1 }
+        context.standardIO.inputOffset = next < input.count ? next + 1 : next
+        return String(input[start..<end])
+    }
+
+    mutating func writeStandard(
+        _ stream: StandardStream, text: String, output: inout String
+    ) {
+        if stream == .error { context.standardIO.error += text }
+        else { output += text }
     }
 
     func isWritableLine(_ value: Value) -> Bool {
@@ -1055,6 +1224,13 @@ fileprivate struct Parser: Sendable {
         case .string, .number, .boolean, .null: return true
         default: return false
         }
+    }
+
+    func printableDescription(_ value: Value) throws(LanguageError) -> String {
+        if case .array = value {
+            throw error("Array printing is not supported yet", code: .typeError)
+        }
+        return value.description
     }
 
     func fileIOError(_ failure: Error, handle: FileHandleValue) -> LanguageError {
@@ -1171,6 +1347,10 @@ fileprivate struct Parser: Sendable {
             _ = stack.popLast()
             if value != .null { output += value.description + "\n" }
             return nil
+        } else if reference.name == "toString", reference.scope == scopeID {
+            return nativeFunction(
+                named: "toString", kind: .toString, outputs: .fixed(1)
+            )
         } else {
             guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
                 throw error("Unknown function !\(reference.name)", code: .unknownFunction)
@@ -1421,7 +1601,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .number, .boolean, .null, .function, .error, .boundary, .module,
-             .resource, .fileHandle:
+             .resource, .fileHandle, .stdioHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -1704,8 +1884,12 @@ fileprivate struct Parser: Sendable {
                 identity: UUID(),
                 name: name,
                 table: [
-                    "parse": .function(nativeNumberFunction(named: "parse", kind: .parseNumber)),
-                    "tryParse": .function(nativeNumberFunction(named: "tryParse", kind: .tryParseNumber)),
+                    "parse": .function(nativeFunction(
+                        named: "parse", kind: .parseNumber, outputs: .fixed(1)
+                    )),
+                    "tryParse": .function(nativeFunction(
+                        named: "tryParse", kind: .tryParseNumber, outputs: .fixed(1)
+                    )),
                 ]
             ))
             context.loadedModules[key] = module
@@ -1727,16 +1911,18 @@ fileprivate struct Parser: Sendable {
         throw error("Cannot resolve system library :\(name)", code: .nameLookupError)
     }
 
-    func nativeNumberFunction(
-        named name: String, kind: FunctionValue.NativeFunction
+    func nativeFunction(
+        named name: String, kind: FunctionValue.NativeFunction,
+        outputs: FunctionValue.FunctionOutputs
     ) -> FunctionValue {
         let identity = switch kind {
         case .parseNumber: Self.parseNumberIdentity
         case .tryParseNumber: Self.tryParseNumberIdentity
+        case .toString: Self.toStringIdentity
         }
         return FunctionValue(
             identity: identity, name: name, exported: true,
-            inputs: .fixed(1), copiesInputs: false, outputs: .fixed(1),
+            inputs: .fixed(1), copiesInputs: false, outputs: outputs,
             options: nil, optionsPrepared: false, callback: nil,
             body: FunctionBody(characters: [], locations: []),
             captured: [:], parentScope: lexicalRoot()
@@ -2024,7 +2210,7 @@ fileprivate struct Parser: Sendable {
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
             case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null),
-                 (.record, .record), (.structure, .structure):
+                 (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle):
                 return .boolean(operation == .equal ? left == right : left != right)
             default:
                 throw error("Equality requires matching scalar types", code: .typeError)
@@ -2065,7 +2251,7 @@ fileprivate struct Parser: Sendable {
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .structType, .structure,
-             .boundary, .module, .resource, .fileHandle:
+             .boundary, .module, .resource, .fileHandle, .stdioHandle:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -3286,8 +3472,8 @@ fileprivate struct Parser: Sendable {
             throw error("Call depth exceeds 128 active frames", code: .typeError)
         }
         // Recursive re-entry needs a lower limit on small native worker stacks.
-        guard context.activeCalls.count < 16 || !context.activeCalls.contains(function) else {
-            throw error("Recursive calls cannot start at 16 or more active function frames",
+        guard context.activeCalls.count < 14 || !context.activeCalls.contains(function) else {
+            throw error("Recursive calls cannot start at 14 or more active function frames",
                         code: .typeError)
         }
         guard context.scopes[function.parentScope] != nil else {
@@ -3330,14 +3516,12 @@ fileprivate struct Parser: Sendable {
         guard !segmentInput, let input = stack.last else {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
-        guard case .string(let text) = input else {
-            throw error("\(function.name ?? "Native function") requires a string",
-                        code: .typeError)
-        }
-
-        let number = parseFiniteNumber(text)
         switch native {
         case .parseNumber:
+            guard case .string(let text) = input else {
+                throw error("parse requires a string", code: .typeError)
+            }
+            let number = parseFiniteNumber(text)
             guard let number else {
                 throw error("Cannot parse \(String(reflecting: text)) as a finite number",
                             code: .argumentError)
@@ -3345,8 +3529,15 @@ fileprivate struct Parser: Sendable {
             _ = stack.removeLast()
             stack.append(.number(number))
         case .tryParseNumber:
+            guard case .string(let text) = input else {
+                throw error("tryParse requires a string", code: .typeError)
+            }
+            let number = parseFiniteNumber(text)
             _ = stack.removeLast()
             stack.append(number.map(Value.number) ?? .null)
+        case .toString:
+            _ = stack.removeLast()
+            stack.append(.string(input.description))
         }
         return true
     }
@@ -3354,6 +3545,7 @@ fileprivate struct Parser: Sendable {
     func nativeFunction(for identity: UUID) -> FunctionValue.NativeFunction? {
         if identity == Self.parseNumberIdentity { return .parseNumber }
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
+        if identity == Self.toStringIdentity { return .toString }
         return nil
     }
 
@@ -3702,7 +3894,8 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record, .structure, .resource: return value.description
+        case .number, .boolean, .array, .tuple, .record, .structure,
+             .resource, .stdioHandle: return value.description
         case .null: return ""
         case .function, .module, .structType, .error, .boundary, .fileHandle:
             throw error("This value cannot be interpolated", code: .typeError)

@@ -1,0 +1,13 @@
+---
+author: Sigils
+description: Portable line-oriented console output.
+usage:
+  - "&:console"
+  - '"hello" !console:print'
+---
+
+{:print<1
+  ->value
+  value !toString ->text
+  text stdio://out !print
+}>0

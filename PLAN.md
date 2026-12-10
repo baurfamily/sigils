@@ -273,7 +273,7 @@ needed for the initial execution-line decoration.
 - Defer further native-frame micro-optimization. Input-selection and dispatch
   temporary lifetimes have already been reduced; profile release builds before
   more tuning. Raising a depth constant alone is not a reliable improvement.
-  Recursive re-entry currently has a tested budget of 16 active function frames,
+  Recursive re-entry currently has a tested budget of 14 active function frames,
   including helpers. The general 128-frame guard is a ceiling, not a proven-safe
   practical depth for every program or platform.
 - When substantially deeper recursion is needed, move execution to explicit,
@@ -1049,6 +1049,19 @@ discussion and designer-approved cases, not approval of any syntax or semantics.
   Keep `!print` unchanged; it may delegate to the output stream internally
   once the native I/O provider exists. `!write` writes exact text without a
   newline, while `!print` remains the line-oriented operation.
+- `Spec/TestCases/10.01-standard-streams.yml` proposes persistent, unclosable
+  standard handles; receiver methods share file-handle semantics; global and
+  stdout `!print` agree on scalar display plus LF; and qualified
+  `!console:print` bypasses receiver selection. The spec runner gains `stdin`
+  and `stderr` channels plus an opaque `stdio-handle` expected value.
+- Qualification selects the callable only; it does not skip the selected
+  receiver or inspect a deeper value. Thus `"hello" stdio://err !console:print`
+  prints the handle representation and leaves `"hello"` beneath it.
+- A reusable textual-conversion protocol remains separate from print. A future
+  universal `value !toString`/qualified conversion operation could use receiver
+  dispatch, with built-in fallback representations and overridable struct
+  methods. Do not add per-type print variants before deciding conversion
+  contracts, escaping, localization, and failure behavior.
 - Specify URI lexical recognition, `file://` relative versus absolute spelling,
   interpolation, UTF-8 failures, permission/not-found/closed-handle/mode
   failures, handle aliasing, and best-effort interpreter-teardown cleanup before

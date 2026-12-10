@@ -1,0 +1,207 @@
+# Proposed standard-stream handles, for designer review.
+#
+# stdio://in, stdio://out, and stdio://err are persistent runtime-provided
+# handles, not locations that require !open. Re-evaluating a standard URI
+# aliases the same stream state. Standard handles cannot be closed.
+#
+# Global !print remains available when the top value is not a writable handle:
+#
+#   "hello" !print
+#   "hello" stdio://out !print
+#
+# Receiver print adds one LF after the scalar display form. Receiver write
+# remains exact and accepts a string. Explicit qualified !console:print
+# selects the global output path rather than receiver dispatch.
+#
+# The spec runner's stdin field supplies bytes to stdio://in. stderr observes
+# writes to stdio://err independently from ordinary interpreter output.
+---
+name: standard stream URIs are persistent handle values
+confidence: low
+code: |
+  stdio://out ->output
+  output
+  stdio://out ==
+output:
+stack: [true]
+---
+name: global print writes LF-terminated output
+confidence: low
+code: |
+  "hello" !print
+output: |
+  hello
+stack:
+---
+name: stdout receiver print matches global scalar formatting
+confidence: low
+code: |
+  42 stdio://out !print
+output: |
+  42
+stack:
+---
+name: stdout receiver print consumes handle alias and scalar
+confidence: low
+code: |
+  99
+  "hello" stdio://out ->output
+  output !print
+  100
+output: |
+  hello
+stack: [99, 100]
+---
+name: stdout receiver write emits exact UTF-8 text
+confidence: low
+code: |
+  99 "hello" stdio://out !write
+output: hello
+stack: [99]
+---
+name: receiver write requires a string
+confidence: low
+code: |
+  99 42 stdio://out !write
+output:
+error: type-error
+stack: [99, 42, {stdio-handle: out}]
+---
+name: stderr receiver write is independent from stdout
+confidence: low
+code: |
+  "out" stdio://out !write
+  "warning" stdio://err !write
+output: out
+stderr: warning
+stack:
+---
+name: global print is not redirected to a stored output handle
+confidence: low
+code: |
+  stdio://err ->target
+  "hello" !print
+output: |
+  hello
+stderr:
+stack:
+---
+name: explicit console print bypasses receiver lookup
+confidence: low
+commentary: |
+  Qualification chooses !console:print, but does not change its ordinary
+  top-value input rule. The stdio handle is therefore the value being printed;
+  it is not skipped in favor of the string beneath it.
+code: |
+  &:console
+  "hello" stdio://err !console:print
+output: |
+  <stdio-handle err>
+stderr:
+stack: ["hello"]
+---
+name: standard output cannot be closed
+confidence: low
+code: |
+  stdio://out !close
+output:
+error: invalid-context
+stack: [{stdio-handle: out}]
+---
+name: standard input cannot be closed
+confidence: low
+stdin: input
+code: |
+  stdio://in !close
+output:
+error: invalid-context
+stack: [{stdio-handle: in}]
+---
+name: stdin read consumes the remaining injected input
+confidence: low
+stdin: "hello\nworld"
+code: |
+  stdio://in !read
+output:
+stack: ["hello\nworld"]
+---
+name: stdin readLine advances through one LF-terminated stream
+confidence: low
+stdin: "one\ntwo\n"
+code: |
+  stdio://in !readLine
+  stdio://in !readLine
+  stdio://in !readLine
+output:
+stack: ["one", "two", null]
+---
+name: stdin readLines returns all remaining lines
+confidence: low
+stdin: "one\n\ntwo"
+code: |
+  stdio://in !readLine
+  stdio://in !readLines
+output:
+stack: ["one", ["", "two"]]
+---
+name: stdin aliases share their read position
+confidence: low
+stdin: abc
+code: |
+  stdio://in ->first
+  first ->second
+  first !read ->contents
+  second !read ->eof
+  contents eof
+output:
+stack: ["abc", ""]
+---
+name: write on stdin is invalid and retains its operands
+confidence: low
+stdin: input
+code: |
+  99 "text" stdio://in !write
+output:
+error: invalid-context
+stack: [99, "text", {stdio-handle: in}]
+---
+name: read on stdout is invalid
+confidence: low
+code: |
+  stdio://out !read
+output:
+error: invalid-context
+stack: [{stdio-handle: out}]
+---
+name: standard output is writable through a marked line call
+confidence: low
+code: |
+  | "one" 2 "three" stdio://out |!writeLines
+output: |
+  one
+  2
+  three
+stack:
+---
+name: toString provides the scalar rendering used by print
+confidence: low
+code: |
+  42 !toString
+  .true !toString
+  #(name: "Ada") !toString
+output:
+stack: ["42", ".true", "#(name: \"Ada\")"]
+---
+name: toString renders opaque standard handles
+confidence: low
+code: |
+  stdio://err !toString
+output:
+stack: ["<stdio-handle err>"]
+---
+name: toString is total for arrays
+confidence: low
+code: |
+  | 1 "two" |< !toString
+output:
+stack: ["[1, \"two\"]"]

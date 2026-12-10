@@ -186,6 +186,22 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results[0].contains("stack expected"))
 }
 
+@Test func standardStreamSpecFieldsAreDecodedWithoutBlocking() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: future standard stream
+    confidence: low
+    stdin: input
+    stderr: warning
+    code: '1'
+    output:
+    stack:
+      - stdio-handle: in
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 1)
+    #expect(report.results[0].contains("stderr expected"))
+}
+
 @Test func structExpectationsMatchNameAndNestedFields() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: typed instance in an array

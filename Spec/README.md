@@ -7,36 +7,30 @@ learning order and the spec review order stay aligned.
 
 For a thematic review, read the cases alongside the matching
 [tutorial chapter](../Docs/Tutorial/README.md). The numeric prefix identifies
-that chapter: group `09` covers chapter 9, group `10` covers chapter 10, and
-so on.
+the matching chapter.
 
 1. **The stack and scalar values**
-   - `01.00` through `01.03`: scalars, arithmetic, modulo, and number conversion
+   - Scalars, arithmetic, modulo, and number conversion
 2. **Bindings and stack access**
-   - `02.00` through `02.05`
+   - Storage, peeking, random access, replacement, and slice selection
 3. **Boundaries, arrays, and sequences**
-   - `03.00` through `03.03`: boundaries, arrays, collection calls, and
-     sequence access
+   - Boundaries, arrays, collection calls, and sequence access
 4. **Functions and callbacks**
-   - `04.00` through `04.02`
+   - Function definition, invocation, options, and callback contracts
 5. **Decisions and defaults**
-   - `05.00` through `05.02`
+   - Booleans, expressions, conditionals, and null/empty defaults
 6. **Loops and transformations**
-   - `06.00` through `06.05`
+   - Collection loops, repetition tests, labels, initialization, and batches
 7. **Recursion and carried state**
-   - `07.00`
+   - Recursive invocation, lexical state, and depth limits
 8. **Imports and libraries**
-   - `08.00` through `08.02`
+   - Imports, comments, rune metadata, and library isolation
 9. **Files and interactive I/O**
-   - `09.00` through `09.02`: file handles, standard streams, prompting, and
-     random integers
+   - File handles, standard streams, prompting, and random integers
 10. **Working with strings**
-    - `10.00` through `10.02`: string literals, interpolation, and multiline
-      strings
-    - library-local `Resources/Grimoire/strings.spec.yml`
+    - String literals, interpolation, multiline strings, and string libraries
 11. **Composite values and upcoming forms**
-    - `11.00` through `11.07`: tuples, tuple access, records, struct contracts,
-      and methods
+    - Tuples, tuple access, records, struct contracts, and methods
 
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.

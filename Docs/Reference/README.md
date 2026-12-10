@@ -35,6 +35,16 @@ Interpolation executes an isolated mini-program with lexical access but no calle
 stack inputs. It must return exactly one value. Triple braces insert literal
 handlebars.
 
+Numbers are finite IEEE-754 `Double` values. Decimal arithmetic may round, and
+integers above `2^53` are not all exactly representable. Whole-number output
+omits a `.0` suffix.
+
+Division is true floating-point division. Division or floor modulo by zero
+consumes the operands and pushes null rather than infinity or an error. Other
+numeric overflow reports `numeric-overflow`. Numeric null propagation and using
+null as empty text during string concatenation remain provisional; `!print`
+consumes null without emitting bytes, including a newline.
+
 ## Execution model
 
 - New script, REPL submission, function, and spec execution starts from the

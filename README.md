@@ -905,7 +905,8 @@ stdio://in !readLine
 Receiver `!write` emits exact strings, while receiver `!print` applies the
 standard display conversion and appends LF. `!toString` provides the reusable
 runtime conversion; the `console` rune implements qualified `!console:print`
-from `!toString` plus the output handle.
+from `!toString` plus the output handle. `!console:prompt` writes its question
+without a newline and reads one line from standard input.
 
 The `numbers` system rune provides strict native conversion from strings:
 
@@ -918,6 +919,8 @@ The `numbers` system rune provides strict native conversion from strings:
 `parse` accepts a complete finite decimal number, including an optional sign
 and exponent, and reports `argument-error` for invalid text. `tryParse` follows
 the same grammar but returns `.null` for invalid or out-of-range text.
+`randomInt` requires inclusive `min` and `max` integer options and returns a
+random value in that range.
 
 Numbers currently use finite IEEE-754 `Double` values. Decimal arithmetic may round,
 and integers beyond 2^53 are not all exactly representable. Whole-number output omits

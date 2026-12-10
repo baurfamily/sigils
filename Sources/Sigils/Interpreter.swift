@@ -161,6 +161,8 @@ public struct Interpreter {
     /// `.rune` inputs. Imports enable it independently.
     public var allowsFrontmatter = false
     public var standardInput = ""
+    public var standardInputReader: (() -> String?)?
+    public var standardOutputFlusher: ((String) -> Void)?
     private var context = FunctionContext()
 
     public init() {}
@@ -177,6 +179,8 @@ public struct Interpreter {
         if context.standardIO.input.isEmpty {
             context.standardIO.input = standardInput
         }
+        context.standardIO.readLine = standardInputReader
+        context.standardIO.flushOutput = standardOutputFlusher
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             allowsFrontmatter: allowsFrontmatter
@@ -620,6 +624,9 @@ fileprivate struct Parser: Sendable {
     )!
     private static let toStringIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C004"
+    )!
+    private static let randomIntIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C005"
     )!
     let characters: [Character]
     let locations: [SourceLocation]
@@ -1135,7 +1142,7 @@ fileprivate struct Parser: Sendable {
                 guard stream == .input, !segmentInput else {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
-                let value = nextStandardInputLine()
+                let value = nextStandardInputLine(output: &output)
                 _ = stack.removeLast()
                 stack.append(value.map(Value.string) ?? .null)
                 return .fixed(1)
@@ -1144,7 +1151,7 @@ fileprivate struct Parser: Sendable {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
                 var lines: [Value] = []
-                while let line = nextStandardInputLine() { lines.append(.string(line)) }
+                while let line = nextStandardInputLine(output: &output) { lines.append(.string(line)) }
                 _ = stack.removeLast()
                 stack.append(.array(lines))
                 return .fixed(1)
@@ -1200,9 +1207,16 @@ fileprivate struct Parser: Sendable {
         }
     }
 
-    mutating func nextStandardInputLine() -> String? {
+    mutating func nextStandardInputLine(output: inout String) -> String? {
         let input = Array(context.standardIO.input)
-        guard context.standardIO.inputOffset < input.count else { return nil }
+        guard context.standardIO.inputOffset < input.count else {
+            guard let readLine = context.standardIO.readLine else { return nil }
+            if let flush = context.standardIO.flushOutput {
+                flush(output)
+                output = ""
+            }
+            return readLine()
+        }
         let start = context.standardIO.inputOffset
         var next = start
         while next < input.count, input[next] != "\n" { next += 1 }
@@ -1890,6 +1904,19 @@ fileprivate struct Parser: Sendable {
                     "tryParse": .function(nativeFunction(
                         named: "tryParse", kind: .tryParseNumber, outputs: .fixed(1)
                     )),
+                    "randomInt": .function(nativeFunction(
+                        named: "randomInt", kind: .randomInt, outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "min", typeName: "integer", optional: false,
+                                defaultValue: nil
+                            ),
+                            StructOption(
+                                name: "max", typeName: "integer", optional: false,
+                                defaultValue: nil
+                            ),
+                        ]
+                    )),
                 ]
             ))
             context.loadedModules[key] = module
@@ -1913,17 +1940,18 @@ fileprivate struct Parser: Sendable {
 
     func nativeFunction(
         named name: String, kind: FunctionValue.NativeFunction,
-        outputs: FunctionValue.FunctionOutputs
+        outputs: FunctionValue.FunctionOutputs, options: [StructOption]? = nil
     ) -> FunctionValue {
         let identity = switch kind {
         case .parseNumber: Self.parseNumberIdentity
         case .tryParseNumber: Self.tryParseNumberIdentity
         case .toString: Self.toStringIdentity
+        case .randomInt: Self.randomIntIdentity
         }
         return FunctionValue(
             identity: identity, name: name, exported: true,
             inputs: .fixed(1), copiesInputs: false, outputs: outputs,
-            options: nil, optionsPrepared: false, callback: nil,
+            options: options, optionsPrepared: false, callback: nil,
             body: FunctionBody(characters: [], locations: []),
             captured: [:], parentScope: lexicalRoot()
         )
@@ -3513,11 +3541,24 @@ fileprivate struct Parser: Sendable {
         _ function: FunctionValue, segmentInput: Bool
     ) throws(LanguageError) -> Bool {
         guard let native = nativeFunction(for: function.identity) else { return false }
-        guard !segmentInput, let input = stack.last else {
+        guard !segmentInput else {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
         switch native {
+        case .randomInt:
+            guard case .number(let minimum) = function.captured["min"],
+                  case .number(let maximum) = function.captured["max"],
+                  let lower = Int64(exactly: minimum),
+                  let upper = Int64(exactly: maximum),
+                  lower <= upper else {
+                throw error("randomInt requires ordered Int64 integer bounds",
+                            code: .argumentError)
+            }
+            stack.append(.number(Double(Int64.random(in: lower...upper))))
         case .parseNumber:
+            guard let input = stack.last else {
+                throw error("Function needs one input value", code: .stackUnderflow)
+            }
             guard case .string(let text) = input else {
                 throw error("parse requires a string", code: .typeError)
             }
@@ -3529,6 +3570,9 @@ fileprivate struct Parser: Sendable {
             _ = stack.removeLast()
             stack.append(.number(number))
         case .tryParseNumber:
+            guard let input = stack.last else {
+                throw error("Function needs one input value", code: .stackUnderflow)
+            }
             guard case .string(let text) = input else {
                 throw error("tryParse requires a string", code: .typeError)
             }
@@ -3536,6 +3580,9 @@ fileprivate struct Parser: Sendable {
             _ = stack.removeLast()
             stack.append(number.map(Value.number) ?? .null)
         case .toString:
+            guard let input = stack.last else {
+                throw error("Function needs one input value", code: .stackUnderflow)
+            }
             _ = stack.removeLast()
             stack.append(.string(input.description))
         }
@@ -3546,6 +3593,7 @@ fileprivate struct Parser: Sendable {
         if identity == Self.parseNumberIdentity { return .parseNumber }
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
         if identity == Self.toStringIdentity { return .toString }
+        if identity == Self.randomIntIdentity { return .randomInt }
         return nil
     }
 

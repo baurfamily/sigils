@@ -45,6 +45,7 @@ public struct FunctionValue: Hashable, Sendable {
         case parseNumber
         case tryParseNumber
         case toString
+        case randomInt
     }
 
     public var signature: String {

@@ -24,6 +24,8 @@ internal final class StandardIOState: @unchecked Sendable {
     var input = ""
     var inputOffset = 0
     var error = ""
+    var readLine: (() -> String?)?
+    var flushOutput: ((String) -> Void)?
 }
 
 public final class FileHandleValue: Hashable, @unchecked Sendable {

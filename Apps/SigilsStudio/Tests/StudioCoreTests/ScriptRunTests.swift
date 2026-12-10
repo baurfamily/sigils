@@ -88,6 +88,14 @@ import Foundation
     #expect(run.stack.map(\.text) == ["10"])
 }
 
+@Test func studioRuntimeResolvesNativeRandomIntegerExport() {
+    let run = ScriptRun.execute(
+        "&:numbers\n!numbers:randomInt#(min: 7, max: 7)"
+    )
+    #expect(run.diagnostic == nil)
+    #expect(run.stack.map(\.text) == ["7"])
+}
+
 @Test func runeRunsValidateAndAcceptFrontmatter() {
     let valid = ScriptRun.execute("---\nauthor: Ada\n---\n42", allowsFrontmatter: true)
     #expect(valid.diagnostic == nil)

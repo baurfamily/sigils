@@ -22,8 +22,9 @@ code: |
   !numbers:randomInt#(min: 1, max: 100) ->value
   [value >= 1]
   [value <= 100]
+  [[value % 1] == 0]
 output:
-stack: [true, true]
+stack: [true, true, true]
 ---
 name: random integer permits a single-value range
 confidence: low

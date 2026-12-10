@@ -11,6 +11,7 @@ bin/sigils <path/to/sample>.sigils
 - **FeaturePlaygrounds/** — tours of individual language features
 - **FileIO/** — reading, transforming, and rewriting a line-oriented file
 - **Fibonacci/** — closure, loop, and recursive versions, mirroring Factorial
+- **Interactive/** — terminal prompts and stateful console games
 - **Math/** — small numeric algorithms
 - **RecordsAndStructs/** — typed line items and a record-keyed service directory
 - **StandardLibraries/** — compositions using the bundled collections and

@@ -1,0 +1,18 @@
+&:console
+&:numbers
+
+!numbers:randomInt#(min: 1, max: 100) ->secret
+0 ->guess
+0 ->rounds
+
+"Guess a number from 1 to 100." !console:print
+
+(* ?[guess <> secret]
+  "Your guess: " !console:prompt !numbers:parse ->guess
+  rounds 1 + ->rounds
+
+  (? [guess < secret] "Too low." !console:print)
+  (? [guess > secret] "Too high." !console:print)
+)
+
+"You got it in {{rounds}} rounds!" !console:print

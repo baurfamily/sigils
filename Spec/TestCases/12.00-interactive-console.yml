@@ -1,0 +1,121 @@
+# Proposed interactive console primitives, for designer review.
+#
+# Random-number generation is not itself console behavior. It is included in
+# this slice as the smallest enabling primitive for a non-trivial interactive
+# sample such as a number-guessing game.
+#
+# numbers:randomInt is a zero-input native function with required integer
+# options. Sibling names such as randomFloat or randomHex can be added later
+# without introducing a nested module solely for selector variants. Both
+# endpoints are inclusive. Supplying a reversed or non-integer range is an
+# argument error.
+#
+# console:prompt is a line-oriented library function: it converts one ordinary
+# value to text, writes it exactly to stdio://out, then reads one line from
+# stdio://in. EOF returns .null. There is deliberately no newline after the
+# prompt; callers may include their own space.
+---
+name: random integer stays inside an inclusive positive range
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt#(min: 1, max: 100) ->value
+  [value >= 1]
+  [value <= 100]
+  [[value % 1] == 0]
+output:
+stack: [true, true, true]
+---
+name: random integer permits a single-value range
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt#(min: 7, max: 7)
+output:
+stack: [7]
+---
+name: random integer permits negative ranges
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt#(min: -10, max: -1) ->value
+  [value >= -10]
+  [value <= -1]
+output:
+stack: [true, true]
+---
+name: random requires its range options
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt
+output:
+error: type-error
+stack:
+---
+name: random rejects reversed bounds before producing a value
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt#(min: 10, max: 1)
+output:
+error: argument-error
+stack:
+---
+name: random requires integer option values
+confidence: low
+code: |
+  &:numbers
+  !numbers:randomInt#(min: 1.5, max: 10)
+output:
+error: argument-error
+stack:
+---
+name: prompt writes a question without LF and returns one line
+confidence: low
+stdin: "yes"
+code: |
+  &:console
+  "Quit? " !console:prompt
+output: "Quit? "
+stack: ["yes"]
+---
+name: prompt renders a non-string value
+confidence: low
+stdin: "answer"
+code: |
+  &:console
+  42 !console:prompt
+output: "42"
+stack: ["answer"]
+---
+name: prompt consumes only one line and leaves following input readable
+confidence: low
+stdin: "first\nsecond"
+code: |
+  &:console
+  "> " !console:prompt ->first
+  stdio://in !readLine ->second
+  first second
+output: "> "
+stack: ["first", "second"]
+---
+name: prompt returns null at EOF
+confidence: low
+stdin: ""
+code: |
+  &:console
+  "> " !console:prompt
+output: "> "
+stack: [null]
+---
+name: prompt keeps stderr separate
+confidence: low
+stdin: "ok"
+code: |
+  &:console
+  "warning" stdio://err !write
+  "> " !console:prompt
+output: "> "
+stderr: warning
+stack: ["ok"]

@@ -4,6 +4,7 @@ description: Portable line-oriented console output.
 usage:
   - "&:console"
   - '"hello" !console:print'
+  - '"Continue? " !console:prompt'
 ---
 
 {:print<1
@@ -11,3 +12,9 @@ usage:
   value !toString ->text
   text stdio://out !print
 }>0
+
+{:prompt<1
+  ->question
+  question !toString stdio://out !write
+  stdio://in !readLine
+}>1

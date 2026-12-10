@@ -23,7 +23,7 @@ func writeOutput(_ message: String) {
 
 func runSource(
     _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false,
-    standardInput: String = ""
+    standardInput: String = "", interactive: Bool = false
 ) throws {
     if allowsFrontmatter {
         do {
@@ -36,6 +36,10 @@ func runSource(
     interpreter.importRoot = importRoot
     interpreter.allowsFrontmatter = allowsFrontmatter
     interpreter.standardInput = standardInput
+    if interactive {
+        interpreter.standardInputReader = { readLine() }
+        interpreter.standardOutputFlusher = writeOutput
+    }
     let result = interpreter.evaluate(source)
     if !result.diagnostics.isEmpty {
         FileHandle.standardError.write(Data(result.diagnostics.utf8))
@@ -188,7 +192,8 @@ func runFile(_ path: String) throws {
             String(contentsOf: file, encoding: .utf8),
             importRoot: file.deletingLastPathComponent(),
             allowsFrontmatter: file.pathExtension.lowercased() == "rune",
-            standardInput: standardInputIsTerminal() ? "" : readStandardInput()
+            standardInput: standardInputIsTerminal() ? "" : readStandardInput(),
+            interactive: standardInputIsTerminal()
         )
     }
 }

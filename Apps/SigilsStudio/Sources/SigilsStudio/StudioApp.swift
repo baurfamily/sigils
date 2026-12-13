@@ -37,6 +37,9 @@ struct StudioApp: App {
                 Button("Run Active File") { workspace.runActive() }
                     .keyboardShortcut("r")
                     .disabled(!workspace.canRun)
+                Button("Stop Run") { workspace.stopRun() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!workspace.canStopRun)
             }
             CommandMenu("Debug") {
                 Button("Start Debugging") { workspace.startDebug() }
@@ -212,10 +215,19 @@ struct WorkspaceView: View {
                 .help("Start Debugging (⇧⌘R)")
             }
             Spacer()
-            if workspace.isRunning || workspace.isDebugRunning {
+            if workspace.isRunning {
+                Button(action: workspace.stopRun) {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .disabled(!workspace.canStopRun)
+                .help("Stop Run (⌘.)")
                 ProgressView()
                     .controlSize(.small)
-                    .help(workspace.isDebugRunning ? "Debugging" : "Running")
+                    .help(workspace.isAwaitingRunInput ? "Waiting for input" : "Running")
+            } else if workspace.isDebugRunning {
+                ProgressView()
+                    .controlSize(.small)
+                    .help("Debugging")
             }
             Divider().frame(height: 18)
             paneToggle("sidebar.leading", isShown: showNavigator, label: "Project Navigator") {
@@ -344,21 +356,29 @@ struct WorkspaceView: View {
 
     private struct REPLView: View {
         @ObservedObject var workspace: WorkspaceModel
+        @FocusState private var inputFocused: Bool
 
         var body: some View {
             VStack(spacing: 0) {
                 HStack {
-                    Label("Debug Console", systemImage: "terminal")
+                    Label(
+                        workspace.consoleMode == .run ? "Program Console" : "Debug Console",
+                        systemImage: "terminal"
+                    )
                         .fontWeight(.medium)
                     Spacer()
-                    Button("Reset to Run", action: workspace.resetConsole)
-                        .disabled(
-                            workspace.lastRun == nil || workspace.debugURL != nil ||
-                            workspace.isConsoleRunning || workspace.isRunning
-                        )
-                    Button("Clear") {
-                        workspace.consoleMode = .console
-                        workspace.clearConsole()
+                    if workspace.isRunning {
+                        Button("Stop", role: .destructive, action: workspace.stopRun)
+                    } else {
+                        Button("Reset to Run", action: workspace.resetConsole)
+                            .disabled(
+                                workspace.lastRun == nil || workspace.debugURL != nil ||
+                                workspace.isConsoleRunning
+                            )
+                        Button("Clear") {
+                            workspace.consoleMode = .console
+                            workspace.clearConsole()
+                        }
                     }
                 }
                 .padding(8)
@@ -367,7 +387,13 @@ struct WorkspaceView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(workspace.consoleTranscript)
-                            if workspace.isConsoleRunning {
+                            if workspace.isAwaitingRunInput {
+                                Text("Waiting for input...")
+                                    .foregroundStyle(.secondary)
+                            } else if workspace.isRunning {
+                                Text("Running...")
+                                    .foregroundStyle(.secondary)
+                            } else if workspace.isConsoleRunning {
                                 Text("Running...")
                                     .foregroundStyle(.secondary)
                             } else if workspace.lastRun == nil {
@@ -387,22 +413,37 @@ struct WorkspaceView: View {
                     .onChange(of: workspace.isRunning) { _, _ in
                         proxy.scrollTo("console-end", anchor: .bottom)
                     }
+                    .onChange(of: workspace.isAwaitingRunInput) { _, awaitingInput in
+                        inputFocused = awaitingInput
+                    }
                 }
                 Divider()
                 HStack(alignment: .bottom) {
                     PlainTextInput(
-                        text: $workspace.consoleInput
+                        text: $workspace.consoleInput,
+                        submitOnReturn: workspace.isAwaitingRunInput,
+                        onSubmit: workspace.submitConsole
                     )
+                        .focused($inputFocused)
                         .frame(minHeight: 40, maxHeight: 80)
                             .disabled(
-                                workspace.lastRun == nil || workspace.debugURL != nil ||
-                                workspace.isConsoleRunning || workspace.isRunning
+                                !workspace.isAwaitingRunInput &&
+                                (workspace.lastRun == nil || workspace.debugURL != nil ||
+                                 workspace.isConsoleRunning || workspace.isRunning)
                             )
+                    if workspace.isAwaitingRunInput {
+                        Button("EOF", action: workspace.endRunInput)
+                    }
                     Button("Send", action: workspace.submitConsole)
-                        .keyboardShortcut(.return, modifiers: .command)
+                        .keyboardShortcut(
+                            .return,
+                            modifiers: workspace.isAwaitingRunInput ? [] : .command
+                        )
                         .disabled(
-                            workspace.lastRun == nil || workspace.debugURL != nil ||
-                            workspace.isConsoleRunning || workspace.isRunning
+                            workspace.isAwaitingRunInput
+                                ? false
+                                : workspace.lastRun == nil || workspace.debugURL != nil ||
+                                  workspace.isConsoleRunning || workspace.isRunning
                         )
                 }
                 .padding(8)
@@ -555,7 +596,17 @@ struct WorkspaceView: View {
                     Divider()
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
-                            if workspace.isRunning || workspace.isDebugRunning {
+                            if workspace.isRunning {
+                                if !workspace.consoleTranscript.isEmpty {
+                                    Text(workspace.consoleTranscript)
+                                }
+                                Label(
+                                    workspace.isAwaitingRunInput
+                                        ? "Waiting for input" : "Running",
+                                    systemImage: "play.fill"
+                                )
+                                .foregroundStyle(.secondary)
+                            } else if workspace.isDebugRunning {
                                 Label(workspace.isDebugRunning ? "Stepping..." : "Running...",
                                       systemImage: "play.fill")
                                     .foregroundStyle(.secondary)
@@ -564,11 +615,15 @@ struct WorkspaceView: View {
                                 if !result.notices.isEmpty {
                                     Text(result.notices).foregroundStyle(.secondary)
                                 }
+                                if !result.standardError.isEmpty {
+                                    Text(result.standardError).foregroundStyle(.red)
+                                }
                                 if let diagnostic = result.diagnostic {
                                     Label(diagnostic, systemImage: "exclamationmark.triangle.fill")
                                         .foregroundStyle(.red)
                                 }
                                 if result.output.isEmpty,
+                                   result.standardError.isEmpty,
                                    result.notices.isEmpty,
                                    result.diagnostic == nil {
                                     EmptyInspectorText("No output")
@@ -1074,6 +1129,8 @@ private struct PaneDivider: View {
 struct PlainTextInput: NSViewRepresentable {
     @Binding var text: String
     var fontSize: Double = 12
+    var submitOnReturn = false
+    var onSubmit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -1088,6 +1145,8 @@ struct PlainTextInput: NSViewRepresentable {
         textView.string = text
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
+        textView.submitOnReturn = submitOnReturn
+        textView.onSubmit = onSubmit
 
         let scroll = NSScrollView()
         scroll.drawsBackground = true
@@ -1098,11 +1157,13 @@ struct PlainTextInput: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let textView = scroll.documentView as? NSTextView,
+        guard let textView = scroll.documentView as? PlainNSTextView,
               (textView.string != text || Double(textView.font?.pointSize ?? 0) != fontSize) else { return }
         context.coordinator.isUpdating = true
         textView.string = text
         textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        textView.submitOnReturn = submitOnReturn
+        textView.onSubmit = onSubmit
         context.coordinator.isUpdating = false
     }
 
@@ -1123,6 +1184,9 @@ struct PlainTextInput: NSViewRepresentable {
 }
 
 final class PlainNSTextView: NSTextView {
+    var submitOnReturn = false
+    var onSubmit: () -> Void = {}
+
     static func disableSmartTypography(on textView: NSTextView) {
         textView.isRichText = false
         textView.usesFontPanel = false
@@ -1137,12 +1201,14 @@ final class PlainNSTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.contains(.command),
-              event.keyCode == 36 else {
+        let isReturn = event.keyCode == 36
+        let hasShift = event.modifierFlags.contains(.shift)
+        let hasCommand = event.modifierFlags.contains(.command)
+        guard isReturn, !hasShift, hasCommand || submitOnReturn else {
             super.keyDown(with: event)
             return
         }
-        super.keyDown(with: event)
+        onSubmit()
     }
 }
 

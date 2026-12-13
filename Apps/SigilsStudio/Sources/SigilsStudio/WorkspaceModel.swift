@@ -14,6 +14,7 @@ struct RunSnapshot {
     let url: URL
     let source: String
     let result: ScriptRun
+    let standardInput: String
 }
 
 enum WorkspaceDataGroups {
@@ -108,6 +109,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var lastRun: RunSnapshot?
     @Published private(set) var runOutputCleared = false
     @Published private(set) var isRunning = false
+    @Published private(set) var isAwaitingRunInput = false
     @Published private(set) var consoleTranscript = ""
     @Published private(set) var consoleResult: ScriptRun?
     @Published private(set) var isConsoleRunning = false
@@ -118,6 +120,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var isDebugRunning = false
     private(set) var debugSource: String?
     private var runtime: StudioRuntime?
+    private var runIO: StudioRunIO?
+    private var runTask: Task<Void, Never>?
+    private var activeRunInput = ""
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
     private var debugHighlightURL: URL?
@@ -147,6 +152,7 @@ final class WorkspaceModel: ObservableObject {
         canRun && !isDebugRunning
     }
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
+    var canStopRun: Bool { isRunning }
     var debugIsStale: Bool {
         guard let debugURL, let document = documents.first(where: { $0.id == debugURL }) else {
             return debugURL != nil
@@ -223,7 +229,10 @@ final class WorkspaceModel: ObservableObject {
             entries = newEntries
             documents = []
             activeID = nil
+            stopRun()
             discardDebug()
+            runIO = nil
+            runTask = nil
             runtime = nil
             consoleTranscript = ""
             consoleResult = nil
@@ -418,18 +427,71 @@ final class WorkspaceModel: ObservableObject {
         let importRoot = url.deletingLastPathComponent()
         let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
         let runtime = StudioRuntime(importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+        let io = StudioRunIO(
+            output: { [weak self] output in
+                Task { @MainActor in self?.appendRunOutput(output) }
+            },
+            standardError: { [weak self] output in
+                Task { @MainActor in self?.appendRunStandardError(output) }
+            },
+            inputState: { [weak self] awaitingInput in
+                Task { @MainActor in self?.setAwaitingRunInput(awaitingInput) }
+            }
+        )
         self.runtime = runtime
+        self.runIO = io
         isRunning = true
+        isAwaitingRunInput = false
+        activeRunInput = ""
         consoleMode = .run
+        consoleTranscript = ""
         lastRun = nil
         runOutputCleared = false
-        Task {
-            let result = await runtime.run(source)
+        runTask = Task {
+            let result = await runtime.run(source, io: io)
             guard self.runtime === runtime else { return }
-            lastRun = RunSnapshot(url: url, source: source, result: result)
+            lastRun = RunSnapshot(
+                url: url, source: source, result: result, standardInput: activeRunInput
+            )
             consoleResult = result
+            appendRunOutput(
+                String(result.output.dropFirst(io.flushedOutput.count))
+            )
+            appendRunStandardError(
+                String(result.standardError.dropFirst(io.flushedStandardError.count))
+            )
+            if io.isCancelled {
+                consoleTranscript += "\n[Run stopped]\n"
+            }
+            runIO = nil
+            runTask = nil
+            isAwaitingRunInput = false
             isRunning = false
         }
+    }
+
+    func submitRunInput() {
+        guard isAwaitingRunInput, let runIO else { return }
+        let line = consoleInput
+        guard runIO.submit(line) else { return }
+        activeRunInput += line + "\n"
+        consoleInput = ""
+        consoleTranscript += "\(line)\n"
+    }
+
+    func endRunInput() {
+        guard isAwaitingRunInput, let runIO else { return }
+        runIO.endInput()
+        consoleInput = ""
+        consoleTranscript += "[EOF]\n"
+        isAwaitingRunInput = false
+    }
+
+    func stopRun() {
+        guard isRunning, let runIO else { return }
+        runIO.cancel()
+        runTask?.cancel()
+        isAwaitingRunInput = false
     }
 
     func startDebug() {
@@ -597,11 +659,16 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func submitConsole() {
+        if isAwaitingRunInput {
+            submitRunInput()
+            return
+        }
         guard debugSession == nil, let runtime, !isConsoleRunning, !isRunning,
               !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
         let source = consoleInput
+        consoleMode = .console
         consoleInput = ""
         consoleTranscript += "> \(source)\n"
         isConsoleRunning = true
@@ -624,6 +691,21 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
+    private func appendRunOutput(_ output: String) {
+        guard isRunning, !output.isEmpty else { return }
+        consoleTranscript += output
+    }
+
+    private func appendRunStandardError(_ output: String) {
+        guard isRunning, !output.isEmpty else { return }
+        consoleTranscript += output
+    }
+
+    private func setAwaitingRunInput(_ awaitingInput: Bool) {
+        guard isRunning else { return }
+        isAwaitingRunInput = awaitingInput
+    }
+
     func resetConsole() {
         guard let lastRun, !isConsoleRunning, !isRunning else { return }
         let runtime = StudioRuntime(
@@ -635,7 +717,9 @@ final class WorkspaceModel: ObservableObject {
         consoleResult = nil
         isConsoleRunning = true
         Task {
-            let result = await runtime.run(lastRun.source)
+            let result = await runtime.run(
+                lastRun.source, standardInput: lastRun.standardInput
+            )
             guard self.runtime === runtime else { return }
             consoleResult = result
             isConsoleRunning = false

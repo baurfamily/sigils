@@ -11,15 +11,25 @@ public actor StudioRuntime {
         self.allowsFrontmatter = allowsFrontmatter
     }
 
-    public func run(_ source: String) -> ScriptRun {
+    public func run(
+        _ source: String, standardInput: String = "", io: StudioRunIO? = nil
+    ) -> ScriptRun {
         var freshInterpreter = Interpreter()
         freshInterpreter.importRoot = interpreter.importRoot
         freshInterpreter.allowsFrontmatter = allowsFrontmatter
+        freshInterpreter.standardInput = standardInput
+        freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }
+        freshInterpreter.standardOutputFlusher = io.map { io in { io.flushOutput($0) } }
+        freshInterpreter.standardErrorFlusher = io.map { io in { io.flushStandardError($0) } }
+        freshInterpreter.standardInputCancellation = io.map { io in { io.isCancelled } }
         let result = freshInterpreter.evaluate(source)
         interpreter = freshInterpreter
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
-            diagnostic: result.error?.description, notices: result.diagnostics
+            standardError: result.standardError, diagnostic: result.error?.description,
+            notices: result.diagnostics,
+            completeOutput: io?.flushedOutput ?? "",
+            completeStandardError: io?.flushedStandardError ?? ""
         )
     }
 
@@ -27,7 +37,8 @@ public actor StudioRuntime {
         let result = interpreter.executeInteractive(source)
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
-            diagnostic: result.error?.description, notices: result.diagnostics
+            standardError: result.standardError, diagnostic: result.error?.description,
+            notices: result.diagnostics
         )
     }
 }

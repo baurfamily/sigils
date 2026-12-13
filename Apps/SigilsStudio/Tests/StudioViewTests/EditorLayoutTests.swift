@@ -131,3 +131,35 @@ private func descendants(of view: NSView) -> [NSView] {
     textView.insertText("\"hello\"", replacementRange: NSRange(location: 0, length: 0))
     #expect(textView.string == "\"hello\"")
 }
+
+@Test @MainActor func replInputSubmitsFromReturnKeys() {
+    let textView = PlainNSTextView(frame: .zero)
+    var submissions = 0
+    textView.onSubmit = { submissions += 1 }
+
+    func returnEvent(_ modifiers: NSEvent.ModifierFlags) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36
+        )!
+    }
+
+    textView.keyDown(with: returnEvent([]))
+    #expect(submissions == 0)
+    textView.submitOnReturn = true
+    textView.keyDown(with: returnEvent([]))
+    #expect(submissions == 1)
+    textView.keyDown(with: returnEvent(.command))
+    #expect(submissions == 2)
+    textView.submitOnReturn = false
+    textView.keyDown(with: returnEvent([.shift, .command]))
+    #expect(submissions == 2)
+}

@@ -261,10 +261,24 @@ Run executes the active document with a fresh stack and root bindings.
 The bottom console supports:
 
 - program output;
+- live prompts and line-oriented standard input;
 - execution diagnostics;
+- an explicit EOF action and stoppable pending input;
 - copy and clear;
 - navigation from an error to its source location;
 - switching between Run output and the REPL.
+
+Interactive Run flushes output before blocking for stdin, focuses the console
+input field, submits on Enter or Command-Enter, preserves newlines on
+Shift-Enter, and supports EOF and Stop. Studio
+retains the submitted lines for the current Run so Reset to Run can reconstruct
+the same runtime state. Output from a prompt and ordinary stdout remain in one
+transcript; stderr is kept separately in execution snapshots.
+
+The first interactive slice applies to ordinary Run. Debug replay must not
+prompt repeatedly or consume a different input sequence on each step. Interactive
+debugging therefore requires a later input-recording layer or persistent
+execution frames.
 
 ### REPL
 

@@ -269,7 +269,8 @@ The bottom console supports:
 - switching between Run output and the REPL.
 
 Interactive Run flushes output before blocking for stdin, focuses the console
-input field, submits one line at a time, and supports EOF and Stop. Studio
+input field, submits on Enter or Command-Enter, preserves newlines on
+Shift-Enter, and supports EOF and Stop. Studio
 retains the submitted lines for the current Run so Reset to Run can reconstruct
 the same runtime state. Output from a prompt and ordinary stdout remain in one
 transcript; stderr is kept separately in execution snapshots.

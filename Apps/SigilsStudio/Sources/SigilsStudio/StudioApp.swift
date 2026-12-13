@@ -420,7 +420,9 @@ struct WorkspaceView: View {
                 Divider()
                 HStack(alignment: .bottom) {
                     PlainTextInput(
-                        text: $workspace.consoleInput
+                        text: $workspace.consoleInput,
+                        submitOnReturn: workspace.isAwaitingRunInput,
+                        onSubmit: workspace.submitConsole
                     )
                         .focused($inputFocused)
                         .frame(minHeight: 40, maxHeight: 80)
@@ -1127,6 +1129,8 @@ private struct PaneDivider: View {
 struct PlainTextInput: NSViewRepresentable {
     @Binding var text: String
     var fontSize: Double = 12
+    var submitOnReturn = false
+    var onSubmit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -1141,6 +1145,8 @@ struct PlainTextInput: NSViewRepresentable {
         textView.string = text
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
+        textView.submitOnReturn = submitOnReturn
+        textView.onSubmit = onSubmit
 
         let scroll = NSScrollView()
         scroll.drawsBackground = true
@@ -1151,11 +1157,13 @@ struct PlainTextInput: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let textView = scroll.documentView as? NSTextView,
+        guard let textView = scroll.documentView as? PlainNSTextView,
               (textView.string != text || Double(textView.font?.pointSize ?? 0) != fontSize) else { return }
         context.coordinator.isUpdating = true
         textView.string = text
         textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        textView.submitOnReturn = submitOnReturn
+        textView.onSubmit = onSubmit
         context.coordinator.isUpdating = false
     }
 
@@ -1176,6 +1184,9 @@ struct PlainTextInput: NSViewRepresentable {
 }
 
 final class PlainNSTextView: NSTextView {
+    var submitOnReturn = false
+    var onSubmit: () -> Void = {}
+
     static func disableSmartTypography(on textView: NSTextView) {
         textView.isRichText = false
         textView.usesFontPanel = false
@@ -1190,12 +1201,14 @@ final class PlainNSTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.contains(.command),
-              event.keyCode == 36 else {
+        let isReturn = event.keyCode == 36
+        let hasShift = event.modifierFlags.contains(.shift)
+        let hasCommand = event.modifierFlags.contains(.command)
+        guard isReturn, !hasShift, hasCommand || submitOnReturn else {
             super.keyDown(with: event)
             return
         }
-        super.keyDown(with: event)
+        onSubmit()
     }
 }
 

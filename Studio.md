@@ -51,9 +51,9 @@ Run supports the line-oriented standard-input operations used by
 `console:prompt`, `stdio://in !readLine`, and `stdio://in !readLines`.
 
 When a program requests input, the bottom Program Console shows the prompt,
-focuses its input field, and waits for a line. Enter submits the line; EOF
-closes stdin for the run. Output and stderr produced before the request are
-displayed immediately.
+focuses its input field, and waits for a line. Enter or Command-Enter submits
+the line; Shift-Enter inserts a newline. EOF closes stdin for the run. Output
+and stderr produced before the request are displayed immediately.
 
 Run can be stopped while waiting for input. Starting another run or opening a
 different project cancels any pending wait. Submitted stdin is retained for the

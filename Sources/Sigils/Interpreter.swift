@@ -163,6 +163,8 @@ public struct Interpreter {
     public var standardInput = ""
     public var standardInputReader: (() -> String?)?
     public var standardOutputFlusher: ((String) -> Void)?
+    public var standardErrorFlusher: ((String) -> Void)?
+    public var standardInputCancellation: (() -> Bool)?
     private var context = FunctionContext()
 
     public init() {}
@@ -181,6 +183,8 @@ public struct Interpreter {
         }
         context.standardIO.readLine = standardInputReader
         context.standardIO.flushOutput = standardOutputFlusher
+        context.standardIO.flushError = standardErrorFlusher
+        context.standardIO.isInputCancelled = standardInputCancellation
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             allowsFrontmatter: allowsFrontmatter
@@ -1142,7 +1146,7 @@ fileprivate struct Parser: Sendable {
                 guard stream == .input, !segmentInput else {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
-                let value = nextStandardInputLine(output: &output)
+                let value = try nextStandardInputLine(output: &output)
                 _ = stack.removeLast()
                 stack.append(value.map(Value.string) ?? .null)
                 return .fixed(1)
@@ -1151,7 +1155,7 @@ fileprivate struct Parser: Sendable {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
                 var lines: [Value] = []
-                while let line = nextStandardInputLine(output: &output) { lines.append(.string(line)) }
+                while let line = try nextStandardInputLine(output: &output) { lines.append(.string(line)) }
                 _ = stack.removeLast()
                 stack.append(.array(lines))
                 return .fixed(1)
@@ -1207,7 +1211,7 @@ fileprivate struct Parser: Sendable {
         }
     }
 
-    mutating func nextStandardInputLine(output: inout String) -> String? {
+    mutating func nextStandardInputLine(output: inout String) throws(LanguageError) -> String? {
         let input = Array(context.standardIO.input)
         guard context.standardIO.inputOffset < input.count else {
             guard let readLine = context.standardIO.readLine else { return nil }
@@ -1215,7 +1219,15 @@ fileprivate struct Parser: Sendable {
                 flush(output)
                 output = ""
             }
-            return readLine()
+            if let flush = context.standardIO.flushError, !context.standardIO.error.isEmpty {
+                flush(context.standardIO.error)
+                context.standardIO.error = ""
+            }
+            let line = readLine()
+            if line == nil, context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
+            return line
         }
         let start = context.standardIO.inputOffset
         var next = start

@@ -45,6 +45,24 @@ The debug console shares the completed Run interpreter. It can inspect and
 manipulate the active execution state, including its stack and methods. It
 resets when a new project opens or when Reset to Run is selected.
 
+## Interactive programs
+
+Run supports the line-oriented standard-input operations used by
+`console:prompt`, `stdio://in !readLine`, and `stdio://in !readLines`.
+
+When a program requests input, the bottom Program Console shows the prompt,
+focuses its input field, and waits for a line. Enter submits the line; EOF
+closes stdin for the run. Output and stderr produced before the request are
+displayed immediately.
+
+Run can be stopped while waiting for input. Starting another run or opening a
+different project cancels any pending wait. Submitted stdin is retained for the
+current run so Reset to Run can reproduce the same execution state.
+
+Interactive stdin is currently a Run feature. Debug execution uses replay-based
+stepping, so live input is deferred until debugger input can be recorded and
+replayed deterministically.
+
 ## Debugging
 
 Studio pauses at real instruction boundaries, including instructions inside

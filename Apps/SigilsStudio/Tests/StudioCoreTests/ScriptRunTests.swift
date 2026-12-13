@@ -118,6 +118,69 @@ import Foundation
     #expect(next.stack.map(\.text).first == "10")
 }
 
+@Test func studioRuntimeRunsInteractivePrograms() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run(
+            "&:console\n\"Name? \" !console:prompt ->name\n\"Hi {{name}}\" !console:print",
+            io: io
+        )
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    #expect(io.submit("Ada"))
+    let result = await run.value
+    #expect(result.output == "Name? Hi Ada\n")
+    #expect(result.standardError.isEmpty)
+    #expect(result.diagnostic == nil)
+}
+
+@Test func studioRuntimeFlushesStandardStreamsBeforeInput() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run(
+            "&:console\n\"warning\" stdio://err !write\n\"> \" !console:prompt",
+            io: io
+        )
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    #expect(io.flushedOutput == "> ")
+    #expect(io.flushedStandardError == "warning")
+    #expect(io.submit("ok"))
+    let result = await run.value
+    #expect(result.output == "> ")
+    #expect(result.standardError == "warning")
+    #expect(result.stack.map(\.text) == ["\"ok\""])
+}
+
+@Test func studioRuntimeTreatsEndOfInputAsEOF() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run("&:console\n\"> \" !console:prompt", io: io)
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    io.endInput()
+    let result = await run.value
+    #expect(result.output == "> ")
+    #expect(result.stack.map(\.text) == ["null"])
+    #expect(result.diagnostic == nil)
+}
+
+@Test func studioRuntimeCancellationUnblocksInput() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run("&:console\n\"> \" !console:prompt", io: io)
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    io.cancel()
+    let result = await run.value
+    #expect(result.diagnostic?.contains("Execution cancelled") == true)
+    #expect(!io.isAwaitingInput)
+}
+
 @Test func importOutputIsReturnedAsANotice() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

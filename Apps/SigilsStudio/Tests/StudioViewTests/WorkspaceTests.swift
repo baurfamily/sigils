@@ -126,6 +126,51 @@ import Testing
     #expect(workspace.consoleResult?.stack.map(\.text) == ["42"])
 }
 
+@Test @MainActor func workspaceRunAcceptsInteractiveInput() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("interactive.sigils")
+    try Data("&:console\n\"Your guess: \" !console:prompt ->guess\nguess !console:print".utf8)
+        .write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.runActive()
+    while !workspace.isAwaitingRunInput { await Task.yield() }
+    #expect(workspace.consoleTranscript.contains("Your guess: "))
+    workspace.consoleInput = "42"
+    workspace.submitConsole()
+    while workspace.isRunning { await Task.yield() }
+    #expect(workspace.lastRun?.result.output == "Your guess: 42\n")
+    #expect(workspace.lastRun?.result.diagnostic == nil)
+    #expect(workspace.consoleTranscript.contains("Your guess: 42\n"))
+    workspace.consoleInput = "1 +"
+    workspace.submitConsole()
+    while workspace.isConsoleRunning { await Task.yield() }
+    workspace.resetConsole()
+    while workspace.isConsoleRunning { await Task.yield() }
+    #expect(workspace.consoleResult?.output == "Your guess: 42\n")
+    #expect(workspace.consoleResult?.diagnostic == nil)
+}
+
+@Test @MainActor func workspaceCanStopAWaitingRun() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("interactive.sigils")
+    try Data("&:console\n\"> \" !console:prompt".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.runActive()
+    while !workspace.isAwaitingRunInput { await Task.yield() }
+    workspace.stopRun()
+    while workspace.isRunning { await Task.yield() }
+    #expect(!workspace.isAwaitingRunInput)
+    #expect(workspace.consoleTranscript.contains("[Run stopped]"))
+}
+
 @Test @MainActor func workspaceTracksDebugCursorAndInvalidatesAfterEdits() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -55,6 +55,7 @@ public struct ScriptRun: Sendable {
     public let bindings: [BindingEntry]
     public let types: [TypeEntry]
     public let output: String
+    public let standardError: String
     public let diagnostic: String?
     public let notices: String
 
@@ -74,13 +75,15 @@ public struct ScriptRun: Sendable {
         let result = interpreter.evaluate(source)
         return snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
-            diagnostic: result.error?.description, notices: result.diagnostics
+            standardError: result.standardError, diagnostic: result.error?.description,
+            notices: result.diagnostics
         )
     }
 
     public static func snapshot(
         stack: [Value], bindings: [String: Value] = [:],
-        output: String, diagnostic: String?, notices: String = ""
+        output: String, standardError: String = "", diagnostic: String?, notices: String = "",
+        completeOutput: String = "", completeStandardError: String = ""
     ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
@@ -189,7 +192,8 @@ public struct ScriptRun: Sendable {
         }.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return ScriptRun(
             stack: entries, bindings: bindingEntries, types: types,
-            output: output, diagnostic: diagnostic, notices: notices
+            output: completeOutput + output, standardError: completeStandardError + standardError,
+            diagnostic: diagnostic, notices: notices
         )
     }
 

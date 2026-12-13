@@ -147,8 +147,15 @@ acceptance documents.
 
 ### Record shapes and named types
 
-- Explore first-class record shapes such as `#(key:type, optionalKey:)` for
-  construction, projection, structural matching, and callable dispatch.
+- First-class shape literals use `#<(key:type, ~optionalKey:)` as specified in
+  `Spec/TestCases/11.08-record-shapes.yml`. Shape values supply function option
+  contracts as `#shapeBinding` and struct contracts as `<shapeBinding`;
+  existing inline `#(...)` and `<#(...)` declaration forms remain sugar.
+- Keep shape constraints separate from declaration defaults and seeds. Defaults
+  belong to function option and struct declarations, not pure shape values.
+- Explore shape conformance, construction, projection, structural matching, and
+  callable dispatch only after the reserved syntax and type-value semantics are
+  reviewed.
 - Define shape values, field presence, optional fields, nested shapes,
   selection failure, ordering, and subtraction by key.
 - Keep shape syntax distinct from record values.

@@ -64,6 +64,47 @@ keys. Implementations may respect construction order, but it is not guaranteed;
 a numeric selector does not access a field by position. Bare `^` on records
 is not supported.
 
+## Record shapes
+
+A `#<(...)` literal constructs a reusable shape. A shape resolves its type
+values when it is created, and can be attached to either a struct contract or a
+function's option contract:
+
+```sigils
+#<(city:string, region:string) ->AddressFields
+
+{#Address<AddressFields~#(region: "WA")}
+
+#<(billing:Address, express:boolean) ->InvoiceOptions
+
+{ship#InvoiceOptions~#(express: .false)<1
+  ->orderNumber
+  #(order: orderNumber, city: billing.city, express: express)
+}>1
+
+42 !ship#(billing: #(city: "Seattle"))
+```
+
+The result is the ordinary record
+`#(order: 42, city: "Seattle", express: .false)`.
+
+`AddressFields` describes completed `Address` values. The declaration's
+`~#(region: "WA")` overlay allows a construction record to omit `region`; the
+default is added before validation completes. Similarly, `InvoiceOptions`
+requires `billing` and `express` in the prepared option record, while the
+`ship` declaration supplies a default for `express`.
+
+The source record `#(city: "Seattle")` does not itself conform to
+`AddressFields`, but the constructor completes it with the declaration
+default. The resulting `Address` value does conform. Passing an ordinary
+matching record where an `Address` is required prepares a typed value of that
+struct without changing the source record.
+
+Shape fields use `field:type` for required fields and `~field:type` for
+optional fields. A trailing colon, as in `metadata:`, accepts any present value;
+defaults belong to declarations in a separate `~#(...)` overlay rather than to
+the reusable shape itself.
+
 ## Structs
 
 A struct names a field contract and can prepare omitted inputs in a seed:
@@ -255,6 +296,7 @@ receiver-first calls.
 - [11.05 anonymous records](../../Spec/TestCases/11.05-anonymous-records.yml)
 - [11.06 struct contracts](../../Spec/TestCases/11.06-struct-contracts.yml)
 - [11.07 struct methods](../../Spec/TestCases/11.07-struct-method-calls.yml)
+- [11.08 proposed record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

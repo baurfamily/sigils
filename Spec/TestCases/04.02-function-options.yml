@@ -80,7 +80,7 @@ code: |
   {report#(prefix:string)<0 "body" !print prefix }>1
   !report
 output:
-error: type-error
+error: argument-error
 ---
 name: an empty record cannot satisfy a required option
 confidence: low
@@ -88,7 +88,7 @@ code: |
   {report#(prefix:string)<0 "body" !print prefix }>1
   !report#()
 output:
-error: type-error
+error: argument-error
 ---
 name: an unknown function option is rejected before the body runs
 confidence: low

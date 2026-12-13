@@ -34,6 +34,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case array([Value])
     case tuple([Value])
     case record(RecordValue)
+    case type(LanguageType)
+    case shape(ShapeValue)
     case structType(StructDefinition)
     case structure(StructValue)
     case resource(ResourceLocation)
@@ -86,6 +88,14 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
                 if case .string(let text) = value { valueText = String(reflecting: text) }
                 else { valueText = value.description }
                 return "\(keyText): \(valueText)"
+            }.joined(separator: ", ") + ")"
+        case .type(let type):
+            return "<type \(type.description.isEmpty ? "any" : type.description)>"
+        case .shape(let shape):
+            return "#<(" + shape.fields.map { field in
+                let optional = field.optional ? "~" : ""
+                let type = field.type == .any ? "" : field.type.description
+                return "\(optional)\(field.name):\(type)"
             }.joined(separator: ", ") + ")"
         case .structType(let definition):
             return "<struct \(definition.name)>"
@@ -811,7 +821,9 @@ fileprivate struct Parser: Sendable {
             let expression = try bracketedExpression(depth: 0)
             stack.append(try evaluateExpression(expression))
         case "#":
-            if position + 1 < characters.count, characters[position + 1] == "(" {
+            if position + 1 < characters.count, characters[position + 1] == "<" {
+                stack.append(.shape(try shapeLiteral(depth: 0)))
+            } else if position + 1 < characters.count, characters[position + 1] == "(" {
                 let expression = try recordExpression(depth: 0)
                 stack.append(try evaluateExpression(expression))
             } else {
@@ -1626,7 +1638,7 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module,
+        case .number, .boolean, .null, .function, .error, .boundary, .module, .type, .shape,
              .resource, .fileHandle, .stdioHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
@@ -1809,15 +1821,19 @@ fileprivate struct Parser: Sendable {
     }
 
     func variable(named name: String, in scope: Int) throws(LanguageError) -> Value {
-        guard let value = context.scopes[scope]?.bindings[name] else {
-            throw error("Undefined variable \(name)", code: .undefinedVariable)
+        if let value = context.scopes[scope]?.bindings[name] { return value }
+        if let primitive = LanguageType.primitiveBindings[name] {
+            return primitive
         }
-        return value
+        throw error("Undefined variable \(name)", code: .undefinedVariable)
     }
 
     mutating func bind(_ value: Value, named name: String, in scope: Int) throws(LanguageError) {
         guard context.scopes[scope] != nil else {
             throw error("The selected lexical scope is unavailable", code: .undefinedVariable)
+        }
+        guard LanguageType.primitiveBindings[name] == nil else {
+            throw error("Primitive type \(name) cannot be rebound", code: .syntaxError)
         }
         if context.scopes[scope]?.immutableStructFields.contains(name) == true {
             throw error("Struct fields cannot be updated in a method", code: .immutableStructUpdate)
@@ -1920,12 +1936,12 @@ fileprivate struct Parser: Sendable {
                         named: "randomInt", kind: .randomInt, outputs: .fixed(1),
                         options: [
                             StructOption(
-                                name: "min", typeName: "integer", optional: false,
-                                defaultValue: nil
+                                        name: "min", typeName: "integer", type: .integer,
+                                        optional: false, defaultValue: nil, literalDefault: nil
                             ),
                             StructOption(
-                                name: "max", typeName: "integer", optional: false,
-                                defaultValue: nil
+                                        name: "max", typeName: "integer", type: .integer,
+                                        optional: false, defaultValue: nil, literalDefault: nil
                             ),
                         ]
                     )),
@@ -2290,8 +2306,8 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .structType, .structure,
-             .boundary, .module, .resource, .fileHandle, .stdioHandle:
+        case .function, .error, .array, .tuple, .record, .type, .shape, .structType,
+             .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
     }
@@ -2309,7 +2325,9 @@ fileprivate struct Parser: Sendable {
         } else if characters[position] == "(" {
             expression = .literal(try tupleLiteral(depth: depth), start)
         } else if characters[position] == "#" {
-            expression = try recordExpression(depth: depth)
+            expression = position + 1 < characters.count && characters[position + 1] == "<"
+                ? .literal(.shape(try shapeLiteral(depth: depth)), start)
+                : try recordExpression(depth: depth)
         } else if characters[position] == "." {
             let name = try dotName()
             let type = ParsedExpression.dot(name, start)
@@ -2343,6 +2361,74 @@ fileprivate struct Parser: Sendable {
             expression = .field(expression, try dotName(), fieldStart)
         }
         return expression
+    }
+
+    mutating func shapeLiteral(depth: Int) throws(LanguageError) -> ShapeValue {
+        guard depth < 128 else { throw error("Shape nesting exceeds 128 levels") }
+        guard position + 2 < characters.count,
+              characters[position] == "#", characters[position + 1] == "<",
+              characters[position + 2] == "(" else {
+            throw error("A shape requires an attached #<(")
+        }
+        position += 3
+        skipWhitespace()
+        var fields: [ShapeField] = []
+        while position < characters.count, characters[position] != ")" {
+            var optional = false
+            if characters[position] == "~" {
+                optional = true
+                position += 1
+                guard position < characters.count, isIdentifierStart(characters[position]) else {
+                    throw error("Attach an optional marker to a shape field")
+                }
+            }
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("A shape field requires a name")
+            }
+            let name = identifier()
+            guard !fields.contains(where: { $0.name == name }) else {
+                throw error("Duplicate shape field \(name)")
+            }
+            skipWhitespace()
+            guard position < characters.count, characters[position] == ":" else {
+                throw error("A shape field requires an attached type")
+            }
+            position += 1
+            skipWhitespace()
+            let type: LanguageType
+            if position < characters.count,
+               characters[position] == "," || characters[position] == ")" {
+                type = .any
+            } else if position < characters.count, isIdentifierStart(characters[position]) {
+                type = try resolveType(named: identifier())
+                skipWhitespace()
+                guard position < characters.count,
+                      characters[position] == "," || characters[position] == ")" else {
+                    throw error("A shape field type requires one type expression")
+                }
+            } else {
+                throw error("A shape field requires a type value")
+            }
+            fields.append(ShapeField(name: name, type: type, optional: optional))
+            if position < characters.count, characters[position] == ")" { break }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing shape comma requires a field")
+            }
+        }
+        guard position < characters.count, characters[position] == ")" else {
+            throw error("Unterminated shape")
+        }
+        position += 1
+        return ShapeValue(fields: fields)
+    }
+
+    func resolveType(named name: String) throws(LanguageError) -> LanguageType {
+        let value = try variable(named: name)
+        if case .type(let type) = value { return type }
+        if case .structType(let definition) = value { return .structure(definition) }
+        throw error("\(name) is not a type", code: .typeError)
     }
 
     mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -2885,19 +2971,24 @@ fileprivate struct Parser: Sendable {
             throw error("Attach a name to the struct definition")
         }
         let name = identifier()
-        guard position + 2 < characters.count, characters[position] == "<",
-              characters[position + 1] == "#", characters[position + 2] == "(" else {
-            throw error("A struct requires an attached <#(...) contract")
+        guard position < characters.count, characters[position] == "<" else {
+            throw error("A struct requires an attached shape contract")
         }
         position += 1
-        let contract = try methodOptionContract()
+        let contract = try structContract()
         var fields: [StructField] = []
         for field in contract {
-            guard let type = StructFieldType(rawValue: field.typeName) else {
+            let type: LanguageType
+            if let resolved = field.type {
+                type = resolved
+            } else if field.typeName == name {
+                throw error("A struct cannot contain itself by value", code: .typeError)
+            } else {
                 throw error("Unknown struct field type", code: .nameLookupError)
             }
             fields.append(StructField(name: field.name, type: type, optional: field.optional,
-                                      defaultValue: field.defaultValue))
+                                      defaultValue: field.defaultValue,
+                                      literalDefault: field.literalDefault))
         }
         let seedStart = position
         while position < characters.count, characters[position] != ";", characters[position] != "}" {
@@ -2953,11 +3044,84 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func methodOptionContract() throws(LanguageError) -> [StructOption] {
-        guard position + 1 < characters.count, characters[position] == "#",
-              characters[position + 1] == "(" else {
-            throw error("A field contract requires #(...)")
+        guard position < characters.count, characters[position] == "#" else {
+            throw error("A field contract requires #")
         }
-        position += 2
+        position += 1
+        if position < characters.count, characters[position] == "(" {
+            return try inlineOptionContract()
+        }
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("A bound field contract requires a shape name")
+        }
+        let shapeName = identifier()
+        guard case .shape(let shape) = try variable(named: shapeName) else {
+            throw error("\(shapeName) is not a shape", code: .typeError)
+        }
+        return try applyContractDefaults(to: options(from: shape))
+    }
+
+    mutating func structContract() throws(LanguageError) -> [StructOption] {
+        if position < characters.count, characters[position] == "#" {
+            return try methodOptionContract()
+        }
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("A struct requires an inline or bound shape contract")
+        }
+        let shapeName = identifier()
+        guard case .shape(let shape) = try variable(named: shapeName) else {
+            throw error("\(shapeName) is not a shape", code: .typeError)
+        }
+        return try applyContractDefaults(to: options(from: shape))
+    }
+
+    func options(from shape: ShapeValue) -> [StructOption] {
+        shape.fields.map {
+            StructOption(
+                name: $0.name, typeName: $0.type.description, type: $0.type,
+                optional: $0.optional, defaultValue: nil, literalDefault: nil
+            )
+        }
+    }
+
+    mutating func applyContractDefaults(
+        to options: [StructOption]
+    ) throws(LanguageError) -> [StructOption] {
+        guard position + 1 < characters.count,
+              characters[position] == "~", characters[position + 1] == "#" else {
+            return options
+        }
+        position += 1
+        let expression = try recordExpression(depth: 0)
+        guard case .record(let defaults) = try evaluateExpression(expression) else {
+            throw error("Contract defaults require a record", code: .argumentError)
+        }
+        for key in defaults.fields.keys {
+            guard case .string(let name) = key,
+                  options.contains(where: { $0.name == name }) else {
+                throw error("Unknown contract default \(key)", code: .argumentError)
+            }
+        }
+        var prepared: [StructOption] = []
+        for option in options {
+            guard let value = defaults.fields[.string(option.name)] else {
+                prepared.append(option)
+                continue
+            }
+            guard let type = option.type, type.accepts(value) else {
+                throw error("Contract default \(option.name) requires \(option.typeName)",
+                            code: .typeError)
+            }
+            prepared.append(StructOption(
+                name: option.name, typeName: option.typeName, type: option.type,
+                optional: true, defaultValue: nil, literalDefault: value
+            ))
+        }
+        return prepared
+    }
+
+    mutating func inlineOptionContract() throws(LanguageError) -> [StructOption] {
+        position += 1
         skipWhitespace()
         var fields: [StructOption] = []
         while position < characters.count, characters[position] != ")" {
@@ -2981,6 +3145,15 @@ fileprivate struct Parser: Sendable {
                 throw error("A field requires a type")
             }
             let typeName = identifier()
+            let type: LanguageType?
+            if case .type(let primitive) = LanguageType.primitiveBindings[typeName] {
+                type = primitive
+            } else if case .structType(let definition)? =
+                        context.scopes[scopeID]?.bindings[typeName] {
+                type = .structure(definition)
+            } else {
+                type = nil
+            }
             var defaultValue: FunctionBody?
             if position < characters.count, characters[position] == "~" {
                 optional = true
@@ -3005,8 +3178,10 @@ fileprivate struct Parser: Sendable {
                 }
                 defaultValue = body(from: start, to: position)
             }
-            fields.append(StructOption(name: fieldName, typeName: typeName,
-                                       optional: optional, defaultValue: defaultValue))
+            fields.append(StructOption(
+                name: fieldName, typeName: typeName, type: type,
+                optional: optional, defaultValue: defaultValue, literalDefault: nil
+            ))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" { break }
             guard position < characters.count, characters[position] == "," else {
@@ -3237,6 +3412,8 @@ fileprivate struct Parser: Sendable {
                 value = suppliedValue
             } else if inheritExisting, let inherited = captured[option.name] {
                 value = inherited
+            } else if let literalDefault = option.literalDefault {
+                value = literalDefault
             } else if let defaultValue = option.defaultValue {
                 let local = context.makeScope(bindings: captured, parent: function.parentScope)
                 var parser = Parser(
@@ -3261,12 +3438,25 @@ fileprivate struct Parser: Sendable {
                             code: .initializationError)
             } else {
                 throw error("Missing required \(owner.lowercased()) option \(option.name)",
-                            code: .typeError)
+                            code: owner == "Function" ? .argumentError : .typeError)
             }
-            if let type = StructFieldType(rawValue: option.typeName) {
+            if let type = option.type {
                 guard type.accepts(value) else {
                     throw error("\(owner) option \(option.name) requires \(option.typeName)",
                                 code: .argumentError)
+                }
+                if case .structure(let target) = type {
+                    guard keyedFields(value) != nil else {
+                        throw error("\(owner) option \(option.name) requires \(option.typeName)",
+                                    code: .argumentError)
+                    }
+                    if case .structure(let instance) = value, instance.definition == target {
+                        // Already prepared values retain their identity and do not rerun their seed.
+                    } else {
+                        value = .structure(try prepareStruct(
+                            target, input: value, keepExtras: true, output: &output
+                        ))
+                    }
                 }
             } else {
                 let target: StructDefinition
@@ -3277,6 +3467,14 @@ fileprivate struct Parser: Sendable {
                 } else if case .structType(let found) =
                             context.scopes[function.parentScope]?.bindings[option.typeName] {
                     target = found
+                } else if case .type(let primitive) =
+                            context.scopes[function.parentScope]?.bindings[option.typeName] {
+                    guard primitive.accepts(value) else {
+                        throw error("\(owner) option \(option.name) requires \(option.typeName)",
+                                    code: .argumentError)
+                    }
+                    captured[option.name] = value
+                    continue
                 } else {
                     throw error("Unknown \(owner.lowercased()) option type \(option.typeName)",
                                 code: .nameLookupError)
@@ -3288,7 +3486,9 @@ fileprivate struct Parser: Sendable {
                 if case .structure(let instance) = value, instance.definition == target {
                     // Already prepared values retain their identity and do not rerun their seed.
                 } else {
-                    value = .structure(try prepareStruct(target, input: value, keepExtras: true, output: &output))
+                    value = .structure(try prepareStruct(
+                        target, input: value, keepExtras: true, output: &output
+                    ))
                 }
             }
             captured[option.name] = value
@@ -3301,13 +3501,14 @@ fileprivate struct Parser: Sendable {
         guard let source = keyedFields(input) else {
             throw error("Struct \(definition.name) requires a record", code: .typeError)
         }
+        var suppliedFields = source.fields
         for field in definition.fields {
             if let value = source.fields[.string(field.name)] {
-                guard field.type.accepts(value) else {
-                    throw error("\(definition.name).\(field.name) requires \(field.type.rawValue)",
-                                code: .argumentError)
-                }
-            } else if !field.optional {
+                suppliedFields[.string(field.name)] = try prepareFieldValue(
+                    value, as: field.type, description: "\(definition.name).\(field.name)",
+                    code: .argumentError, output: &output
+                )
+            } else if !field.optional, field.literalDefault == nil, field.defaultValue == nil {
                 throw error("\(definition.name) requires field \(field.name)", code: .typeError)
             }
         }
@@ -3316,7 +3517,7 @@ fileprivate struct Parser: Sendable {
         }
         var bindings = definition.captured
         for field in definition.fields {
-            bindings[field.name] = source.fields[.string(field.name)] ?? .null
+            bindings[field.name] = suppliedFields[.string(field.name)] ?? .null
         }
         let local = context.makeScope(bindings: bindings, parent: definition.parentScope)
         let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
@@ -3331,6 +3532,14 @@ fileprivate struct Parser: Sendable {
         seed.structContext = .seed(definition, keepExtras ? source : RecordValue([:]))
         defer { context = seed.context }
         for field in definition.fields where source.fields[.string(field.name)] == nil {
+            if let literalDefault = field.literalDefault {
+                seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
+                    literalDefault, as: field.type,
+                    description: "\(definition.name).\(field.name)",
+                    code: .typeError, output: &output
+                )
+                continue
+            }
             guard let body = field.defaultValue else { continue }
             var parser = Parser(
                 body: body,
@@ -3342,7 +3551,10 @@ fileprivate struct Parser: Sendable {
                 let value = try parser.structDefaultValue()
                 seed.context = parser.context
                 output += parser.pendingOutput
-                seed.context.scopes[local]?.bindings[field.name] = value
+                seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
+                    value, as: field.type, description: "\(definition.name).\(field.name)",
+                    code: .typeError, output: &output
+                )
             } catch {
                 seed.context = parser.context
                 output += parser.pendingOutput
@@ -3357,15 +3569,37 @@ fileprivate struct Parser: Sendable {
         }
         var fields = keepExtras ? source.fields : [:]
         for field in definition.fields {
-            guard let value = seed.context.scopes[local]?.bindings[field.name], value != .null else {
+            guard let value = seed.context.scopes[local]?.bindings[field.name],
+                  (value != .null || field.type == .any) else {
                 throw error("\(definition.name).\(field.name) was not initialized", code: .initializationError)
             }
-            guard field.type.accepts(value) else {
-                throw error("\(definition.name).\(field.name) requires \(field.type.rawValue)", code: .typeError)
-            }
-            fields[.string(field.name)] = value
+            fields[.string(field.name)] = try prepareFieldValue(
+                value, as: field.type, description: "\(definition.name).\(field.name)",
+                code: .typeError, output: &output
+            )
         }
         return StructValue(definition: definition, fields: RecordValue(fields))
+    }
+
+    mutating func prepareFieldValue(
+        _ value: Value, as type: LanguageType, description: String,
+        code: ErrorCode, output: inout String
+    ) throws(LanguageError) -> Value {
+        if case .structure(let definition) = type {
+            if case .structure(let instance) = value, instance.definition == definition {
+                return value
+            }
+            guard keyedFields(value) != nil else {
+                throw error("\(description) requires \(type.description)", code: code)
+            }
+            return .structure(try prepareStruct(
+                definition, input: value, keepExtras: true, output: &output
+            ))
+        }
+        guard type.accepts(value) else {
+            throw error("\(description) requires \(type.description)", code: code)
+        }
+        return value
     }
 
     mutating func structDefaultValue() throws(LanguageError) -> Value {
@@ -3954,10 +4188,10 @@ fileprivate struct Parser: Sendable {
     func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record, .structure,
+        case .number, .boolean, .array, .tuple, .record, .shape, .structure,
              .resource, .stdioHandle: return value.description
         case .null: return ""
-        case .function, .module, .structType, .error, .boundary, .fileHandle:
+        case .function, .module, .type, .structType, .error, .boundary, .fileHandle:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

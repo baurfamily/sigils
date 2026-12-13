@@ -76,6 +76,7 @@ consumes null without emitting bytes, including a newline.
 | `^@key` | select a record field by key; missing keys produce null |
 | `record.field` | read a named record field; missing fields raise `undefined-field` |
 | `#(key: value)` | construct an anonymous record |
+| `#<(key:type)` | construct a reusable record shape |
 | `@(start, width)` | move stack slice using signed width |
 | `^@(start, width)` | materialize a sequence slice as one array |
 | `,` | splice two values into an immutable tuple |
@@ -108,6 +109,13 @@ slice. Bare `^` does not accept records.
 Dot access requires an existing string key; `^@` returns null for a missing key.
 `~` defaults both a missing computed key and a stored null; it does not catch
 an error from missing dot access. Key existence checking is not yet provided.
+
+Shapes are immutable first-class contracts. `field:type` requires a typed
+field, `~field:type` permits omission, and a trailing `field:` accepts any
+present value. A bound shape can supply function options with
+`{process#OptionsShape ...}` or a struct contract with
+`{#Record<FieldsShape ...}`. An attached `~#(...)` default overlay belongs to
+the declaration rather than the reusable shape.
 
 Structs declare named contracts with `string`, `integer`, and `boolean`
 fields. In `{#Mammal<#(sound:string, legs:integer~4); }`, `sound` is required

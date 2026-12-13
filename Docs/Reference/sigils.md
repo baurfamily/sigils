@@ -21,6 +21,7 @@ change meaning when separated or combined.
 | `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
 | `#` | `1 2 3 #`, `#items`, `#"hello"` | count a stack segment, composite value, or string |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
+| `#<()` | `#<(name:string)` | construct a reusable record shape |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
 | `#` on a call | `!passes#(threshold: 75)` | supply a function or method's named options |

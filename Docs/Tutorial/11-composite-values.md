@@ -255,6 +255,7 @@ receiver-first calls.
 - [11.05 anonymous records](../../Spec/TestCases/11.05-anonymous-records.yml)
 - [11.06 struct contracts](../../Spec/TestCases/11.06-struct-contracts.yml)
 - [11.07 struct methods](../../Spec/TestCases/11.07-struct-method-calls.yml)
+- [11.08 proposed record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

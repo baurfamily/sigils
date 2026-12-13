@@ -145,6 +145,13 @@ internal struct FunctionContext: Sendable {
                 case .record(let record):
                     values.append(contentsOf: record.fields.keys)
                     values.append(contentsOf: record.fields.values)
+                case .shape(let shape):
+                    values.append(contentsOf: shape.fields.compactMap { field in
+                        if case .structure(let definition) = field.type {
+                            return .structType(definition)
+                        }
+                        return nil
+                    })
                 case .structure(let instance):
                     values.append(.structType(instance.definition))
                     values.append(.record(instance.fields))

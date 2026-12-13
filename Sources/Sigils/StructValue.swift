@@ -1,29 +1,81 @@
 import Foundation
 
-internal enum StructFieldType: String, Sendable {
-    case string, integer, boolean
+public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
+    case any
+    case string
+    case integer
+    case boolean
+    case structure(StructDefinition)
+
+    public static let primitiveBindings: [String: Value] = [
+        "string": .type(.string),
+        "integer": .type(.integer),
+        "boolean": .type(.boolean),
+    ]
 
     func accepts(_ value: Value) -> Bool {
         switch (self, value) {
+        case (.any, _): return true
         case (.string, .string), (.boolean, .boolean): return true
-        case (.integer, .number(let number)): return number.isFinite && number.rounded(.towardZero) == number
+        case (.integer, .number(let number)):
+            return number.isFinite && number.rounded(.towardZero) == number
+        case (.structure(let expected), .structure(let actual)):
+            return expected == actual.definition
+        case (.structure, .record):
+            return true
         default: return false
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .any: return ""
+        case .string: return "string"
+        case .integer: return "integer"
+        case .boolean: return "boolean"
+        case .structure(let definition): return definition.name
         }
     }
 }
 
+public struct ShapeValue: Hashable, Sendable {
+    internal let fields: [ShapeField]
+
+    public static func == (lhs: ShapeValue, rhs: ShapeValue) -> Bool {
+        guard lhs.fields.count == rhs.fields.count else { return false }
+        return lhs.fields.allSatisfy { field in
+            rhs.fields.contains(field)
+        }
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        for field in fields.sorted(by: { $0.name < $1.name }) {
+            hasher.combine(field)
+        }
+    }
+}
+
+internal struct ShapeField: Hashable, Sendable {
+    let name: String
+    let type: LanguageType
+    let optional: Bool
+}
+
 internal struct StructField: Sendable {
     let name: String
-    let type: StructFieldType
+    let type: LanguageType
     let optional: Bool
     let defaultValue: FunctionBody?
+    let literalDefault: Value?
 }
 
 internal struct StructOption: Sendable {
     let name: String
     let typeName: String
+    let type: LanguageType?
     let optional: Bool
     let defaultValue: FunctionBody?
+    let literalDefault: Value?
 }
 
 internal struct StructMethod: Sendable {

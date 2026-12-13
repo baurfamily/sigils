@@ -292,6 +292,27 @@ code: |
 output:
 stack: ["Seattle"]
 ---
+name: reusable shapes support completed records with underspecified inputs
+confidence: low
+commentary: |
+  AddressFields describes completed Address values, but the Address declaration
+  adds a region default before its completed shape is enforced. InvoiceOptions
+  is reused by a function, whose own default makes express optional at the call
+  site. The passed records are valid declaration inputs even though neither
+  initially conforms to its declaration's completed shape.
+code: |
+  #<(city:string, region:string) ->AddressFields
+  {#Address<AddressFields~#(region: "WA")}
+  #<(billing:Address, express:boolean) ->InvoiceOptions
+  {ship#InvoiceOptions~#(express: .false)<1
+    ->orderNumber
+    #(order: orderNumber, city: billing.city, express: express)
+  }>1
+  42 !ship#(billing: #(city: "Seattle"))
+output:
+stack:
+  - record: {order: 42, city: "Seattle", express: false}
+---
 name: shape literals do not contain initialization defaults
 confidence: low
 code: |

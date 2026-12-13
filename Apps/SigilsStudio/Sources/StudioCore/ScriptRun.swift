@@ -27,7 +27,7 @@ public enum InspectorColorKind: String, Sendable {
         case "boolean": self = .boolean
         case "null": self = .null
         case "function", "method": self = .function
-        case "struct", "struct type": self = .struct
+        case "struct", "struct type", "type", "shape": self = .struct
         case "module": self = .module
         case "error": self = .error
         case "operator", "keyword": self = .operator
@@ -119,6 +119,12 @@ public struct ScriptRun: Sendable {
             case .record:
                 kind = "record"
                 text = value.description
+            case .type:
+                kind = "type"
+                text = value.description
+            case .shape:
+                kind = "shape"
+                text = value.description
             case .structType:
                 kind = "struct type"
                 text = value.description
@@ -165,6 +171,8 @@ public struct ScriptRun: Sendable {
                 )
             case .module:
                 return TypeEntry(name: name, kind: "module", detail: value.description, members: [])
+            case .type, .shape:
+                return TypeEntry(name: name, kind: "shape", detail: value.description, members: [])
             default:
                 return nil
             }
@@ -183,6 +191,8 @@ public struct ScriptRun: Sendable {
                 )
             case .function:
                 return TypeEntry(name: value.description, kind: "function", detail: value.description, members: [])
+            case .type, .shape:
+                return TypeEntry(name: value.description, kind: "shape", detail: value.description, members: [])
             default:
                 return nil
             }
@@ -209,6 +219,8 @@ public struct ScriptRun: Sendable {
         case .array: ("array", value.description)
         case .tuple: ("tuple", value.description)
         case .record: ("record", value.description)
+        case .type: ("type", value.description)
+        case .shape: ("shape", value.description)
         case .structType: ("struct type", value.description)
         case .structure: ("struct", value.description)
         case .resource: ("resource", value.description)

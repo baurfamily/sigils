@@ -147,9 +147,9 @@ acceptance documents.
 
 ### Record shapes and named types
 
-- Review the proposed first-class shape literal `#<(key:type, ~optionalKey:)`
-  in `Spec/TestCases/11.08-record-shapes.yml`. Shape values may supply function
-  option contracts as `#shapeBinding` and struct contracts as `<shapeBinding`;
+- First-class shape literals use `#<(key:type, ~optionalKey:)` as specified in
+  `Spec/TestCases/11.08-record-shapes.yml`. Shape values supply function option
+  contracts as `#shapeBinding` and struct contracts as `<shapeBinding`;
   existing inline `#(...)` and `<#(...)` declaration forms remain sugar.
 - Keep shape constraints separate from declaration defaults and seeds. Defaults
   belong to function option and struct declarations, not pure shape values.

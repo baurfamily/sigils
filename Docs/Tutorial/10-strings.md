@@ -134,8 +134,9 @@ Triple quotes create normalized multiline text:
 
 This produces `"first\n  indented\nlast"`. Interpolation works inside both forms.
 
-Regular expressions, escape sequences, and alternate raw delimiters remain
-deferred.
+Regular expressions are available through `/pattern/flags` literals and the
+`regex` system library; see the [library reference](../Reference/libraries.md#regex).
+Escape sequences and alternate raw delimiters remain deferred.
 
 ## Challenge: preserve the grapheme
 

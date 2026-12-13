@@ -60,6 +60,17 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
             continue
         }
 
+        if startsRegexLiteral(in: characters, at: cursor),
+           let end = regexLiteralEnd(in: characters, from: cursor) {
+            cursor = end + 1
+            while cursor < characters.count,
+                  characters[cursor].isLetter || characters[cursor].isNumber
+                    || characters[cursor] == "_" {
+                cursor += 1
+            }
+            continue
+        }
+
         if cursor + 1 < characters.count,
            characters[cursor] == "/", characters[cursor + 1] == "/" {
             characters[cursor] = " "
@@ -146,6 +157,44 @@ internal func characterStartsWithQuote(_ character: Character) -> Bool {
     character.unicodeScalars.first == "\""
 }
 
+internal func startsRegexLiteral(in characters: [Character], at position: Int) -> Bool {
+    guard position + 1 < characters.count,
+          characters[position] == "/",
+          !characters[position + 1].isWhitespace,
+          characters[position + 1] != "/",
+          characters[position + 1] != "*" else {
+        return false
+    }
+    guard position == 0 else {
+        let previous = characters[position - 1]
+        return previous.isWhitespace || "([{,:;|".contains(previous)
+    }
+    return true
+}
+
+internal func regexLiteralEnd(in characters: [Character], from start: Int) -> Int? {
+    guard start < characters.count, characters[start] == "/" else { return nil }
+    var cursor = start + 1
+    var escaped = false
+    var inCharacterClass = false
+    while cursor < characters.count, !characters[cursor].isNewline {
+        let character = characters[cursor]
+        if escaped {
+            escaped = false
+        } else if character == "\\" {
+            escaped = true
+        } else if character == "[", !inCharacterClass {
+            inCharacterClass = true
+        } else if character == "]", inCharacterClass {
+            inCharacterClass = false
+        } else if character == "/", !inCharacterClass {
+            return cursor
+        }
+        cursor += 1
+    }
+    return nil
+}
+
 internal func startsWithTripleQuote(_ characters: [Character], at position: Int) -> Bool {
     position + 2 < characters.count
         && characters[position] == "\""
@@ -208,6 +257,16 @@ private func interpolationEnd(in characters: [Character], from opening: Int) -> 
         if characterStartsWithQuote(characters[cursor]) {
             guard let end = quotedLiteralEnd(in: characters, from: cursor) else { return nil }
             cursor = end + 1
+            continue
+        }
+        if startsRegexLiteral(in: characters, at: cursor) {
+            guard let end = regexLiteralEnd(in: characters, from: cursor) else { return nil }
+            cursor = end + 1
+            while cursor < characters.count,
+                  characters[cursor].isLetter || characters[cursor].isNumber
+                    || characters[cursor] == "_" {
+                cursor += 1
+            }
             continue
         }
         if pending.isEmpty, cursor + 1 < characters.count,

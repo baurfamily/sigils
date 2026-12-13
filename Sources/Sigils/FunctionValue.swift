@@ -46,6 +46,13 @@ public struct FunctionValue: Hashable, Sendable {
         case tryParseNumber
         case toString
         case randomInt
+        case compileRegex
+        case regexIsMatch
+        case regexFirstMatch
+        case regexMatches
+        case regexSplit
+        case regexReplace
+        case regexReplaceAll
     }
 
     public var signature: String {

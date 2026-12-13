@@ -26,6 +26,7 @@ public struct RecordValue: Hashable, Sendable {
 public enum Value: Hashable, Sendable, CustomStringConvertible {
     case number(Double)
     case string(String)
+    case regex(RegexValue)
     case null
     case error(LanguageError)
     case function(FunctionValue)
@@ -51,6 +52,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
         case .string(let string):
             return string
+        case .regex(let regex):
+            return regex.description
         case .null:
             return "null"
         case .error(let error):
@@ -642,6 +645,27 @@ fileprivate struct Parser: Sendable {
     private static let randomIntIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C005"
     )!
+    private static let compileRegexIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C010"
+    )!
+    private static let regexIsMatchIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C011"
+    )!
+    private static let regexFirstMatchIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C012"
+    )!
+    private static let regexMatchesIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C013"
+    )!
+    private static let regexSplitIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C014"
+    )!
+    private static let regexReplaceIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C015"
+    )!
+    private static let regexReplaceAllIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C016"
+    )!
     let characters: [Character]
     let locations: [SourceLocation]
     let debugging: Bool
@@ -753,6 +777,8 @@ fileprivate struct Parser: Sendable {
         case "-" where position + 1 < characters.count && characters[position + 1] == ">":
             try store(consuming: true)
         case "-" where position + 1 < characters.count && isDigit(characters[position + 1]):
+            try pushValueInstruction()
+        case "/" where startsRegexLiteral():
             try pushValueInstruction()
         case "+", "-", "*", "/":
             try applyPostfixOperation()
@@ -1638,7 +1664,7 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module, .type, .shape,
+        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape,
              .resource, .fileHandle, .stdioHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
@@ -1919,6 +1945,45 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "regex" {
+            let key = "native:regex"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "compile": .function(nativeFunction(
+                        named: "compile", kind: .compileRegex, outputs: .fixed(1)
+                    )),
+                    "isMatch": .function(nativeFunction(
+                        named: "isMatch", kind: .regexIsMatch, outputs: .fixed(1),
+                        inputs: .fixed(2)
+                    )),
+                    "firstMatch": .function(nativeFunction(
+                        named: "firstMatch", kind: .regexFirstMatch, outputs: .fixed(1),
+                        inputs: .fixed(2)
+                    )),
+                    "matches": .function(nativeFunction(
+                        named: "matches", kind: .regexMatches, outputs: .fixed(1),
+                        inputs: .fixed(2)
+                    )),
+                    "split": .function(nativeFunction(
+                        named: "split", kind: .regexSplit, outputs: .fixed(1),
+                        inputs: .fixed(2)
+                    )),
+                    "replace": .function(nativeFunction(
+                        named: "replace", kind: .regexReplace, outputs: .fixed(1),
+                        inputs: .fixed(3)
+                    )),
+                    "replaceAll": .function(nativeFunction(
+                        named: "replaceAll", kind: .regexReplaceAll, outputs: .fixed(1),
+                        inputs: .fixed(3)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         if name == "numbers" {
             let key = "native:numbers"
             if let cached = context.loadedModules[key] { return cached }
@@ -1968,17 +2033,25 @@ fileprivate struct Parser: Sendable {
 
     func nativeFunction(
         named name: String, kind: FunctionValue.NativeFunction,
-        outputs: FunctionValue.FunctionOutputs, options: [StructOption]? = nil
+        outputs: FunctionValue.FunctionOutputs, options: [StructOption]? = nil,
+        inputs: FunctionValue.FunctionInputs = .fixed(1)
     ) -> FunctionValue {
         let identity = switch kind {
         case .parseNumber: Self.parseNumberIdentity
         case .tryParseNumber: Self.tryParseNumberIdentity
         case .toString: Self.toStringIdentity
         case .randomInt: Self.randomIntIdentity
+        case .compileRegex: Self.compileRegexIdentity
+        case .regexIsMatch: Self.regexIsMatchIdentity
+        case .regexFirstMatch: Self.regexFirstMatchIdentity
+        case .regexMatches: Self.regexMatchesIdentity
+        case .regexSplit: Self.regexSplitIdentity
+        case .regexReplace: Self.regexReplaceIdentity
+        case .regexReplaceAll: Self.regexReplaceAllIdentity
         }
         return FunctionValue(
             identity: identity, name: name, exported: true,
-            inputs: .fixed(1), copiesInputs: false, outputs: outputs,
+            inputs: inputs, copiesInputs: false, outputs: outputs,
             options: options, optionsPrepared: false, callback: nil,
             body: FunctionBody(characters: [], locations: []),
             captured: [:], parentScope: lexicalRoot()
@@ -2306,7 +2379,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .type, .shape, .structType,
+        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .structType,
              .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
             throw error("This value cannot coerce to boolean", code: .typeError)
         }
@@ -2508,6 +2581,12 @@ fileprivate struct Parser: Sendable {
                 cursor = literalEnd + 1
                 continue
             }
+            if Sigils.startsRegexLiteral(in: characters, at: cursor),
+               let regexEnd = Sigils.regexLiteralEnd(in: characters, from: cursor) {
+                cursor = regexEnd + 1
+                while cursor < end, characters[cursor].isLetter { cursor += 1 }
+                continue
+            }
             if character == "(" || character == "[" {
                 delimiterDepth += 1
             } else if character == ")" || character == "]" {
@@ -2657,6 +2736,14 @@ fileprivate struct Parser: Sendable {
                     throw error("Unterminated string")
                 }
                 cursor = end
+            } else if Sigils.startsRegexLiteral(in: characters, at: cursor) {
+                guard let end = Sigils.regexLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated regex literal")
+                }
+                cursor = end
+                while cursor + 1 < characters.count, characters[cursor + 1].isLetter {
+                    cursor += 1
+                }
             } else if pending.last == "}", character != "{", character != "}" {
                 // Function-body instruction syntax remains lazy, as before.
             } else if let closer = closers[character] {
@@ -3801,6 +3888,22 @@ fileprivate struct Parser: Sendable {
                             code: .argumentError)
             }
             stack.append(.number(Double(Int64.random(in: lower...upper))))
+        case .compileRegex:
+            guard stack.last != nil else {
+                throw error("compile needs one pattern string", code: .stackUnderflow)
+            }
+            let value = stack.removeLast()
+            guard case .string(let pattern) = value else {
+                throw error("compile requires a string", code: .typeError)
+            }
+            let regex = RegexValue(pattern: pattern, flags: "")
+            do {
+                _ = try regex.expression()
+            } catch let failure {
+                throw error("Invalid regex pattern: \(failure.localizedDescription)",
+                            code: .argumentError)
+            }
+            stack.append(.regex(regex))
         case .parseNumber:
             guard let input = stack.last else {
                 throw error("Function needs one input value", code: .stackUnderflow)
@@ -3831,8 +3934,383 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.removeLast()
             stack.append(.string(input.description))
+        case .regexIsMatch:
+            let (source, regex) = try regexOperands()
+            let expression = try compiledRegex(regex)
+            let match = expression.firstMatch(
+                in: source, range: NSRange(location: 0, length: (source as NSString).length)
+            )
+            if let match { _ = try graphemeOffsets(for: match.range, in: source) }
+            stack.append(.boolean(match != nil))
+        case .regexFirstMatch:
+            let (source, regex) = try regexOperands()
+            let expression = try compiledRegex(regex)
+            let match = expression.firstMatch(
+                in: source, range: NSRange(location: 0, length: (source as NSString).length)
+            )
+            if let match {
+                stack.append(try regexMatchRecord(match, source: source, regex: regex))
+            } else {
+                stack.append(.null)
+            }
+        case .regexMatches:
+            let (source, regex) = try regexOperands()
+            let expression = try compiledRegex(regex)
+            let matches = expression.matches(
+                in: source, range: NSRange(location: 0, length: (source as NSString).length)
+            )
+            var records: [Value] = []
+            for match in matches {
+                records.append(try regexMatchRecord(match, source: source, regex: regex))
+            }
+            stack.append(.array(records))
+        case .regexSplit:
+            let (source, regex) = try regexOperands()
+            let expression = try compiledRegex(regex)
+            let fields = try regexSplit(source: source, expression: expression)
+            stack.append(.array(fields.map(Value.string)))
+        case .regexReplace, .regexReplaceAll:
+            let all = native == .regexReplaceAll
+            let (source, regex, template) = try regexReplacementOperands()
+            let expression = try compiledRegex(regex)
+            let names = regexCaptureNames(in: regex.pattern)
+            try validateReplacement(
+                template, captureCount: expression.numberOfCaptureGroups, names: names
+            )
+            let replacement = try regexReplacement(
+                source: source, template: template, expression: expression,
+                names: names, all: all
+            )
+            stack.append(.string(replacement))
         }
         return true
+    }
+
+    mutating func regexOperands() throws(LanguageError) -> (String, RegexValue) {
+        guard stack.count >= 2 else {
+            throw error("Regex operation needs a source and pattern", code: .stackUnderflow)
+        }
+        let sourceValue = stack[stack.count - 2]
+        let patternValue = stack[stack.count - 1]
+        stack.removeLast(2)
+        guard case .string(let source) = sourceValue else {
+            throw error("Regex source must be a string", code: .typeError)
+        }
+        return (source, try regexValue(from: patternValue))
+    }
+
+    mutating func regexReplacementOperands() throws(LanguageError) -> (String, RegexValue, String) {
+        guard stack.count >= 3 else {
+            throw error("Regex replacement needs a source, pattern, and template",
+                        code: .stackUnderflow)
+        }
+        let sourceValue = stack[stack.count - 3]
+        let patternValue = stack[stack.count - 2]
+        let templateValue = stack[stack.count - 1]
+        stack.removeLast(3)
+        guard case .string(let source) = sourceValue else {
+            throw error("Regex source must be a string", code: .typeError)
+        }
+        let regex = try regexValue(from: patternValue)
+        guard case .string(let template) = templateValue else {
+            throw error("Regex replacement template must be a string", code: .typeError)
+        }
+        return (source, regex, template)
+    }
+
+    func regexValue(from value: Value) throws(LanguageError) -> RegexValue {
+        switch value {
+        case .regex(let regex):
+            return regex
+        case .string(let pattern):
+            return RegexValue(pattern: pattern, flags: "")
+        default:
+            throw error("Regex pattern must be a regex value or string", code: .typeError)
+        }
+    }
+
+    func compiledRegex(_ regex: RegexValue) throws(LanguageError) -> NSRegularExpression {
+        do {
+            return try regex.expression()
+        } catch let failure {
+            throw error("Invalid regex pattern: \(failure.localizedDescription)",
+                        code: .argumentError)
+        }
+    }
+
+    func regexMatchRecord(
+        _ match: NSTextCheckingResult, source: String, regex: RegexValue
+    ) throws(LanguageError) -> Value {
+        let (start, end) = try graphemeOffsets(for: match.range, in: source)
+        guard let matchedRange = Range(match.range, in: source) else {
+            throw error("Regex match is outside the source", code: .argumentError)
+        }
+        var captures: [Value] = []
+        if match.numberOfRanges > 1 {
+            for index in 1..<match.numberOfRanges {
+                let range = match.range(at: index)
+                if range.location == NSNotFound {
+                    captures.append(.null)
+                } else if let valueRange = Range(range, in: source) {
+                    captures.append(.string(String(source[valueRange])))
+                } else {
+                    throw error("Regex capture is outside the source", code: .argumentError)
+                }
+            }
+        }
+        let names = regexCaptureNames(in: regex.pattern)
+        var named: [Value: Value] = [:]
+        for (name, index) in names {
+            let range = match.range(at: index)
+            if range.location == NSNotFound {
+                named[.string(name)] = .null
+            } else if let valueRange = Range(range, in: source) {
+                named[.string(name)] = .string(String(source[valueRange]))
+            } else {
+                throw error("Named regex capture is outside the source", code: .argumentError)
+            }
+        }
+        return .record(RecordValue([
+            .string("text"): .string(String(source[matchedRange])),
+            .string("start"): .number(Double(start)),
+            .string("end"): .number(Double(end)),
+            .string("captures"): .array(captures),
+            .string("named"): .record(RecordValue(named)),
+        ]))
+    }
+
+    func graphemeOffsets(
+        for range: NSRange, in source: String
+    ) throws(LanguageError) -> (Int, Int) {
+        var boundaries = [Int: Int]()
+        var utf16Offset = 0
+        var graphemeOffset = 0
+        boundaries[0] = 0
+        for character in source {
+            utf16Offset += String(character).utf16.count
+            graphemeOffset += 1
+            boundaries[utf16Offset] = graphemeOffset
+        }
+        guard let start = boundaries[range.location],
+              let end = boundaries[range.location + range.length] else {
+            throw error("Regex match splits an extended grapheme cluster",
+                        code: .argumentError)
+        }
+        return (start, end)
+    }
+
+    func regexSplit(
+        source: String, expression: NSRegularExpression
+    ) throws(LanguageError) -> [String] {
+        let matches = expression.matches(
+            in: source, range: NSRange(location: 0, length: (source as NSString).length)
+        )
+        var fields: [String] = []
+        var previous = 0
+        for match in matches {
+            _ = try graphemeOffsets(for: match.range, in: source)
+            guard let range = Range(
+                NSRange(location: previous, length: match.range.location - previous),
+                in: source
+            ) else {
+                throw error("Regex split produced an invalid source range", code: .argumentError)
+            }
+            fields.append(String(source[range]))
+            previous = match.range.location + match.range.length
+        }
+        guard let range = Range(
+            NSRange(location: previous, length: (source as NSString).length - previous),
+            in: source
+        ) else {
+            throw error("Regex split produced an invalid trailing range", code: .argumentError)
+        }
+        fields.append(String(source[range]))
+        return fields
+    }
+
+    func regexReplacement(
+        source: String, template: String, expression: NSRegularExpression,
+        names: [String: Int], all: Bool
+    ) throws(LanguageError) -> String {
+        let searchRange = NSRange(location: 0, length: (source as NSString).length)
+        let matches = all
+            ? expression.matches(in: source, range: searchRange)
+            : expression.firstMatch(in: source, range: searchRange).map { [$0] } ?? []
+        var result = ""
+        var cursor = source.startIndex
+        for match in matches {
+            _ = try graphemeOffsets(for: match.range, in: source)
+            guard let range = Range(match.range, in: source) else {
+                throw error("Regex replacement is outside the source", code: .argumentError)
+            }
+            result += source[cursor..<range.lowerBound]
+            result += try replacementText(
+                template, match: match, source: source, names: names
+            )
+            cursor = range.upperBound
+        }
+        result += source[cursor...]
+        return result
+    }
+
+    func replacementText(
+        _ template: String, match: NSTextCheckingResult, source: String,
+        names: [String: Int]
+    ) throws(LanguageError) -> String {
+        let characters = Array(template)
+        var text = ""
+        var position = 0
+        while position < characters.count {
+            guard characters[position] == "$" else {
+                text.append(characters[position])
+                position += 1
+                continue
+            }
+            guard position + 1 < characters.count else {
+                throw error("Replacement template has an unterminated $ reference",
+                            code: .argumentError)
+            }
+            let next = characters[position + 1]
+            if next == "$" {
+                text.append("$")
+                position += 2
+            } else if next == "{" {
+                let nameStart = position + 2
+                guard let closing = characters[nameStart...].firstIndex(of: "}") else {
+                    throw error("Replacement template has an unterminated ${name} reference",
+                                code: .argumentError)
+                }
+                let name = String(characters[nameStart..<closing])
+                guard !name.isEmpty, let group = names[name] else {
+                    throw error("Replacement template references unknown named group \(name)",
+                                code: .argumentError)
+                }
+                text += regexCapture(group, from: match, in: source)
+                position = closing + 1
+            } else if next.isNumber {
+                var end = position + 1
+                while end < characters.count, end < position + 3,
+                      characters[end].isNumber {
+                    end += 1
+                }
+                let digits = String(characters[(position + 1)..<end])
+                let group = Int(digits)!
+                guard group <= match.numberOfRanges - 1 else {
+                    throw error("Replacement template references unknown group $\(digits)",
+                                code: .argumentError)
+                }
+                text += regexCapture(group, from: match, in: source)
+                position = end
+            } else {
+                throw error("Invalid replacement $ reference", code: .argumentError)
+            }
+        }
+        return text
+    }
+
+    func validateReplacement(
+        _ template: String, captureCount: Int, names: [String: Int]
+    ) throws(LanguageError) {
+        let characters = Array(template)
+        var position = 0
+        while position < characters.count {
+            guard characters[position] == "$" else {
+                position += 1
+                continue
+            }
+            guard position + 1 < characters.count else {
+                throw error("Replacement template has an unterminated $ reference",
+                            code: .argumentError)
+            }
+            let next = characters[position + 1]
+            if next == "$" {
+                position += 2
+            } else if next == "{" {
+                let start = position + 2
+                guard let closing = characters[start...].firstIndex(of: "}") else {
+                    throw error("Replacement template has an unterminated ${name} reference",
+                                code: .argumentError)
+                }
+                let name = String(characters[start..<closing])
+                guard !name.isEmpty, names[name] != nil else {
+                    throw error("Replacement template references unknown named group \(name)",
+                                code: .argumentError)
+                }
+                position = closing + 1
+            } else if next.isNumber {
+                var end = position + 1
+                while end < characters.count, end < position + 3,
+                      characters[end].isNumber {
+                    end += 1
+                }
+                let digits = String(characters[(position + 1)..<end])
+                guard let group = Int(digits), group <= captureCount else {
+                    throw error("Replacement template references unknown group $\(digits)",
+                                code: .argumentError)
+                }
+                position = end
+            } else {
+                throw error("Invalid replacement $ reference", code: .argumentError)
+            }
+        }
+    }
+
+    func regexCapture(
+        _ index: Int, from match: NSTextCheckingResult, in source: String
+    ) -> String {
+        let range = match.range(at: index)
+        guard range.location != NSNotFound, let sourceRange = Range(range, in: source) else {
+            return ""
+        }
+        return String(source[sourceRange])
+    }
+
+    func regexCaptureNames(in pattern: String) -> [String: Int] {
+        let characters = Array(pattern)
+        var names: [String: Int] = [:]
+        var cursor = 0
+        var escaped = false
+        var inCharacterClass = false
+        var capture = 0
+        while cursor < characters.count {
+            let character = characters[cursor]
+            if escaped {
+                escaped = false
+                cursor += 1
+                continue
+            }
+            if character == "\\" {
+                escaped = true
+                cursor += 1
+                continue
+            }
+            if character == "[", !inCharacterClass {
+                inCharacterClass = true
+                cursor += 1
+                continue
+            }
+            if character == "]", inCharacterClass {
+                inCharacterClass = false
+                cursor += 1
+                continue
+            }
+            if character == "(", !inCharacterClass {
+                let next = cursor + 1 < characters.count ? characters[cursor + 1] : nil
+                if next != "?" {
+                    capture += 1
+                } else if cursor + 3 < characters.count,
+                          characters[cursor + 2] == "<",
+                          characters[cursor + 3] != "=", characters[cursor + 3] != "!" {
+                    let nameStart = cursor + 3
+                    if let closing = characters[nameStart...].firstIndex(of: ">") {
+                        capture += 1
+                        names[String(characters[nameStart..<closing])] = capture
+                    }
+                }
+            }
+            cursor += 1
+        }
+        return names
     }
 
     func nativeFunction(for identity: UUID) -> FunctionValue.NativeFunction? {
@@ -3840,6 +4318,13 @@ fileprivate struct Parser: Sendable {
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
         if identity == Self.toStringIdentity { return .toString }
         if identity == Self.randomIntIdentity { return .randomInt }
+        if identity == Self.compileRegexIdentity { return .compileRegex }
+        if identity == Self.regexIsMatchIdentity { return .regexIsMatch }
+        if identity == Self.regexFirstMatchIdentity { return .regexFirstMatch }
+        if identity == Self.regexMatchesIdentity { return .regexMatches }
+        if identity == Self.regexSplitIdentity { return .regexSplit }
+        if identity == Self.regexReplaceIdentity { return .regexReplace }
+        if identity == Self.regexReplaceAllIdentity { return .regexReplaceAll }
         return nil
     }
 
@@ -4029,6 +4514,9 @@ fileprivate struct Parser: Sendable {
         if characterStartsWithQuote(characters[position]) {
             return .string(try stringLiteral())
         }
+        if startsRegexLiteral() {
+            return .regex(try regexLiteral())
+        }
 
         let start = position
         if characters[position] == "-" { position += 1 }
@@ -4051,6 +4539,57 @@ fileprivate struct Parser: Sendable {
             throw error("Number is outside the supported range")
         }
         return .number(value)
+    }
+
+    func startsRegexLiteral() -> Bool {
+        Sigils.startsRegexLiteral(in: characters, at: position)
+    }
+
+    mutating func regexLiteral() throws(LanguageError) -> RegexValue {
+        guard startsRegexLiteral() else { throw error("Expected a regex literal") }
+        position += 1
+        let patternStart = position
+        var escaped = false
+        var inCharacterClass = false
+        var closingSlash: Int?
+        while position < characters.count {
+            let character = characters[position]
+            if character.isNewline { break }
+            if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "[", !inCharacterClass {
+                inCharacterClass = true
+            } else if character == "]", inCharacterClass {
+                inCharacterClass = false
+            } else if character == "/", !inCharacterClass {
+                closingSlash = position
+                break
+            }
+            position += 1
+        }
+        guard let closingSlash else { throw error("Unterminated regex literal") }
+        let pattern = String(characters[patternStart..<closingSlash])
+        position = closingSlash + 1
+        let flagsStart = position
+        while position < characters.count,
+              characters[position].isLetter || characters[position].isNumber
+                || characters[position] == "_" {
+            position += 1
+        }
+        let flags = String(characters[flagsStart..<position])
+        guard Set(flags).count == flags.count,
+              flags.allSatisfy({ "imsx".contains($0) }) else {
+            throw error("Regex flags may contain i, m, s, and x at most once")
+        }
+        let regex = RegexValue(pattern: pattern, flags: flags)
+        do {
+            _ = try regex.expression()
+        } catch let failure {
+            throw error("Invalid regex pattern: \(failure.localizedDescription)")
+        }
+        return regex
     }
 
     mutating func stringLiteral() throws(LanguageError) -> String {
@@ -4166,6 +4705,16 @@ fileprivate struct Parser: Sendable {
                 cursor = end + 1
                 continue
             }
+            if Sigils.startsRegexLiteral(in: characters, at: cursor) {
+                guard let end = Sigils.regexLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated regex literal in interpolation")
+                }
+                cursor = end + 1
+                while cursor < characters.count, characters[cursor].isLetter {
+                    cursor += 1
+                }
+                continue
+            }
             if pending.isEmpty, cursor + 1 < characters.count,
                characters[cursor] == "}", characters[cursor + 1] == "}" {
                 return cursor + 1
@@ -4191,7 +4740,8 @@ fileprivate struct Parser: Sendable {
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
              .resource, .stdioHandle: return value.description
         case .null: return ""
-        case .function, .module, .type, .structType, .error, .boundary, .fileHandle:
+        case .function, .module, .type, .structType, .error, .boundary, .fileHandle,
+             .regex:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

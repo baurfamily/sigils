@@ -146,6 +146,22 @@ import Testing
     #expect(provider.completions(in: "value", at: 6).isEmpty)
 }
 
+@Test func tokenizationKeepsRegexesDistinctFromDivisionAndComments() {
+    let source = #"""
+    "42" /\d+$/i
+    12 3 /
+    // comment
+    /unterminated
+    """#
+    #expect(lexemes(in: source).map(\.kind) == [
+        .string, .string, .number, .number, .structuralOperator,
+        .comment, .string,
+    ])
+    #expect(lexemes(in: source).map(\.text) == [
+        "\"42\"", #"/\d+$/i"#, "12", "3", "/", "// comment", "/unterminated",
+    ])
+}
+
 @Test func completionProviderReplacesUnicodeIdentifierPrefixes() {
     let provider = SigilsCompletionProvider(candidates: [
         .init(id: "variable:sigils", label: "ålesund", kind: .variable),

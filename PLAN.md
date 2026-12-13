@@ -93,8 +93,6 @@ acceptance documents.
 
 - Add ordinary backslash escapes, raw strings, or alternate delimiters only
   after choosing one coherent literal model.
-- Define regex literals or regex APIs separately from grapheme-aware string
-  operations.
 - Decide whether symbols need a distinct runtime value or whether strings and
   records cover the intended use cases.
 - Preserve interpolation, multiline-string indentation, grapheme boundaries,

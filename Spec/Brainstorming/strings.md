@@ -230,4 +230,5 @@ delimiters remain deferred.
 1. Evaluate typed operator clauses for `string * number` and `string / string`.
 2. Design backslash escaping and any raw/alternate delimiters.
 3. Revisit `%` or other remainder-style operations separately from `split`.
-4. Define regex behavior and matching result types.
+Regex behavior is specified in `Spec/TestCases/12.00-regex.yml` and implemented
+through the `regex` system library.

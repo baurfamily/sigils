@@ -115,8 +115,13 @@ name: multiline and dot all flags control line behavior
 confidence: medium
 code: |
   &:regex
-  "one\ntwo" /^two$/m !regex:isMatch
-  "one\ntwo" /one.two/s !regex:isMatch
+  """
+  one
+  two
+  """
+  ->source
+  source /^two$/m !regex:isMatch
+  source /one.two/s !regex:isMatch
 output:
 stack: [true, true]
 ---
@@ -259,7 +264,7 @@ name: matches splitting grapheme clusters are argument errors
 confidence: medium
 code: |
   &:regex
-  "é" /\p{Mn}/ !regex:firstMatch
+  "é" /(?=́)/ !regex:firstMatch
 error: argument-error
 stack: []
 ---
@@ -363,3 +368,20 @@ stack:
         end: 1
         captures: []
         named: {record: {}}
+---
+name: regex values can be stored inside tuples
+confidence: medium
+code: |
+  &:regex
+  (/a+/, "unused") ->values
+  "aaa" values^@0 !regex:isMatch
+output:
+stack: [true]
+---
+name: regex quantifier braces are opaque inside interpolation
+confidence: medium
+code: |
+  "aa" ->source
+  "{{ &:regex source /a{2}/ !regex:isMatch }}"
+output:
+stack: [".true"]

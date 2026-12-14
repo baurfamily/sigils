@@ -6,6 +6,7 @@ let package = Package(
     products: [
         .executable(name: "sigils", targets: ["SigilsCLI"]),
         .library(name: "Sigils", targets: ["Sigils"]),
+        .library(name: "SigilsSpecRunner", targets: ["SigilsSpecRunner"]),
     ],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.0.0"),

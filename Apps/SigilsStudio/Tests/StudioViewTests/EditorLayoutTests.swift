@@ -20,7 +20,7 @@ private func descendants(of view: NSView) -> [NSView] {
     window.contentView = hosting
     window.orderFront(nil)
     defer { window.orderOut(nil) }
-    try await Task.sleep(for: .milliseconds(500))
+    try await Task.sleep(for: .milliseconds(1_000))
     hosting.layoutSubtreeIfNeeded()
     let scroll = try #require(descendants(of: hosting).compactMap { $0 as? NSScrollView }.first {
         $0.documentView is NSTextView

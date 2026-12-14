@@ -18,6 +18,30 @@ struct StudioApp: App {
         .defaultSize(width: 1100, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Sigils File") { workspace.newUntitledSigilsFile() }
+                    .keyboardShortcut("n")
+                Button("New Rune File") { workspace.newUntitledRuneFile() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Spec File") { workspace.newUntitledSpecFile() }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                Divider()
+                Button("New Sigils File in Project...") {
+                    workspace.newSigilsFileInProject()
+                }
+                .disabled(workspace.root == nil)
+                Button("New Rune File in Project...") {
+                    workspace.newRuneFileInProject()
+                }
+                .disabled(workspace.root == nil)
+                Button("New Spec File in Project...") {
+                    workspace.newSpecFileInProject()
+                }
+                .disabled(workspace.root == nil)
+                Button("New Folder in Project...") {
+                    workspace.newFolderInProject()
+                }
+                .disabled(workspace.root == nil)
+                Divider()
                 Button("Open Project...") { workspace.chooseProject() }
                     .keyboardShortcut("o")
             }
@@ -27,11 +51,21 @@ struct StudioApp: App {
                 }
                 .keyboardShortcut("s")
                 .disabled(workspace.activeDocument == nil)
+                Button("Save As...") {
+                    if let document = workspace.activeDocument { workspace.saveAs(document) }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(workspace.activeDocument == nil)
                 Button("Close Document") {
                     if let document = workspace.activeDocument { workspace.close(document) }
                 }
                 .keyboardShortcut("w")
                 .disabled(workspace.activeDocument == nil)
+                Button("Move to Trash") {
+                    if let url = workspace.navigatorSelection { workspace.moveToTrash(url) }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(workspace.navigatorSelection == nil)
             }
             CommandMenu("Run") {
                 Button("Run Active File") { workspace.runActive() }
@@ -40,6 +74,10 @@ struct StudioApp: App {
                 Button("Stop Run") { workspace.stopRun() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!workspace.canStopRun)
+                Divider()
+                Button("Run Project Tests") { workspace.runProjectTests() }
+                    .keyboardShortcut("u")
+                    .disabled(!workspace.canRunProjectTests)
             }
             CommandMenu("Debug") {
                 Button("Start Debugging") { workspace.startDebug() }
@@ -321,6 +359,27 @@ struct WorkspaceView: View {
                 if workspace.isIndexing {
                     ProgressView().controlSize(.mini)
                 }
+                Button(action: workspace.runProjectTests) {
+                    if workspace.isTesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "checkmark.circle")
+                    }
+                }
+                .disabled(!workspace.canRunProjectTests)
+                .accessibilityLabel("Run Project Tests")
+                .help("Run Project Tests (⌘U)")
+                Menu {
+                    Button("New Sigils File Here", action: workspace.newSigilsFileInProject)
+                    Button("New Rune File Here", action: workspace.newRuneFileInProject)
+                    Button("New Spec File Here", action: workspace.newSpecFileInProject)
+                    Button("New Folder Here", action: workspace.newFolderInProject)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .disabled(workspace.root == nil)
+                .accessibilityLabel("Create Project Item")
+                .help("Create File or Folder")
                 Button(action: workspace.chooseProject) {
                     Image(systemName: "folder.badge.plus")
                 }
@@ -330,9 +389,22 @@ struct WorkspaceView: View {
             .padding(12)
             Divider()
             ProjectNavigator(
+                root: workspace.root,
                 entries: workspace.entries,
+                selectedURL: workspace.navigatorSelection,
+                renameRequest: workspace.renameRequest,
                 preview: workspace.preview,
-                pin: { workspace.open($0, pinned: true) }
+                pin: { workspace.open($0, pinned: true) },
+                select: workspace.selectNavigatorItem,
+                rename: workspace.renameItem,
+                move: workspace.moveItem,
+                duplicate: workspace.duplicateItem,
+                trash: workspace.moveToTrash,
+                reveal: workspace.revealInFinder,
+                newSigilsFile: workspace.newSigilsFileInProject,
+                newRuneFile: workspace.newRuneFileInProject,
+                newSpecFile: workspace.newSpecFileInProject,
+                newFolder: workspace.newFolderInProject
             )
         }
     }
@@ -362,23 +434,29 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 HStack {
                     Label(
-                        workspace.consoleMode == .run ? "Program Console" : "Debug Console",
-                        systemImage: "terminal"
+                        workspace.consoleMode == .tests
+                            ? "Test Results"
+                            : workspace.consoleMode == .run
+                                ? "Program Console"
+                                : "Debug Console",
+                        systemImage: workspace.consoleMode == .tests
+                            ? "checkmark.circle"
+                            : "terminal"
                     )
                         .fontWeight(.medium)
                     Spacer()
                     if workspace.isRunning {
                         Button("Stop", role: .destructive, action: workspace.stopRun)
+                    } else if workspace.isTesting {
+                        ProgressView().controlSize(.small)
                     } else {
                         Button("Reset to Run", action: workspace.resetConsole)
                             .disabled(
+                                workspace.consoleMode == .tests ||
                                 workspace.lastRun == nil || workspace.debugURL != nil ||
                                 workspace.isConsoleRunning
                             )
-                        Button("Clear") {
-                            workspace.consoleMode = .console
-                            workspace.clearConsole()
-                        }
+                        Button("Clear", action: workspace.clearConsole)
                     }
                 }
                 .padding(8)
@@ -386,8 +464,11 @@ struct WorkspaceView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(workspace.consoleTranscript)
-                            if workspace.isAwaitingRunInput {
+                            Text(workspace.displayedTranscript)
+                            if workspace.isTesting {
+                                Text("Running tests...")
+                                    .foregroundStyle(.secondary)
+                            } else if workspace.isAwaitingRunInput {
                                 Text("Waiting for input...")
                                     .foregroundStyle(.secondary)
                             } else if workspace.isRunning {
@@ -396,7 +477,8 @@ struct WorkspaceView: View {
                             } else if workspace.isConsoleRunning {
                                 Text("Running...")
                                     .foregroundStyle(.secondary)
-                            } else if workspace.lastRun == nil {
+                            } else if workspace.lastRun == nil &&
+                                        workspace.consoleMode != .tests {
                                 Text("Run a file to attach the console to its execution state.")
                                     .foregroundStyle(.secondary)
                             }
@@ -407,7 +489,7 @@ struct WorkspaceView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                     }
-                    .onChange(of: workspace.consoleTranscript) { _, _ in
+                    .onChange(of: workspace.displayedTranscript) { _, _ in
                         proxy.scrollTo("console-end", anchor: .bottom)
                     }
                     .onChange(of: workspace.isRunning) { _, _ in
@@ -427,9 +509,10 @@ struct WorkspaceView: View {
                         .focused($inputFocused)
                         .frame(minHeight: 40, maxHeight: 80)
                             .disabled(
-                                !workspace.isAwaitingRunInput &&
+                                workspace.consoleMode == .tests || workspace.isTesting ||
+                                (!workspace.isAwaitingRunInput &&
                                 (workspace.lastRun == nil || workspace.debugURL != nil ||
-                                 workspace.isConsoleRunning || workspace.isRunning)
+                                 workspace.isConsoleRunning || workspace.isRunning))
                             )
                     if workspace.isAwaitingRunInput {
                         Button("EOF", action: workspace.endRunInput)
@@ -440,10 +523,11 @@ struct WorkspaceView: View {
                             modifiers: workspace.isAwaitingRunInput ? [] : .command
                         )
                         .disabled(
-                            workspace.isAwaitingRunInput
+                            workspace.consoleMode == .tests || workspace.isTesting ||
+                            (workspace.isAwaitingRunInput
                                 ? false
                                 : workspace.lastRun == nil || workspace.debugURL != nil ||
-                                  workspace.isConsoleRunning || workspace.isRunning
+                                  workspace.isConsoleRunning || workspace.isRunning)
                         )
                 }
                 .padding(8)
@@ -512,7 +596,9 @@ struct WorkspaceView: View {
                         .padding(.bottom, 8)
                     }
                 } else if let run = workspace.lastRun {
-                    if let document = workspace.documents.first(where: { $0.id == run.url }) {
+                    if let document = workspace.documents.first(where: {
+                        $0.id == run.documentID || ($0.url ?? $0.id) == run.url
+                    }) {
                         RunSourceStatus(document: document, run: run)
                     } else {
                         Text("\(run.url.lastPathComponent) · document closed")
@@ -918,13 +1004,13 @@ struct WorkspaceView: View {
 
         var body: some View {
             Text(document.text == run.source
-                 ? document.id.lastPathComponent
-                 : "\(document.id.lastPathComponent) · edited since run")
+                 ? document.displayName
+                 : "\(document.displayName) · edited since run")
                 .font(.caption)
                 .foregroundStyle(document.text == run.source ? Color.secondary : Color.orange)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
-                .help(document.id.path)
+                .help(document.url?.path ?? document.displayName)
         }
     }
 
@@ -949,16 +1035,29 @@ struct WorkspaceView: View {
 }
 
 struct ProjectNavigator: NSViewRepresentable {
+    let root: URL?
     let entries: [ProjectEntry]
+    let selectedURL: URL?
+    let renameRequest: URL?
     let preview: (URL) -> Void
     let pin: (URL) -> Void
+    let select: (URL?) -> Void
+    let rename: (URL, String) -> Bool
+    let move: (URL, URL) -> Bool
+    let duplicate: (URL) -> Void
+    let trash: (URL) -> Void
+    let reveal: (URL) -> Void
+    let newSigilsFile: () -> Void
+    let newRuneFile: () -> Void
+    let newSpecFile: () -> Void
+    let newFolder: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(entries: entries, preview: preview, pin: pin)
+        Coordinator(view: self)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let outline = NSOutlineView()
+        let outline = ProjectOutlineView()
         outline.style = .sourceList
         outline.headerView = nil
         outline.rowHeight = 22
@@ -967,11 +1066,17 @@ struct ProjectNavigator: NSViewRepresentable {
         outline.target = context.coordinator
         outline.action = #selector(Coordinator.singleClick(_:))
         outline.doubleAction = #selector(Coordinator.doubleClick(_:))
+        outline.allowsMultipleSelection = false
+        outline.registerForDraggedTypes([.fileURL])
         let column = NSTableColumn(identifier: .init("Project"))
         column.resizingMask = .autoresizingMask
         outline.addTableColumn(column)
         outline.outlineTableColumn = column
         context.coordinator.outline = outline
+        let menu = NSMenu(title: "Project")
+        menu.delegate = context.coordinator
+        outline.menu = menu
+        outline.projectCoordinator = context.coordinator
 
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -981,9 +1086,22 @@ struct ProjectNavigator: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.root = root
         context.coordinator.entries = entries
+        context.coordinator.selectedURL = selectedURL
+        context.coordinator.renameRequest = renameRequest
         context.coordinator.preview = preview
         context.coordinator.pin = pin
+        context.coordinator.select = select
+        context.coordinator.rename = rename
+        context.coordinator.move = move
+        context.coordinator.duplicate = duplicate
+        context.coordinator.trash = trash
+        context.coordinator.reveal = reveal
+        context.coordinator.newSigilsFile = newSigilsFile
+        context.coordinator.newRuneFile = newRuneFile
+        context.coordinator.newSpecFile = newSpecFile
+        context.coordinator.newFolder = newFolder
         let expanded = context.coordinator.expandedPaths
         context.coordinator.outline?.reloadData()
         for path in expanded {
@@ -991,20 +1109,69 @@ struct ProjectNavigator: NSViewRepresentable {
                 context.coordinator.outline?.expandItem(entry)
             }
         }
+        context.coordinator.restoreSelectionAndBeginRename()
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    private final class ProjectOutlineView: NSOutlineView {
+        weak var projectCoordinator: Coordinator?
+
+        override func keyDown(with event: NSEvent) {
+            let command = event.modifierFlags.contains(.command)
+            if event.charactersIgnoringModifiers == "\r" {
+                projectCoordinator?.renameSelectedItem()
+                return
+            }
+            if command && event.keyCode == 51 {
+                projectCoordinator?.trashSelectedItem()
+                return
+            }
+            super.keyDown(with: event)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate,
+        NSTextFieldDelegate, NSMenuDelegate {
+        var root: URL?
         var entries: [ProjectEntry]
+        var selectedURL: URL?
+        var renameRequest: URL?
         var preview: (URL) -> Void
         var pin: (URL) -> Void
+        var select: (URL?) -> Void
+        var rename: (URL, String) -> Bool
+        var move: (URL, URL) -> Bool
+        var duplicate: (URL) -> Void
+        var trash: (URL) -> Void
+        var reveal: (URL) -> Void
+        var newSigilsFile: () -> Void
+        var newRuneFile: () -> Void
+        var newSpecFile: () -> Void
+        var newFolder: () -> Void
         weak var outline: NSOutlineView?
         var expandedPaths: Set<String> = []
+        var menuEntry: ProjectEntry?
+        private var renamingURL: URL?
+        private var handledRenameRequest: URL?
 
-        init(entries: [ProjectEntry], preview: @escaping (URL) -> Void, pin: @escaping (URL) -> Void) {
-            self.entries = entries
-            self.preview = preview
-            self.pin = pin
+        init(view: ProjectNavigator) {
+            root = view.root
+            entries = view.entries
+            selectedURL = view.selectedURL
+            renameRequest = view.renameRequest
+            preview = view.preview
+            pin = view.pin
+            select = view.select
+            rename = view.rename
+            move = view.move
+            duplicate = view.duplicate
+            trash = view.trash
+            reveal = view.reveal
+            newSigilsFile = view.newSigilsFile
+            newRuneFile = view.newRuneFile
+            newSpecFile = view.newSpecFile
+            newFolder = view.newFolder
         }
 
         func outlineView(_ outline: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -1030,6 +1197,9 @@ struct ProjectNavigator: NSViewRepresentable {
             image.translatesAutoresizingMaskIntoConstraints = false
             let text = NSTextField(labelWithString: entry.url.lastPathComponent)
             text.translatesAutoresizingMaskIntoConstraints = false
+            text.isEditable = false
+            text.isSelectable = false
+            text.delegate = self
             cell.addSubview(image)
             cell.addSubview(text)
             NSLayoutConstraint.activate([
@@ -1043,6 +1213,50 @@ struct ProjectNavigator: NSViewRepresentable {
             cell.textField = text
             cell.imageView = image
             return cell
+        }
+
+        func outlineViewSelectionDidChange(_ notification: Notification) {
+            guard let outline = notification.object as? NSOutlineView else { return }
+            select((outline.item(atRow: outline.selectedRow) as? ProjectEntry)?.url)
+        }
+
+        func renameSelectedItem() {
+            guard let outline,
+                  let entry = outline.item(atRow: outline.selectedRow) as? ProjectEntry else {
+                return
+            }
+            beginRename(entry.url)
+        }
+
+        func trashSelectedItem() {
+            guard let outline,
+                  let entry = outline.item(atRow: outline.selectedRow) as? ProjectEntry else {
+                return
+            }
+            trash(entry.url)
+        }
+
+        func controlTextDidEndEditing(_ object: Notification) {
+            guard let url = renamingURL else { return }
+            let oldName = url.lastPathComponent
+            renamingURL = nil
+            guard let field = object.object as? NSTextField else { return }
+            field.isEditable = false
+            field.isSelectable = false
+            if !rename(url, field.stringValue) {
+                field.stringValue = oldName
+            }
+        }
+
+        func control(
+            _ control: NSControl,
+            textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)),
+                  let outline else { return false }
+            outline.abortEditing()
+            return true
         }
 
         func outlineViewItemDidExpand(_ notification: Notification) {
@@ -1069,6 +1283,200 @@ struct ProjectNavigator: NSViewRepresentable {
                 toggle(entry, in: sender)
             } else {
                 pin(entry.url)
+            }
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            guard let outline else { return }
+            let row = outline.clickedRow >= 0 ? outline.clickedRow : outline.selectedRow
+            menuEntry = row >= 0 ? outline.item(atRow: row) as? ProjectEntry : nil
+            if row >= 0 {
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            } else {
+                select(nil)
+            }
+            menu.removeAllItems()
+            addCreateItems(to: menu)
+            if let entry = menuEntry {
+                menu.addItem(.separator())
+                if entry.children == nil {
+                    menu.addItem(
+                        withTitle: "Open", action: #selector(openMenuEntry(_:)), keyEquivalent: ""
+                    ).target = self
+                }
+                menu.addItem(
+                    withTitle: "Reveal in Finder",
+                    action: #selector(revealMenuEntry(_:)), keyEquivalent: ""
+                ).target = self
+                menu.addItem(
+                    withTitle: "Rename", action: #selector(renameMenuEntry(_:)), keyEquivalent: ""
+                ).target = self
+                menu.addItem(
+                    withTitle: "Duplicate", action: #selector(duplicateMenuEntry(_:)),
+                    keyEquivalent: ""
+                ).target = self
+                menu.addItem(.separator())
+                menu.addItem(
+                    withTitle: "Move to Trash", action: #selector(trashMenuEntry(_:)),
+                    keyEquivalent: ""
+                ).target = self
+            }
+        }
+
+        private func addCreateItems(to menu: NSMenu) {
+            menu.addItem(
+                withTitle: "New Sigils File Here",
+                action: #selector(newSigilsMenuEntry(_:)), keyEquivalent: ""
+            ).target = self
+            menu.addItem(
+                withTitle: "New Rune File Here",
+                action: #selector(newRuneMenuEntry(_:)), keyEquivalent: ""
+            ).target = self
+            menu.addItem(
+                withTitle: "New Spec File Here",
+                action: #selector(newSpecMenuEntry(_:)), keyEquivalent: ""
+            ).target = self
+            menu.addItem(
+                withTitle: "New Folder Here",
+                action: #selector(newFolderMenuEntry(_:)), keyEquivalent: ""
+            ).target = self
+        }
+
+        private func selectMenuEntry() {
+            select(menuEntry?.url)
+        }
+
+        @objc private func newSigilsMenuEntry(_ sender: Any?) {
+            selectMenuEntry()
+            newSigilsFile()
+        }
+
+        @objc private func newRuneMenuEntry(_ sender: Any?) {
+            selectMenuEntry()
+            newRuneFile()
+        }
+
+        @objc private func newSpecMenuEntry(_ sender: Any?) {
+            selectMenuEntry()
+            newSpecFile()
+        }
+
+        @objc private func newFolderMenuEntry(_ sender: Any?) {
+            selectMenuEntry()
+            newFolder()
+        }
+
+        @objc private func openMenuEntry(_ sender: Any?) {
+            guard let url = menuEntry?.url else { return }
+            pin(url)
+        }
+
+        @objc private func revealMenuEntry(_ sender: Any?) {
+            guard let url = menuEntry?.url else { return }
+            reveal(url)
+        }
+
+        @objc private func renameMenuEntry(_ sender: Any?) {
+            guard let url = menuEntry?.url else { return }
+            beginRename(url)
+        }
+
+        @objc private func duplicateMenuEntry(_ sender: Any?) {
+            guard let url = menuEntry?.url else { return }
+            duplicate(url)
+        }
+
+        @objc private func trashMenuEntry(_ sender: Any?) {
+            guard let url = menuEntry?.url else { return }
+            trash(url)
+        }
+
+        func outlineView(
+            _ outlineView: NSOutlineView, pasteboardWriterForItem item: Any
+        ) -> NSPasteboardWriting? {
+            guard let entry = item as? ProjectEntry else { return nil }
+            let pasteboardItem = NSPasteboardItem()
+            pasteboardItem.setString(entry.url.absoluteString, forType: .fileURL)
+            return pasteboardItem
+        }
+
+        func outlineView(
+            _ outlineView: NSOutlineView,
+            validateDrop info: NSDraggingInfo,
+            proposedItem item: Any?,
+            proposedChildIndex index: Int
+        ) -> NSDragOperation {
+            guard let source = draggedURL(from: info),
+                  let destination = dropDirectory(for: item),
+                  destination != source,
+                  !ProjectFiles.isDescendant(destination, of: source) else { return [] }
+            let movedURL = destination.appendingPathComponent(source.lastPathComponent)
+            guard movedURL != source,
+                  !FileManager.default.fileExists(atPath: movedURL.path) else { return [] }
+            return .move
+        }
+
+        func outlineView(
+            _ outlineView: NSOutlineView,
+            acceptDrop info: NSDraggingInfo,
+            item: Any?,
+            childIndex: Int
+        ) -> Bool {
+            guard let source = draggedURL(from: info),
+                  let destination = dropDirectory(for: item) else { return false }
+            return move(source, destination)
+        }
+
+        private func draggedURL(from info: NSDraggingInfo) -> URL? {
+            guard let string = info.draggingPasteboard.pasteboardItems?.first?
+                .string(forType: .fileURL),
+                  let url = URL(string: string),
+                  let root else { return nil }
+            let standardized = url.standardizedFileURL
+            return standardized == root || ProjectFiles.isDescendant(standardized, of: root)
+                ? standardized : nil
+        }
+
+        private func dropDirectory(for item: Any?) -> URL? {
+            guard let root else { return nil }
+            guard let entry = item as? ProjectEntry else { return root }
+            return entry.children == nil ? entry.url.deletingLastPathComponent() : entry.url
+        }
+
+        func restoreSelectionAndBeginRename() {
+            if let selectedURL,
+               let entry = entries.flattened.first(where: { $0.url == selectedURL }),
+               let row = outline?.row(forItem: entry), row >= 0 {
+                outline?.selectRowIndexes(
+                    IndexSet(integer: row), byExtendingSelection: false
+                )
+            }
+            guard renameRequest != handledRenameRequest else { return }
+            handledRenameRequest = renameRequest
+            if let renameRequest {
+                beginRename(renameRequest)
+            }
+        }
+
+        private func beginRename(_ url: URL) {
+            guard let outline,
+                  let entry = entries.flattened.first(where: { $0.url == url }) else { return }
+            expandedPaths.insert(url.deletingLastPathComponent().path)
+            outline.expandItem(
+                entries.flattened.first(where: {
+                    $0.url == url.deletingLastPathComponent()
+                })
+            )
+            let row = outline.row(forItem: entry)
+            guard row >= 0 else { return }
+            outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            if let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: true)
+                as? NSTableCellView,
+               let field = cell.textField {
+                field.isEditable = true
+                field.isSelectable = true
+                renamingURL = url
+                outline.editColumn(0, row: row, with: nil, select: true)
             }
         }
 
@@ -1226,7 +1634,7 @@ private struct DocumentTab: View {
                         Circle().fill(.orange).frame(width: 7, height: 7)
                             .accessibilityLabel("Unsaved changes")
                     }
-                    Text(document.id.lastPathComponent)
+                    Text(document.displayName)
                         .italic(document.isPreview)
                     if !document.diskStatus.isEmpty {
                         Image(systemName: "exclamationmark.triangle")
@@ -1235,7 +1643,7 @@ private struct DocumentTab: View {
                 }
             }
             .buttonStyle(.plain)
-            .help(document.id.path)
+            .help(document.url?.path ?? document.displayName)
             Button(action: close) { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
                 .imageScale(.small)

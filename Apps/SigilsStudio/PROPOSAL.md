@@ -20,15 +20,16 @@ platform-independent.
 1. Open and edit a project folder containing `.sigils` programs and `.rune`
    libraries.
 2. Provide a project file navigator and familiar macOS document behavior.
-3. Run programs and inspect their output and stack.
-4. Debug with Run to Cursor, Step Over, Step Into, Step Out, Continue, and
+3. Create Sigils programs, rune libraries, and executable YAML specifications.
+4. Run programs and project specifications, and inspect their output and stack.
+5. Debug with Run to Cursor, Step Over, Step Into, Step Out, Continue, and
    Stop.
-5. Inspect the stack, bindings, lexical scopes, types, functions, structs, and
+6. Inspect the stack, bindings, lexical scopes, types, functions, structs, and
    methods.
-6. Provide a console with an integrated, persistent REPL.
-7. Provide incremental syntax highlighting.
-8. Provide useful symbol and keyword completion.
-9. Preserve the existing Sigils language behavior and CLI interface.
+7. Provide a console with an integrated, persistent REPL.
+8. Provide incremental syntax highlighting.
+9. Provide useful symbol and keyword completion.
+10. Preserve the existing Sigils language behavior and CLI interface.
 
 ## Non-goals
 
@@ -173,8 +174,8 @@ Opening a folder establishes the Studio project root. The project navigator:
 
 - lists files and directories under the root;
 - highlights `.sigils` and `.rune` files;
-- supports reveal, rename, create, and delete through native macOS conventions
-  where those operations are implemented;
+- supports create, reveal, duplicate, rename, move, and Move to Trash through
+  native macOS conventions, as detailed in `FILE_MANAGEMENT_SPEC.md`;
 - opens files into document tabs or equivalent document switching;
 - excludes common build and hidden metadata directories by default;
 - reacts to file-system additions, removals, and external renames.

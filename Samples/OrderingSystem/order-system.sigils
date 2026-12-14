@@ -1,0 +1,151 @@
+// A complete order lookup program: file input, regex parsing, typed records,
+// filtering, numeric sorting, and a small interactive menu.
+&:collections
+&:console
+&:numbers
+&:regex
+
+{#Order<#(
+    number:integer,
+    customer:string,
+    cents:integer,
+    city:string,
+    state:string,
+    postal:string
+  );
+  {:summary<0
+    "#{{number}} | {{customer}} | ${{cents 100 / }} | {{city}}, {{state}} {{postal}}"
+  }>1
+  {:inState#(wanted:string)<0 [state == wanted] }>1
+  {:inCity#(wanted:string)<0 [city == wanted] }>1
+}
+
+// The parser is a dedicated value with a convenient one-line factory method.
+// Keeping the regex compiled in the struct avoids rebuilding it for every
+// caller and makes the accepted input format visible in one place.
+#<(pattern:) ->OrderParserFields
+{#OrderParser<OrderParserFields
+  {:parse<1
+    ->line
+    line pattern !regex:firstMatch ->match
+    match.named.number !numbers:parse ->number
+    match.named.customer ->customer
+    match.named.cents !numbers:parse ->cents
+    match.named.city ->city
+    match.named.state ->state
+    match.named.postal ->postal
+    Order#(
+      number: number,
+      customer: customer,
+      cents: cents,
+      city: city,
+      state: state,
+      postal: postal
+    )
+  }>1
+  {:parseAll<1
+    ->lines
+    .self ->parser
+    lines !collections:map%{<1
+      ->line
+      line parser !parse
+    }>1
+  }>1
+}
+
+{:sortOrders<1
+  ->items
+  items !collections:length ->count
+  | |>sorted
+  -1 ->previous
+  0 ->completed
+  (*
+    ?[completed < count]
+    .false ->hasBest
+    items (
+      ->candidate
+      (? [candidate.number > previous]
+        (? [hasBest == .false]
+          candidate ->best
+          .true ->hasBest
+        )
+        (? hasBest
+          (? [candidate.number < best.number] candidate ->best)
+        )
+      )
+    )
+    sorted best !collections:append ->sorted
+    best.number ->previous
+    completed 1 + ->completed
+  )
+  sorted
+}>1
+
+#<(values:) ->OrderCollectionFields
+{#Orders<OrderCollectionFields
+  {:fromState#(stateCode:string)<0
+    values !collections:filter%{<1
+      ->order
+      order !inState#(wanted: stateCode)
+    }>1 !sortOrders
+  }>1
+  {:fromDestination#(cityName:string)<0
+    values !collections:filter%{<1
+      ->order
+      order !inCity#(wanted: cityName)
+    }>1 !sortOrders
+  }>1
+  {:stats<0
+    values !collections:length ->count
+    values !collections:map%{<1
+      ->order
+      order.cents
+    }>1 !collections:sum ->totalCents
+    totalCents count / ->averageCents
+    #(count: count, totalCents: totalCents, averageCents: averageCents)
+  }>1
+}
+
+{:printOrders<1
+  ->orders
+  orders !collections:length ->count
+  (? [count == 0] "No matching orders." !console:print)
+  (? [count > 0]
+    "Matched {{count}} order(s):" !console:print
+    orders (->order order !summary !console:print)
+  )
+}>0
+
+file://orders.txt !open#(mode: "read") ->input
+input !readLines ->lines
+input !close
+
+OrderParser#(
+  pattern: /^ORD-(?<number>\d+)\s*\|\s*(?<customer>[^|]+?)\s*\|\s*(?<cents>\d+)\s*\|\s*(?<city>[^|]+?)\s*\|\s*(?<state>[A-Z]{2})\s*\|\s*(?<postal>\d{5})$/
+) ->parser
+lines parser !parseAll ->parsed
+Orders#(values: parsed) ->orders
+
+"Order lookup" !console:print
+"1 - by state" !console:print
+"2 - by destination" !console:print
+"3 - order stats" !console:print
+"enter menu choice: " !console:prompt ->choice
+
+(? [choice == "1"]
+  "state (for example OR): " !console:prompt ->state
+  orders !fromState#(stateCode: state) !printOrders
+)
+(? [choice == "2"]
+  "destination city: " !console:prompt ->city
+  orders !fromDestination#(cityName: city) !printOrders
+)
+(? [choice == "3"]
+  orders !stats ->summary
+  "Orders: {{summary.count}}" !console:print
+  "Total: ${{summary.totalCents 100 / }}" !console:print
+  "Average: ${{summary.averageCents 100 / }}" !console:print
+)
+(? [[choice <> "1"] && [[choice <> "2"] && [choice <> "3"]]]
+  "Unknown menu choice." !console:print
+)

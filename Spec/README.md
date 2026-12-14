@@ -31,6 +31,8 @@ the matching chapter.
     - String literals, interpolation, multiline strings, and string libraries
 11. **Composite values and upcoming forms**
     - Tuples, tuple access, records, struct contracts, and methods
+12. **Regular expressions**
+    - Regex literals, captures, matching, splitting, and replacement
 
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.

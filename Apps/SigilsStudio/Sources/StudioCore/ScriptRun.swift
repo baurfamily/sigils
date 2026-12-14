@@ -95,6 +95,9 @@ public struct ScriptRun: Sendable {
             case .string(let string):
                 kind = "string"
                 text = String(reflecting: string)
+            case .regex:
+                kind = "regex"
+                text = value.description
             case .null:
                 kind = "null"
                 text = "null"
@@ -211,6 +214,7 @@ public struct ScriptRun: Sendable {
         switch value {
         case .number: ("number", value.description)
         case .string(let string): ("string", String(reflecting: string))
+        case .regex: ("regex", value.description)
         case .null: ("null", "null")
         case .error: ("error", value.description)
         case .function: ("function", value.description)

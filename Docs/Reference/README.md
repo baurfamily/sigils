@@ -17,6 +17,7 @@ Result: `7`.
 - `5`, `12.2`, `-8` — finite `Double`-backed numbers
 - `"text"` — single-line string with `{{...}}` interpolation
 - `"""` text `"""` — indentation-normalized multiline string
+- `/pattern/flags` — compiled regular-expression value
 - `.true`, `.false`, `.null` — boolean/null values
 - `| 1 2 |<` — array
 - `(1, "two")` — immutable tuple
@@ -269,7 +270,7 @@ preconditions, including callbacks, validate.
 
 - ordinary string escapes
 - networking and asynchronous I/O
-- regex and additional string escape/raw forms
+- ordinary string escaping and raw/alternate string forms
 - struct factories, static methods, and method collision rules
 - multiple/optional callbacks
 - module spill/selective imports

@@ -1,0 +1,34 @@
+# Ordering System
+
+A full-featured interactive example combining:
+
+- line-oriented text-file input;
+- a compiled regex stored in an `OrderParser` struct;
+- named capture extraction and typed `Order` construction;
+- an `Orders` aggregate with state and destination filters;
+- selection-style output ordering by order number;
+- count, revenue, and average-order statistics;
+- terminal prompts through `console`.
+
+Run it from the repository root:
+
+```sh
+bin/sigils Samples/OrderingSystem/order-system.sigils
+```
+
+Example state lookup:
+
+```text
+Order lookup
+1 - by state
+2 - by destination
+3 - order stats
+enter menu choice: 1
+state (for example OR): OR
+Matched 2 order(s):
+#1019 | Alan Turing | $8.75 | Portland, OR 97205
+#1031 | Annie Easley | $15.75 | Portland, OR 97214
+```
+
+The menu can instead query a destination city or print aggregate statistics.
+The input format is one order per line in [orders.txt](orders.txt).

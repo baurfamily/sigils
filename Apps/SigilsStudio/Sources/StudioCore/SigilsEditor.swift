@@ -114,6 +114,42 @@ public enum SigilsTokenization {
                 continue
             }
 
+            if isRegexStart(characters, at: cursor) {
+                let start = cursor
+                cursor += 1
+                var escaped = false
+                var inCharacterClass = false
+                var closed = false
+                while cursor < characters.count, !characters[cursor].isNewline {
+                    let character = characters[cursor]
+                    if escaped {
+                        escaped = false
+                    } else if character == "\\" {
+                        escaped = true
+                    } else if character == "[", !inCharacterClass {
+                        inCharacterClass = true
+                    } else if character == "]", inCharacterClass {
+                        inCharacterClass = false
+                    } else if character == "/", !inCharacterClass {
+                        cursor += 1
+                        closed = true
+                        break
+                    }
+                    cursor += 1
+                }
+                if closed {
+                    while cursor < characters.count,
+                          characters[cursor].isLetter || characters[cursor].isNumber
+                            || characters[cursor] == "_" {
+                        cursor += 1
+                    }
+                    add(.string, from: start, to: cursor)
+                } else {
+                    add(.string, from: start, to: cursor)
+                }
+                continue
+            }
+
             if characters[cursor] == "\"" {
                 cursor = consumeString(
                     characters, from: cursor, utf16Offsets: utf16Offsets, tokens: &tokens
@@ -181,6 +217,19 @@ public enum SigilsTokenization {
         }
 
         return tokens
+    }
+
+    private static func isRegexStart(_ characters: [Character], at position: Int) -> Bool {
+        guard position + 1 < characters.count,
+              characters[position] == "/",
+              !characters[position + 1].isWhitespace,
+              characters[position + 1] != "/",
+              characters[position + 1] != "*" else {
+            return false
+        }
+        guard position > 0 else { return true }
+        let previous = characters[position - 1]
+        return previous.isWhitespace || "([{,:;|".contains(previous)
     }
 
     private static func consumeString(

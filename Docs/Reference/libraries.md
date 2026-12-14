@@ -8,12 +8,12 @@ System libraries are imported from the bundled Grimoire:
 &:numbers
 &:console
 &:strings
+&:regex
 ```
 
-All current library behavior is implemented in `.rune` source, not bespoke
-Swift calls. The `numbers:randomInt` native boundary and stream-backed `console`
-operations are exceptions: their rune exports call explicitly supported
-interpreter primitives.
+Collection and string behavior is implemented in `.rune` source. `numbers` and
+`regex` are native modules, while stream-backed `console` operations use
+explicitly supported interpreter primitives.
 
 ## `numbers`
 
@@ -127,6 +127,40 @@ All indexing and length behavior is grapheme-aware.
 Search positions, split fields, and slices respect grapheme boundaries. Empty
 needles match at every boundary, and split preserves empty leading/internal/trailing
 fields. An empty separator decomposes the source into grapheme strings.
+
+## `regex`
+
+`/pattern/flags` constructs an opaque, reusable regex value. Patterns may also
+be supplied as strings, and `compile` validates one before reuse.
+
+| Export | Contract |
+| --- | --- |
+| `compile` | pattern string → compiled regex |
+| `isMatch` | source, pattern → boolean |
+| `firstMatch` | source, pattern → match record or null |
+| `matches` | source, pattern → array of non-overlapping match records |
+| `split` | source, pattern → string array |
+| `replace` | source, pattern, template → first-match replacement |
+| `replaceAll` | source, pattern, template → all-match replacement |
+
+```sigils
+&:regex
+
+"POST /users/42" /^([A-Z]+) \/users\/(\d+)$/ !regex:firstMatch
+"Ada, Lin, Grace" /,\s*/ !regex:split
+"Ada 7; Lin 8" /(?<name>\w+) (\d)/ "${name}=$2" !regex:replaceAll
+```
+
+Flags are `i` (case-insensitive), `m` (multiline anchors), `s` (dot-all), and
+`x` (extended whitespace/comments). Unicode behavior is always enabled.
+
+Match records contain `text`, `start`, `end`, `captures`, and `named`.
+`start` and exclusive `end` are extended-grapheme offsets. Unmatched optional
+captures are null, and `firstMatch` returns null when there is no match.
+
+Replacement templates use `$0` for the complete match, `$1` through `$99` for
+numbered captures, `${name}` for named captures, and `$$` for a literal dollar
+sign. An unmatched capture expands to empty text.
 
 ## Discovery and testing
 

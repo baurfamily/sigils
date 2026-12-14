@@ -1,0 +1,8 @@
+ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101
+ORD-1007 | Grace Hopper | 3250 | Arlington | VA | 22201
+ORD-1088 | Katherine Johnson | 2199 | Newport News | VA | 23606
+ORD-1019 | Alan Turing | 875 | Portland | OR | 97205
+ORD-1064 | Margaret Hamilton | 4125 | Cambridge | MA | 02139
+ORD-1031 | Annie Easley | 1575 | Portland | OR | 97214
+ORD-1075 | Donald Knuth | 2890 | Stanford | CA | 94305
+ORD-1023 | Hedy Lamarr | 1325 | Seattle | WA | 98109

@@ -8,9 +8,6 @@
 - **route-manifest.sigils** — combines optional struct fields, cardinality,
   repetition-loop initialization, bracketed stack peeks, and computed sequence
   indexes to visit records according to a stored route order.
-- **shapes.sigils** — reuses record shapes for a struct contract and function
-  options, combines those shapes with declaration defaults, and prepares
-  matching records as named struct values.
 
 Run them with:
 
@@ -18,7 +15,6 @@ Run them with:
 bin/sigils Samples/RecordsAndStructs/invoice.sigils
 bin/sigils Samples/RecordsAndStructs/service-directory.sigils
 bin/sigils Samples/RecordsAndStructs/route-manifest.sigils
-bin/sigils Samples/RecordsAndStructs/shapes.sigils
 ```
 
 The invoice prints:
@@ -50,15 +46,6 @@ Library / north / 15m
 Park / west / 8m
 Market / east / 12m
 Visited 4 stops
-```
-
-The shapes sample prints:
-
-```text
-Order 42: Seattle, WA 98101
-Standard expedited: .false
-Order 7: Portland, OR 97205
-Express expedited: .true
 ```
 
 `route-manifest.sigils` also calls out two easy-to-miss rules inline:

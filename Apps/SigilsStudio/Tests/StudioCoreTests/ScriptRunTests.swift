@@ -39,6 +39,13 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func regexValuesHaveTheirOwnStackDisplayType() {
+    let run = ScriptRun.execute(#"/https?:\/\/example\.com/i"#)
+    #expect(run.diagnostic == nil)
+    #expect(run.stack.map(\.kind) == ["regex"])
+    #expect(run.stack.map(\.text) == [#"/https?:\/\/example\.com/i"#])
+}
+
 @Test func arraysAndBoundariesHaveDistinctStackDisplays() {
     let run = ScriptRun.execute("99 | | \"null\" .null .true |<")
     #expect(run.stack.map(\.kind) == ["array", "boundary", "number"])

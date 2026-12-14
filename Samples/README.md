@@ -13,6 +13,8 @@ bin/sigils <path/to/sample>.sigils
 - **Fibonacci/** — closure, loop, and recursive versions, mirroring Factorial
 - **Interactive/** — terminal prompts and stateful console games
 - **Math/** — small numeric algorithms
+- **OrderingSystem/** — an interactive order lookup that parses text-file
+  records with regexes into typed structs, then filters, sorts, and summarizes
 - **RecordsAndStructs/** — reusable shapes, typed line items, route manifests,
   and a record-keyed service directory
 - **StandardLibraries/** — compositions using the bundled collections and

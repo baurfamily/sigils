@@ -127,6 +127,55 @@ func recordsAndStructsSamplesProduceDocumentedOutput(name: String, expected: Str
     #expect(interpreter.stack.isEmpty)
 }
 
+@Test func orderingSystemSampleSupportsEachMenuPath() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let directory = root.appendingPathComponent("Samples/OrderingSystem")
+    let source = try String(
+        contentsOf: directory.appendingPathComponent("order-system.sigils"),
+        encoding: .utf8
+    )
+    let cases = [
+        ("1\nOR\n", """
+        Order lookup
+        1 - by state
+        2 - by destination
+        3 - order stats
+        enter menu choice: state (for example OR): Matched 2 order(s):
+        #1019 | Alan Turing | $8.75 | Portland, OR 97205
+        #1031 | Annie Easley | $15.75 | Portland, OR 97214
+
+        """),
+        ("2\nSeattle\n", """
+        Order lookup
+        1 - by state
+        2 - by destination
+        3 - order stats
+        enter menu choice: destination city: Matched 2 order(s):
+        #1023 | Hedy Lamarr | $13.25 | Seattle, WA 98109
+        #1042 | Ada Lovelace | $18.47 | Seattle, WA 98101
+
+        """),
+        ("3\n", """
+        Order lookup
+        1 - by state
+        2 - by destination
+        3 - order stats
+        enter menu choice: Orders: 8
+        Total: $180.86
+        Average: $22.6075
+
+        """),
+    ]
+    for (input, expected) in cases {
+        var interpreter = Interpreter()
+        interpreter.importRoot = directory
+        interpreter.standardInput = input
+        #expect(try interpreter.execute(source) == expected)
+        #expect(interpreter.stack.isEmpty)
+    }
+}
+
 @Test func openBoundariesPersistAcrossSubmissionsWithoutBecomingNullData() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("99 |")

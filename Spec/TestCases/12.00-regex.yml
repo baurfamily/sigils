@@ -1,0 +1,387 @@
+# Proposed regular-expression support, for designer review.
+#
+# /pattern/flags is a first-class opaque regex value. The literal form is
+# attached syntax: the first character after "/" is not whitespace, and the
+# literal may continue without an intervening token break until its closing
+# slash. A slash separated as its own token remains the postfix division
+# operator. "//" and "/*" continue to introduce comments, so an empty regex
+# uses /(?:)/ and a pattern beginning with literal "*" must escape it.
+#
+# Regex literals are compiled where they appear and do not interpolate.
+# Backslashes and braces are regex syntax, not Sigils string escapes or string
+# interpolation. "\/" inserts a literal slash, "\\" inserts a literal
+# backslash, and the other backslash sequences pass to the regex engine.
+#
+# Supported flags are:
+#
+#   i  case-insensitive matching
+#   m  multiline anchors (^ and $ recognize line boundaries)
+#   s  dot matches newlines
+#   x  ignore pattern whitespace and permit regex comments
+#
+# Unicode behavior is always enabled. Matches use the ICU/Unicode regular
+# expression model, while exposed start/end positions count extended grapheme
+# clusters. End offsets are exclusive. A regex may inspect combining marks or
+# other scalars internally; if a match boundary falls inside an extended
+# grapheme cluster, the matching operation reports an argument error. (This
+# makes exposed grapheme offsets exact rather than rounded.) Match records
+# contain:
+#
+#   text:      complete matched text
+#   start:     grapheme offset in the source
+#   end:       exclusive grapheme offset in the source
+#   captures:  numbered capture text, excluding the complete match
+#   named:     named-capture record
+#
+# An unmatched optional capture is null. firstMatch returns one match record or
+# null; matches returns non-overlapping match records left-to-right. Library
+# calls accept either a regex value or a string pattern in pattern position.
+#
+# Replacement templates use $0 for the complete match, $1..$99 for numbered
+# captures, ${name} for named captures, and $$ for a literal dollar sign.
+# An unmatched group contributes empty text. replace changes the first match;
+# replaceAll changes every non-overlapping match. A null, zero-input no-match
+# result is never an error.
+---
+name: regex literals and division remain lexically distinct
+confidence: medium
+code: |
+  &:regex
+  "Order 42" /\d+/ !regex:isMatch
+  12 3 / 2 *
+output:
+stack: [true, 8]
+---
+name: regex literals bind as opaque reusable values
+confidence: medium
+code: |
+  &:regex
+  /\d{4}-\d{2}-\d{2}/ ->date
+  "2026-12-13" date !regex:isMatch
+  "tomorrow" date !regex:isMatch
+output:
+stack: [true, false]
+---
+name: strings may be used as dynamic regex patterns
+confidence: medium
+code: |
+  &:regex
+  "\d{3}-\d{4}" ->pattern
+  "call 555-0100" pattern !regex:isMatch
+output:
+stack: [true]
+---
+name: regex compile validates and reuses string patterns
+confidence: medium
+code: |
+  &:regex
+  "\A(?:GET|POST) /" !regex:compile ->methodPrefix
+  "GET /users" methodPrefix !regex:isMatch
+output:
+stack: [true]
+---
+name: invalid string patterns report argument errors
+confidence: medium
+code: |
+  &:regex
+  99 "(" !regex:compile
+error: argument-error
+stack: [99]
+---
+name: invalid regex literals report syntax errors
+confidence: medium
+code: |
+  /(unclosed/
+error: syntax-error
+stack: []
+---
+name: regex literal slash escaping does not end the literal
+confidence: medium
+code: |
+  &:regex
+  "/users/42" /\/users\/\d+/ !regex:isMatch
+output:
+stack: [true]
+---
+name: case insensitive flag is attached to a regex literal
+confidence: medium
+code: |
+  &:regex
+  "SIGILS" /sigils/i !regex:isMatch
+output:
+stack: [true]
+---
+name: multiline and dot all flags control line behavior
+confidence: medium
+code: |
+  &:regex
+  """
+  one
+  two
+  """
+  ->source
+  source /^two$/m !regex:isMatch
+  source /one.two/s !regex:isMatch
+output:
+stack: [true, true]
+---
+name: extended pattern flag permits whitespace and comments
+confidence: medium
+code: |
+  &:regex
+  "abc123" /abc \d+ /x !regex:isMatch
+output:
+stack: [true]
+---
+name: duplicate flags are syntax errors
+confidence: medium
+code: |
+  /abc/ii
+error: syntax-error
+stack: []
+---
+name: unknown flags are syntax errors
+confidence: medium
+code: |
+  /abc/g
+error: syntax-error
+stack: []
+---
+name: comment openers remain comments rather than regex literals
+confidence: medium
+code: |
+  // comment
+  /* comment */
+  1
+output:
+stack: [1]
+---
+name: isMatch searches anywhere and anchors enforce whole input
+confidence: medium
+code: |
+  &:regex
+  "id=42" /\d+/ !regex:isMatch
+  "id=42" /^\d+$/ !regex:isMatch
+output:
+stack: [true, false]
+---
+name: firstMatch returns a complete match record
+confidence: medium
+code: |
+  &:regex
+  "Hello 123!" /\d+/ !regex:firstMatch
+output:
+stack:
+  - record:
+      text: "123"
+      start: 6
+      end: 9
+      captures: []
+      named: {record: {}}
+---
+name: numbered and named captures are returned together
+confidence: medium
+code: |
+  &:regex
+  "/users/42" /^\/users\/(?<id>\d+)(?:\?view=(.*))?$/ !regex:firstMatch
+output:
+stack:
+  - record:
+      text: "/users/42"
+      start: 0
+      end: 9
+      captures: ["42", null]
+      named: {record: {id: "42"}}
+---
+name: captures preserve empty and null text distinctly
+confidence: medium
+code: |
+  &:regex
+  "b" /(a)?(b)/ !regex:firstMatch
+output:
+stack:
+  - record:
+      text: "b"
+      start: 0
+      end: 1
+      captures: [null, "b"]
+      named: {record: {}}
+---
+name: firstMatch returns null when no match exists
+confidence: medium
+code: |
+  &:regex
+  "hello" /\d+/ !regex:firstMatch
+output:
+stack: [null]
+---
+name: matches returns non-overlapping match records left to right
+confidence: medium
+code: |
+  &:regex
+  "x12 y345" /\d+/ !regex:matches
+  ->matches
+  matches^@0.text
+  matches^@1.start
+output:
+stack: ["12", 5]
+---
+name: matches does not invent overlapping matches
+confidence: medium
+code: |
+  &:regex
+  "aaaa" /aa/ !regex:matches
+output:
+stack:
+  - - record:
+        text: "aa"
+        start: 0
+        end: 2
+        captures: []
+        named: {record: {}}
+    - record:
+        text: "aa"
+        start: 2
+        end: 4
+        captures: []
+        named: {record: {}}
+---
+name: match positions count extended grapheme clusters
+confidence: medium
+code: |
+  &:regex
+  "👨‍👩‍👧‍👦 é 42" /\d+/ !regex:firstMatch
+output:
+stack:
+  - record:
+      text: "42"
+      start: 4
+      end: 6
+      captures: []
+      named: {record: {}}
+---
+name: matches splitting grapheme clusters are argument errors
+confidence: medium
+code: |
+  &:regex
+  "é" /(?=́)/ !regex:firstMatch
+error: argument-error
+stack: []
+---
+name: split preserves leading internal and trailing empty fields
+confidence: medium
+code: |
+  &:regex
+  "a, b,,c," /\s*,\s*/ !regex:split
+output:
+stack: [["a", "b", "", "c", ""]]
+---
+name: split accepts a compiled regex and does not include captures
+confidence: medium
+code: |
+  &:regex
+  /(,)(\s*)/ ->separator
+  "a, b, c" separator !regex:split
+output:
+stack: [["a", "b", "c"]]
+---
+name: split an unmatched source returns the source
+confidence: medium
+code: |
+  &:regex
+  "plain" /,/ !regex:split
+output:
+stack: [["plain"]]
+---
+name: replace changes only the first match
+confidence: medium
+code: |
+  &:regex
+  "Ada 1, Bob 2" /(\w+) (\d)/ "$2: $1" !regex:replace
+output:
+stack: ["1: Ada, Bob 2"]
+---
+name: replaceAll applies numbered named and literal dollar templates
+confidence: medium
+code: |
+  &:regex
+  "Ada 7; Lin 8" /(?<name>[A-Za-z]+) (\d)/ "${name}=$2 ($$)" !regex:replaceAll
+output:
+stack: ["Ada=7 ($); Lin=8 ($)"]
+---
+name: unmatched optional replacement groups become empty text
+confidence: medium
+code: |
+  &:regex
+  "b" /(a)?b/ "$1x" !regex:replaceAll
+output:
+stack: ["x"]
+---
+name: replacement no-match returns source unchanged
+confidence: medium
+code: |
+  &:regex
+  "hello" /\d+/ "x" !regex:replaceAll
+output:
+stack: ["hello"]
+---
+name: invalid replacement references report argument errors atomically
+confidence: medium
+code: |
+  &:regex
+  99 "abc" /(a)/ "$2" !regex:replaceAll
+error: argument-error
+stack: [99]
+---
+name: regex operations reject non-string sources atomically
+confidence: medium
+code: |
+  &:regex
+  99 1 /\d+/ !regex:isMatch
+error: type-error
+stack: [99]
+---
+name: regex operations reject invalid pattern arguments atomically
+confidence: medium
+code: |
+  &:regex
+  99 "abc" 42 !regex:isMatch
+error: type-error
+stack: [99]
+---
+name: zero-width matching advances safely without looping
+confidence: medium
+code: |
+  &:regex
+  "ab" /(?=.)/ !regex:matches
+output:
+stack:
+  - - record:
+        text: ""
+        start: 0
+        end: 0
+        captures: []
+        named: {record: {}}
+    - record:
+        text: ""
+        start: 1
+        end: 1
+        captures: []
+        named: {record: {}}
+---
+name: regex values can be stored inside tuples
+confidence: medium
+code: |
+  &:regex
+  (/a+/, "unused") ->values
+  "aaa" values^@0 !regex:isMatch
+output:
+stack: [true]
+---
+name: regex quantifier braces are opaque inside interpolation
+confidence: medium
+code: |
+  "aa" ->source
+  "{{ &:regex source /a{2}/ !regex:isMatch }}"
+output:
+stack: [".true"]

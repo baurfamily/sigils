@@ -1070,6 +1070,7 @@ struct ProjectNavigator: NSViewRepresentable {
         outline.registerForDraggedTypes([.fileURL])
         let column = NSTableColumn(identifier: .init("Project"))
         column.resizingMask = .autoresizingMask
+        column.isEditable = true
         outline.addTableColumn(column)
         outline.outlineTableColumn = column
         context.coordinator.outline = outline
@@ -1087,7 +1088,10 @@ struct ProjectNavigator: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.root = root
-        context.coordinator.entries = entries
+        let entriesChanged = context.coordinator.entries != entries
+        if entriesChanged {
+            context.coordinator.entries = entries
+        }
         context.coordinator.selectedURL = selectedURL
         context.coordinator.renameRequest = renameRequest
         context.coordinator.preview = preview
@@ -1102,11 +1106,13 @@ struct ProjectNavigator: NSViewRepresentable {
         context.coordinator.newRuneFile = newRuneFile
         context.coordinator.newSpecFile = newSpecFile
         context.coordinator.newFolder = newFolder
-        let expanded = context.coordinator.expandedPaths
-        context.coordinator.outline?.reloadData()
-        for path in expanded {
-            if let entry = entries.flattened.first(where: { $0.url.path == path }) {
-                context.coordinator.outline?.expandItem(entry)
+        if entriesChanged {
+            let expanded = context.coordinator.expandedPaths
+            context.coordinator.outline?.reloadData()
+            for path in expanded {
+                if let entry = entries.flattened.first(where: { $0.url.path == path }) {
+                    context.coordinator.outline?.expandItem(entry)
+                }
             }
         }
         context.coordinator.restoreSelectionAndBeginRename()
@@ -1218,6 +1224,14 @@ struct ProjectNavigator: NSViewRepresentable {
         func outlineViewSelectionDidChange(_ notification: Notification) {
             guard let outline = notification.object as? NSOutlineView else { return }
             select((outline.item(atRow: outline.selectedRow) as? ProjectEntry)?.url)
+        }
+
+        func outlineView(
+            _ outlineView: NSOutlineView,
+            shouldEdit tableColumn: NSTableColumn?,
+            item: Any
+        ) -> Bool {
+            (item as? ProjectEntry)?.url == renamingURL
         }
 
         func renameSelectedItem() {
@@ -1446,7 +1460,8 @@ struct ProjectNavigator: NSViewRepresentable {
         func restoreSelectionAndBeginRename() {
             if let selectedURL,
                let entry = entries.flattened.first(where: { $0.url == selectedURL }),
-               let row = outline?.row(forItem: entry), row >= 0 {
+               let row = outline?.row(forItem: entry), row >= 0,
+               outline?.selectedRow != row {
                 outline?.selectRowIndexes(
                     IndexSet(integer: row), byExtendingSelection: false
                 )
@@ -1454,11 +1469,15 @@ struct ProjectNavigator: NSViewRepresentable {
             guard renameRequest != handledRenameRequest else { return }
             handledRenameRequest = renameRequest
             if let renameRequest {
-                beginRename(renameRequest)
+                Task { @MainActor [weak self] in
+                    await Task.yield()
+                    guard self?.renameRequest == renameRequest else { return }
+                    self?.beginRename(renameRequest)
+                }
             }
         }
 
-        private func beginRename(_ url: URL) {
+        func beginRename(_ url: URL) {
             guard let outline,
                   let entry = entries.flattened.first(where: { $0.url == url }) else { return }
             expandedPaths.insert(url.deletingLastPathComponent().path)
@@ -1476,6 +1495,7 @@ struct ProjectNavigator: NSViewRepresentable {
                 field.isEditable = true
                 field.isSelectable = true
                 renamingURL = url
+                outline.window?.makeFirstResponder(outline)
                 outline.editColumn(0, row: row, with: nil, select: true)
             }
         }

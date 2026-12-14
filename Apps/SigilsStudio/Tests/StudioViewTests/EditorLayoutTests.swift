@@ -18,7 +18,7 @@ private func descendants(of view: NSView) -> [NSView] {
     )
     let hosting = NSHostingView(rootView: DocumentEditor(document: document).environment(\.colorScheme, .dark))
     window.contentView = hosting
-    window.orderFront(nil)
+    window.makeKeyAndOrderFront(nil)
     defer { window.orderOut(nil) }
     try await Task.sleep(for: .milliseconds(1_000))
     hosting.layoutSubtreeIfNeeded()
@@ -53,7 +53,7 @@ private func descendants(of view: NSView) -> [NSView] {
     )
     let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
     window.contentView = hosting
-    window.orderFront(nil)
+    window.makeKeyAndOrderFront(nil)
     defer { window.orderOut(nil) }
     try await Task.sleep(for: .milliseconds(500))
     hosting.layoutSubtreeIfNeeded()
@@ -105,6 +105,51 @@ private func descendants(of view: NSView) -> [NSView] {
 
     let inspectorModeButtons = views.compactMap { $0 as? NSSegmentedControl }
     #expect(inspectorModeButtons.contains { $0.segmentCount == 2 })
+}
+
+@Test @MainActor func navigatorCreatesAndInlineRenamesFolderWithoutLayoutLoop() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+        styleMask: [.titled], backing: .buffered, defer: false
+    )
+    let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+    window.contentView = hosting
+    window.makeKeyAndOrderFront(nil)
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(500))
+
+    workspace.newFolderInProject()
+    try await Task.sleep(for: .milliseconds(500))
+    hosting.layoutSubtreeIfNeeded()
+
+    let outline = try #require(descendants(of: hosting)
+        .compactMap { $0 as? NSOutlineView }
+        .first)
+    let coordinator = try #require(
+        outline.delegate as? ProjectNavigator.Coordinator
+    )
+    let createdFolder = try #require(workspace.renameRequest)
+    coordinator.beginRename(createdFolder)
+    for _ in 0..<5 {
+        workspace.selectNavigatorItem(createdFolder)
+        hosting.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    #expect(workspace.renameItem(createdFolder, to: "New Folder"))
+    try await Task.sleep(for: .milliseconds(500))
+
+    #expect(FileManager.default.fileExists(
+        atPath: directory.appendingPathComponent("New Folder").path
+    ))
+    #expect(!FileManager.default.fileExists(
+        atPath: directory.appendingPathComponent("Untitled Folder").path
+    ))
+    #expect(workspace.renameRequest == nil)
 }
 
 @Test @MainActor func runtimeInspectorHasStackAndOutputHeadings() async throws {

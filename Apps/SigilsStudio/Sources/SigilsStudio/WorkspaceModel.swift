@@ -391,6 +391,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func selectNavigatorItem(_ url: URL?) {
+        guard navigatorSelection != url else { return }
         navigatorSelection = url
     }
 

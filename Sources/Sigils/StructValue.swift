@@ -81,6 +81,7 @@ internal struct StructOption: Sendable {
 internal struct StructMethod: Sendable {
     let function: FunctionValue
     let options: [StructOption]?
+    var isPublic: Bool { function.exported }
 }
 
 public struct StructDefinition: Hashable, Sendable {
@@ -92,7 +93,9 @@ public struct StructDefinition: Hashable, Sendable {
     internal let captured: [String: Value]
     internal let parentScope: Int
 
-    public var methodNames: [String] { methods.keys.sorted() }
+    public var methodNames: [String] {
+        methods.values.filter(\.isPublic).compactMap(\.function.name).sorted()
+    }
 
     public static func == (lhs: StructDefinition, rhs: StructDefinition) -> Bool {
         lhs.identity == rhs.identity

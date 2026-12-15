@@ -139,7 +139,7 @@ files:
 code: |
   &commerce
   {#Receipt<#()
-    {:add#(price:commerce:Money)<0 price.cents}
+    {:add#(price:commerce:Money)<0 price.cents}>1
   }
   Receipt#() !add#(price: commerce:Money#(cents: 450))
 output:

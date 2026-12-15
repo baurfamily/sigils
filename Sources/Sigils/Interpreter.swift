@@ -679,6 +679,8 @@ fileprivate struct Parser: Sendable {
     let lexicalError: LanguageError?
     /// Names bound at this parser's scope by export-marked definitions.
     var exportedNames: Set<String> = []
+    var exportedValues: [String: Value] = [:]
+    let exportsRuneValues: Bool
     var variables: [String: Value] {
         // Scope IDs are allocated internally and remain live for the active parser.
         context.scopes[scopeID]!.bindings
@@ -693,7 +695,8 @@ fileprivate struct Parser: Sendable {
     init(
         source: String, stack: [Value], context: FunctionContext,
         importBase: URL? = nil, scopeID: Int = 0,
-        allowingFrontmatter: Bool = false, debugging: Bool = false
+        allowingFrontmatter: Bool = false, debugging: Bool = false,
+        exportsRuneValues: Bool = false
     ) {
         let sanitized = sanitizeSource(source, allowingFrontmatter: allowingFrontmatter)
         characters = sanitized.characters
@@ -704,6 +707,7 @@ fileprivate struct Parser: Sendable {
         self.context = context
         self.importBase = importBase
         self.scopeID = scopeID
+        self.exportsRuneValues = exportsRuneValues
     }
 
     init(
@@ -718,6 +722,7 @@ fileprivate struct Parser: Sendable {
         lexicalError = nil
         self.scopeID = scopeID
         self.debugging = debugging
+        exportsRuneValues = false
     }
 
     var nextPosition: Int? {
@@ -857,14 +862,21 @@ fileprivate struct Parser: Sendable {
             }
         case "{":
             if position + 1 < characters.count, characters[position + 1] == "#" {
-                let definition = try structDefinition()
+                let result = try structDefinition()
+                let definition = result.definition
                 try bind(.structType(definition), named: definition.name, in: scopeID)
+                if result.exported {
+                    exportValue(.structType(definition), named: definition.name)
+                }
                 return
             }
             let function = try functionDefinition()
             if let name = function.name {
                 try bind(.function(function), named: name, in: scopeID)
-                if function.exported { exportedNames.insert(name) }
+                if function.exported {
+                    exportedNames.insert(name)
+                    exportValue(.function(function), named: name)
+                }
             } else {
                 stack.append(.function(function))
             }
@@ -886,11 +898,15 @@ fileprivate struct Parser: Sendable {
                     stack.append(.resource(ResourceLocation(uri)))
                 }
             } else if isIdentifierStart(characters[position]) {
-                let name = identifier()
-                let value = try variable(named: name)
+                let start = position
+                let reference = try parseValueReference()
+                let value = reference.value
                 if position < characters.count, characters[position] == "#",
                    case .structType = value {
-                    try constructAttachedStruct(named: name)
+                    let input = try structInputExpression(depth: 0)
+                    stack.append(try evaluateExpression(.structConstruction(
+                        .literal(value, start), input, start
+                    )))
                     return
                 }
                 stack.append(value)
@@ -1326,34 +1342,25 @@ fileprivate struct Parser: Sendable {
             return function
         }
 
-        let reference: (name: String, scope: Int)
-        if characters[position] == ":" {
-            reference = try scopedName()
-        } else if isIdentifierStart(characters[position]) {
-            reference = (identifier(), scopeID)
-        } else {
+        guard isIdentifierStart(characters[position]) || characters[position] == ":" else {
             throw error("Attach a named or anonymous function to %")
         }
-        guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
-            throw error("Unknown callback %\(reference.name)", code: .unknownFunction)
-        }
-        var current = value
-        var path = reference.name
-        while position + 1 < characters.count, characters[position] == ":",
-              isIdentifierStart(characters[position + 1]) {
-            guard case .module(let module) = current else {
-                throw error("%\(path) is not a module", code: .typeError)
+        let reference: (value: Value, path: String)
+        if characters[position] == ":" {
+            let scoped = try scopedName()
+            guard let value = context.scopes[scoped.scope]?.bindings[scoped.name] else {
+                throw error("Unknown callback %\(scoped.name)", code: .unknownFunction)
             }
-            position += 1
-            let segment = identifier()
-            guard let export = module.table[segment] else {
-                throw error("Module \(path) has no export \(segment)", code: .unknownFunction)
+            reference = (value, scoped.name)
+        } else {
+            do {
+                reference = try parseValueReference()
+            } catch let failure where failure.code == .undefinedVariable {
+                throw error("Unknown callback", code: .unknownFunction)
             }
-            current = export
-            path += ":" + segment
         }
-        guard case .function(let function) = current else {
-            throw error("%\(path) requires a function value", code: .typeError)
+        guard case .function(let function) = reference.value else {
+            throw error("%\(reference.path) requires a function value", code: .typeError)
         }
         return function
     }
@@ -1386,6 +1393,7 @@ fileprivate struct Parser: Sendable {
             }
             return function
         }
+        let referenceStart = position
         let reference: (name: String, scope: Int)
         if position < characters.count, characters[position] == ":" {
             reference = try scopedName()
@@ -1416,23 +1424,23 @@ fileprivate struct Parser: Sendable {
                 named: "toString", kind: .toString, outputs: .fixed(1)
             )
         } else {
-            guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
-                throw error("Unknown function !\(reference.name)", code: .unknownFunction)
-            }
-            var current = value
-            var path = reference.name
-            while position + 1 < characters.count, characters[position] == ":",
-                  isIdentifierStart(characters[position + 1]) {
-                guard case .module(let module) = current else {
-                    throw error("!\(path) is not a module", code: .typeError)
+            let current: Value
+            let path: String
+            if reference.scope != scopeID {
+                guard let value = context.scopes[reference.scope]?.bindings[reference.name] else {
+                    throw error("Unknown function !\(reference.name)", code: .unknownFunction)
                 }
-                position += 1
-                let segment = identifier()
-                guard let export = module.table[segment] else {
-                    throw error("Module \(path) has no export \(segment)", code: .unknownFunction)
+                current = value
+                path = reference.name
+            } else {
+                position = referenceStart
+                do {
+                    let resolved = try parseValueReference()
+                    current = resolved.value
+                    path = resolved.path
+                } catch let failure where failure.code == .undefinedVariable {
+                    throw error(failure.message, code: .unknownFunction)
                 }
-                current = export
-                path += ":" + segment
             }
             guard case .function(let function) = current else {
                 throw error("!\(path) requires a function value", code: .typeError)
@@ -1569,6 +1577,11 @@ fileprivate struct Parser: Sendable {
             throw error("Attach a destination name to storage", code: code)
         }
         let destination = try scopedName()
+        if position + 1 < characters.count,
+           characters[position] == ":",
+           isIdentifierStart(characters[position + 1]) {
+            throw error("Module exports are read-only", code: .invalidDestination)
+        }
         if position + 1 < characters.count, characters[position] == ".",
            isIdentifierStart(characters[position + 1]) {
             throw error("Fields cannot be storage destinations", code: .invalidDestination)
@@ -1581,6 +1594,11 @@ fileprivate struct Parser: Sendable {
 
     mutating func store(consuming: Bool) throws(LanguageError) {
         position += 2
+        let exporting = exportsRuneValues
+            && position < characters.count
+            && characters[position] == ":"
+            && (position + 1 >= characters.count || characters[position + 1] != ":")
+        if exporting { position += 1 }
         let inserting = position < characters.count && characters[position] == "?"
         if inserting {
             position += 1
@@ -1612,6 +1630,10 @@ fileprivate struct Parser: Sendable {
             throw error("Storage needs a value on the stack", code: .stackUnderflow)
         }
         try bind(value, named: reference.name, in: reference.scope)
+        if exporting {
+            exportedNames.insert(reference.name)
+            exportedValues[reference.name] = value
+        }
         if consuming { _ = stack.popLast() }
     }
 
@@ -1867,6 +1889,139 @@ fileprivate struct Parser: Sendable {
         context.scopes[scope]?.bindings[name] = value
     }
 
+    mutating func exportValue(_ value: Value, named name: String) {
+        guard exportsRuneValues else { return }
+        exportedValues[name] = value
+    }
+
+    func importedExportCandidates(named name: String) -> [Value] {
+        var candidates: [Value] = []
+        var seenModules: Set<UUID> = []
+        var currentScope: Int? = scopeID
+        while let scope = currentScope,
+              let lexicalScope = context.scopes[scope] {
+            for value in lexicalScope.bindings.values {
+                guard case .module(let module) = value,
+                      seenModules.insert(module.identity).inserted,
+                      let exported = module.table[name] else {
+                    continue
+                }
+                candidates.append(exported)
+            }
+            currentScope = lexicalScope.parent
+        }
+        return candidates
+    }
+
+    func unqualifiedValue(named name: String) throws(LanguageError) -> Value {
+        if let local = context.scopes[scopeID]?.bindings[name] {
+            return local
+        }
+        if let primitive = LanguageType.primitiveBindings[name] {
+            return primitive
+        }
+        let candidates = importedExportCandidates(named: name)
+        guard candidates.count != 1 else { return candidates[0] }
+        if candidates.count > 1 {
+            throw error("Ambiguous name \(name) from imported runes", code: .nameLookupError)
+        }
+        throw error("Undefined variable \(name)", code: .undefinedVariable)
+    }
+
+    func resolveQualifiedValue(
+        starting value: Value, atPath segments: [String], displayName: String
+    ) throws(LanguageError) -> Value {
+        var current = value
+        var path = displayName
+        for segment in segments {
+            guard case .module(let module) = current else {
+                throw error("\(path) is not a module", code: .typeError)
+            }
+            guard let exported = module.table[segment] else {
+                throw error("Module \(path) has no export \(segment)", code: .unknownFunction)
+            }
+            current = exported
+            path += ":" + segment
+        }
+        return current
+    }
+
+    mutating func parseValueReference() throws(LanguageError) -> (value: Value, path: String) {
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Expected an attached name")
+        }
+        let first = identifier()
+        var segments: [String] = []
+        while position + 1 < characters.count,
+              characters[position] == ":",
+              isIdentifierStart(characters[position + 1]) {
+            position += 1
+            segments.append(identifier())
+        }
+        let value: Value
+        if segments.isEmpty {
+            value = try unqualifiedValue(named: first)
+        } else {
+            guard let module = context.scopes[scopeID]?.bindings[first] else {
+                throw error("Unknown module \(first)", code: .unknownFunction)
+            }
+            value = try resolveQualifiedValue(
+                starting: module, atPath: segments, displayName: first
+            )
+        }
+        return (value, ([first] + segments).joined(separator: ":"))
+    }
+
+    mutating func parseTypeReference() throws(LanguageError)
+        -> (name: String, type: LanguageType) {
+        let reference = try parseValueReference()
+        if case .type(let type) = reference.value { return (reference.path, type) }
+        if case .structType(let definition) = reference.value {
+            return (reference.path, .structure(definition))
+        }
+        throw error("\(reference.path) is not a type", code: .typeError)
+    }
+
+    mutating func parseOptionalTypeReference() throws(LanguageError)
+        -> (name: String, type: LanguageType?) {
+        let start = position
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("A field requires a type")
+        }
+        let first = identifier()
+        let qualified = position + 1 < characters.count
+            && characters[position] == ":"
+            && isIdentifierStart(characters[position + 1])
+        position = start
+        if qualified {
+            let parsed = try parseTypeReference()
+            return (parsed.name, parsed.type)
+        }
+        position = start
+        _ = identifier()
+        if let primitive = LanguageType.primitiveBindings[first] {
+            guard case .type(let type) = primitive else { return (first, nil) }
+            return (first, type)
+        }
+        if let local = context.scopes[scopeID]?.bindings[first] {
+            if case .structType(let definition) = local {
+                return (first, .structure(definition))
+            }
+            return (first, nil)
+        }
+        let candidates = importedExportCandidates(named: first)
+        if candidates.count > 1 {
+            throw error("Ambiguous name \(first) from imported runes", code: .nameLookupError)
+        }
+        if let value = candidates.first {
+            if case .structType(let definition) = value {
+                return (first, .structure(definition))
+            }
+            throw error("\(first) is not a type", code: .typeError)
+        }
+        return (first, nil)
+    }
+
     mutating func scopedName() throws(LanguageError) -> (name: String, scope: Int) {
         var scope = scopeID
         if position < characters.count, characters[position] == ":" {
@@ -2100,7 +2255,8 @@ fileprivate struct Parser: Sendable {
         var child = Parser(
             source: source, stack: [], context: context,
             importBase: file.deletingLastPathComponent(),
-            scopeID: rootScope, allowingFrontmatter: true, debugging: debugging
+            scopeID: rootScope, allowingFrontmatter: true, debugging: debugging,
+            exportsRuneValues: true
         )
         var libraryOutput = ""
         defer {
@@ -2117,10 +2273,10 @@ fileprivate struct Parser: Sendable {
             if child.debugging { try child.executeInstructionDebug(output: &libraryOutput) }
             else { try child.executeInstruction(output: &libraryOutput) }
         }
-        var table: [String: Value] = [:]
+        var table = child.exportedValues
         for exported in child.exportedNames {
             if let value = child.context.scopes[rootScope]?.bindings[exported] {
-                table[exported] = value
+                table[exported] = table[exported] ?? value
             }
         }
         let module = Value.module(ModuleValue(identity: UUID(), name: name, table: table))
@@ -2420,9 +2576,25 @@ fileprivate struct Parser: Sendable {
                 throw error("Expected an attached scoped variable name")
             }
             let name = identifier()
-            if scopeDepth == 0, position < characters.count, characters[position] == "#" {
-                expression = .structConstruction(.reference(name, 0, start),
-                                                 try structInputExpression(depth: depth + 1), start)
+            let isQualified = scopeDepth == 0 && position < characters.count
+                && characters[position] == ":" && position + 1 < characters.count
+                && isIdentifierStart(characters[position + 1])
+            if isQualified {
+                position = start
+                let reference = try parseValueReference()
+                if position < characters.count, characters[position] == "#" {
+                    expression = .structConstruction(
+                        .literal(reference.value, start),
+                        try structInputExpression(depth: depth + 1), start
+                    )
+                } else {
+                    expression = .literal(reference.value, start)
+                }
+            } else if scopeDepth == 0, position < characters.count, characters[position] == "#" {
+                expression = .structConstruction(
+                    .reference(name, 0, start),
+                    try structInputExpression(depth: depth + 1), start
+                )
             } else {
                 expression = .reference(name, scopeDepth, start)
             }
@@ -2473,7 +2645,7 @@ fileprivate struct Parser: Sendable {
                characters[position] == "," || characters[position] == ")" {
                 type = .any
             } else if position < characters.count, isIdentifierStart(characters[position]) {
-                type = try resolveType(named: identifier())
+                type = try parseTypeReference().type
                 skipWhitespace()
                 guard position < characters.count,
                       characters[position] == "," || characters[position] == ")" else {
@@ -2495,13 +2667,6 @@ fileprivate struct Parser: Sendable {
         }
         position += 1
         return ShapeValue(fields: fields)
-    }
-
-    func resolveType(named name: String) throws(LanguageError) -> LanguageType {
-        let value = try variable(named: name)
-        if case .type(let type) = value { return type }
-        if case .structType(let definition) = value { return .structure(definition) }
-        throw error("\(name) is not a type", code: .typeError)
     }
 
     mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -2666,7 +2831,8 @@ fileprivate struct Parser: Sendable {
             instructionStart = start
             let scope: Int
             switch depth {
-            case 0: scope = scopeID
+            case 0:
+                return try unqualifiedValue(named: name)
             case 2: scope = lexicalRoot()
             default:
                 guard let parent = context.scopes[scopeID]?.parent else {
@@ -3052,8 +3218,11 @@ fileprivate struct Parser: Sendable {
         return false
     }
 
-    mutating func structDefinition() throws(LanguageError) -> StructDefinition {
+    mutating func structDefinition() throws(LanguageError)
+        -> (definition: StructDefinition, exported: Bool) {
         position += 2
+        let exported = position < characters.count && characters[position] == ":"
+        if exported { position += 1 }
         guard position < characters.count, isIdentifierStart(characters[position]) else {
             throw error("Attach a name to the struct definition")
         }
@@ -3104,8 +3273,8 @@ fileprivate struct Parser: Sendable {
         while position < characters.count, characters[position] != "}" {
             guard characters[position] == "{" else { throw error("Expected a struct method") }
             let method = try functionDefinition()
-            guard let methodName = method.name, method.exported, method.callback == nil else {
-                throw error("Struct methods require exported definitions without callbacks")
+            guard let methodName = method.name, method.callback == nil else {
+                throw error("Struct methods require named definitions without callbacks")
             }
             if let options = method.options,
                options.contains(where: { option in fields.contains(where: { $0.name == option.name }) }) {
@@ -3127,7 +3296,7 @@ fileprivate struct Parser: Sendable {
             definition.identity,
             sourceURL: ExecutionSession.DebuggerTrace.current?.currentSourceURL
         )
-        return definition
+        return (definition, exported)
     }
 
     mutating func methodOptionContract() throws(LanguageError) -> [StructOption] {
@@ -3231,16 +3400,9 @@ fileprivate struct Parser: Sendable {
             guard position < characters.count, isIdentifierStart(characters[position]) else {
                 throw error("A field requires a type")
             }
-            let typeName = identifier()
-            let type: LanguageType?
-            if case .type(let primitive) = LanguageType.primitiveBindings[typeName] {
-                type = primitive
-            } else if case .structType(let definition)? =
-                        context.scopes[scopeID]?.bindings[typeName] {
-                type = .structure(definition)
-            } else {
-                type = nil
-            }
+            let resolvedType = try parseOptionalTypeReference()
+            let typeName = resolvedType.name
+            let type: LanguageType? = resolvedType.type
             var defaultValue: FunctionBody?
             if position < characters.count, characters[position] == "~" {
                 optional = true
@@ -3334,8 +3496,36 @@ fileprivate struct Parser: Sendable {
             end += 1
         }
         let name = String(characters[(position + 1)..<end])
-        guard name != "print", end == characters.count || characters[end] != ":" else { return .notFound }
-        let binding = context.scopes[scopeID]?.bindings[name]
+        guard name != "print" else { return .notFound }
+        let qualified = end < characters.count && characters[end] == ":"
+        let binding: Value?
+        if qualified {
+            let callStart = position
+            position += 1
+            do {
+                let resolved = try parseValueReference()
+                guard case .structType = resolved.value else {
+                    position = callStart
+                    return .notFound
+                }
+                binding = resolved.value
+                end = position
+            } catch {
+                position = callStart
+                throw error
+            }
+        } else if let local = context.scopes[scopeID]?.bindings[name] {
+            binding = local
+        } else {
+            let candidates = importedExportCandidates(named: name).filter {
+                if case .structType = $0 { return true }
+                return false
+            }
+            if candidates.count > 1 {
+                throw error("Ambiguous name \(name) from imported runes", code: .nameLookupError)
+            }
+            binding = candidates.first
+        }
         let definition: StructDefinition
         let method: StructMethod?
         if let receiver {
@@ -3350,13 +3540,14 @@ fileprivate struct Parser: Sendable {
         } else {
             guard binding == nil else { return .notFound }
             if case .structure(let instance) = stack.last,
-               let found = instance.definition.methods[name] {
+               let found = instance.definition.methods[name], found.isPublic {
                 definition = instance.definition
                 method = found
             } else {
                 let candidates = (context.scopes[scopeID]?.bindings.values ?? Dictionary<String, Value>().values)
                     .compactMap { value -> StructDefinition? in
-                        guard case .structType(let candidate) = value, candidate.methods[name] != nil else {
+                        guard case .structType(let candidate) = value,
+                              candidate.methods[name]?.isPublic == true else {
                             return nil
                         }
                         return candidate

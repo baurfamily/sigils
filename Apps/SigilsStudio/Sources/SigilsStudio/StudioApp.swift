@@ -1148,6 +1148,7 @@ struct ProjectNavigator: NSViewRepresentable {
         var expandedPaths: Set<String> = []
         var menuEntry: ProjectEntry?
         private var renamingURL: URL?
+        private var renamingIsDirectory = false
         private var handledRenameRequest: URL?
 
         init(view: ProjectNavigator) {
@@ -1215,6 +1216,17 @@ struct ProjectNavigator: NSViewRepresentable {
             select((outline.item(atRow: outline.selectedRow) as? ProjectEntry)?.url)
         }
 
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            guard let url = renamingURL,
+                  !renamingIsDirectory,
+                  let field = notification.object as? NSTextField,
+                  field.stringValue == url.lastPathComponent,
+                  let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else {
+                return
+            }
+            editor.selectedRange = Self.basenameSelectionRange(for: field.stringValue)
+        }
+
         func outlineView(
             _ outlineView: NSOutlineView,
             shouldEdit tableColumn: NSTableColumn?,
@@ -1243,6 +1255,7 @@ struct ProjectNavigator: NSViewRepresentable {
             guard let url = renamingURL else { return }
             let oldName = url.lastPathComponent
             renamingURL = nil
+            renamingIsDirectory = false
             guard let field = object.object as? NSTextField else { return }
             field.isEditable = false
             field.isSelectable = false
@@ -1484,27 +1497,28 @@ struct ProjectNavigator: NSViewRepresentable {
                 field.isEditable = true
                 field.isSelectable = true
                 renamingURL = url
+                renamingIsDirectory = entry.children != nil
                 outline.window?.makeFirstResponder(outline)
                 outline.editColumn(0, row: row, with: nil, select: true)
-                if entry.children == nil,
-                   let editor = outline.currentEditor() as? NSTextView {
-                    let name = entry.url.lastPathComponent
-                    let extensionLength = knownExtensionLength(for: name)
-                    editor.selectedRange = NSRange(
-                        location: 0,
-                        length: max(0, (name as NSString).length - extensionLength)
-                    )
-                }
             }
         }
 
-        private func knownExtensionLength(for name: String) -> Int {
-            for suffix in ["spec.yaml", "spec.yml", "sigils", "rune"] {
+        static func basenameSelectionRange(for name: String) -> NSRange {
+            let length = (name as NSString).length
+            var extensionLength = 0
+            for suffix in ["spec.yaml", "spec.yml"] {
                 if name.lowercased().hasSuffix(".\(suffix)") {
-                    return (suffix as NSString).length + 1
+                    extensionLength = (suffix as NSString).length + 1
+                    break
                 }
             }
-            return 0
+            if extensionLength == 0 {
+                let pathExtension = URL(fileURLWithPath: name).pathExtension
+                extensionLength = pathExtension.isEmpty
+                    ? 0
+                    : (pathExtension as NSString).length + 1
+            }
+            return NSRange(location: 0, length: max(0, length - extensionLength))
         }
 
         func toggle(_ entry: ProjectEntry, in outline: NSOutlineView) {

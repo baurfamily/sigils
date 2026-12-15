@@ -152,6 +152,25 @@ private func descendants(of view: NSView) -> [NSView] {
     #expect(workspace.renameRequest == nil)
 }
 
+@Test @MainActor func navigatorRenameSelectionExcludesFileExtensions() {
+    #expect(
+        ProjectNavigator.Coordinator.basenameSelectionRange(for: "order-system.sigils")
+            == NSRange(location: 0, length: 12)
+    )
+    #expect(
+        ProjectNavigator.Coordinator.basenameSelectionRange(for: "ordering.rune")
+            == NSRange(location: 0, length: 8)
+    )
+    #expect(
+        ProjectNavigator.Coordinator.basenameSelectionRange(for: "behavior.spec.yml")
+            == NSRange(location: 0, length: 8)
+    )
+    #expect(
+        ProjectNavigator.Coordinator.basenameSelectionRange(for: "README")
+            == NSRange(location: 0, length: 6)
+    )
+}
+
 @Test @MainActor func runtimeInspectorHasStackAndOutputHeadings() async throws {
     let workspace = WorkspaceModel()
     let window = NSWindow(

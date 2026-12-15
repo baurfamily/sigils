@@ -1328,19 +1328,19 @@ struct ProjectNavigator: NSViewRepresentable {
 
         private func addCreateItems(to menu: NSMenu) {
             menu.addItem(
-                withTitle: "New Sigils File Here",
+                withTitle: "New Sigils File",
                 action: #selector(newSigilsMenuEntry(_:)), keyEquivalent: ""
             ).target = self
             menu.addItem(
-                withTitle: "New Rune File Here",
+                withTitle: "New Rune File",
                 action: #selector(newRuneMenuEntry(_:)), keyEquivalent: ""
             ).target = self
             menu.addItem(
-                withTitle: "New Spec File Here",
+                withTitle: "New Spec File",
                 action: #selector(newSpecMenuEntry(_:)), keyEquivalent: ""
             ).target = self
             menu.addItem(
-                withTitle: "New Folder Here",
+                withTitle: "New Folder",
                 action: #selector(newFolderMenuEntry(_:)), keyEquivalent: ""
             ).target = self
         }
@@ -1486,7 +1486,25 @@ struct ProjectNavigator: NSViewRepresentable {
                 renamingURL = url
                 outline.window?.makeFirstResponder(outline)
                 outline.editColumn(0, row: row, with: nil, select: true)
+                if entry.children == nil,
+                   let editor = outline.currentEditor() as? NSTextView {
+                    let name = entry.url.lastPathComponent
+                    let extensionLength = knownExtensionLength(for: name)
+                    editor.selectedRange = NSRange(
+                        location: 0,
+                        length: max(0, (name as NSString).length - extensionLength)
+                    )
+                }
             }
+        }
+
+        private func knownExtensionLength(for name: String) -> Int {
+            for suffix in ["spec.yaml", "spec.yml", "sigils", "rune"] {
+                if name.lowercased().hasSuffix(".\(suffix)") {
+                    return (suffix as NSString).length + 1
+                }
+            }
+            return 0
         }
 
         func toggle(_ entry: ProjectEntry, in outline: NSOutlineView) {

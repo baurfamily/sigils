@@ -270,7 +270,7 @@ it creates `name copy`, `name copy 2`, and so on in the same directory, copying
 folders recursively.
 
 Right-clicking a folder or the navigator background additionally exposes New
-Sigils File Here, New Rune File Here, New Spec File Here, and New Folder Here.
+Sigils File, New Rune File, New Spec File, and New Folder.
 Right-clicking a file exposes creation commands targeting its containing
 folder.
 

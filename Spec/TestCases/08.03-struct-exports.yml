@@ -247,6 +247,21 @@ code: |
 output:
 stack: [{"struct:OrderParser": {pattern: "orders"}}]
 ---
+name: a same-named child module does not hide its exported struct
+confidence: low
+commentary: |
+  A module binding may have the same name as its exported struct. In a type
+  context, the same-named struct export is selected; in an ordinary value
+  context the module binding remains available.
+files:
+  ordering/Order.rune: |
+    {#:Order<#(number:integer)}
+code: |
+  &ordering
+  Order#(number: 7)
+output:
+stack: [{"struct:Order": {number: 7}}]
+---
 name: a local struct binding wins over an imported export
 confidence: low
 commentary: |

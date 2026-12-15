@@ -171,6 +171,69 @@ code: |
 output:
 stack: [10, 15]
 ---
+name: a same-named module export supplies a bare call
+confidence: low
+commentary: |
+  In callable context, a module is not itself a valid target. If a module
+  contains an exported function with the same name, that function is selected.
+files:
+  double.rune: |
+    {:double<1 2 * }>1
+code: |
+  &double
+  5 !double
+output:
+stack: [10]
+---
+name: a same-named nested module export supplies a bare call
+confidence: low
+files:
+  utilities/double.rune: |
+    {:double<1 2 * }>1
+code: |
+  &utilities
+  5 !double
+output:
+stack: [10]
+---
+name: a same-named module export supplies a callback
+confidence: low
+files:
+  double.rune: |
+    {:double<1 2 * }>1
+code: |
+  &double
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply%double
+output:
+stack: [10]
+---
+name: a local callable still wins over a same-named module export
+confidence: low
+files:
+  double.rune: |
+    {:double<1 2 * }>1
+code: |
+  &double
+  {double<1 3 * }>1
+  5 !double
+output:
+stack: [15]
+---
+name: same-named callable exports remain ambiguous without qualification
+confidence: low
+files:
+  first/double.rune: |
+    {:double<1 2 * }>1
+  second/double.rune: |
+    {:double<1 3 * }>1
+code: |
+  &first
+  &second
+  5 !double
+error: name-lookup-error
+stack: [5]
+---
 name: local library functions are invisible to the importer
 confidence: high
 commentary: |

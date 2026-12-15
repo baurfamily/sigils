@@ -924,7 +924,10 @@ fileprivate struct Parser: Sendable {
             } else if isIdentifierStart(characters[position]) {
                 let start = position
                 let reference = try parseValueReference()
-                let value = reference.value
+                let value = sameNamedTypeExport(
+                    of: reference.value,
+                    named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
+                ) ?? reference.value
                 if position < characters.count, characters[position] == "#",
                    case .structType = value {
                     let input = try structInputExpression(depth: 0)
@@ -1383,7 +1386,11 @@ fileprivate struct Parser: Sendable {
                 throw error("Unknown callback", code: .unknownFunction)
             }
         }
-        guard case .function(let function) = reference.value else {
+        let callable = sameNamedFunctionExport(
+            of: reference.value,
+            named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
+        ) ?? reference.value
+        guard case .function(let function) = callable else {
             throw error("%\(reference.path) requires a function value", code: .typeError)
         }
         return function
@@ -1460,7 +1467,11 @@ fileprivate struct Parser: Sendable {
                 position = referenceStart
                 do {
                     let resolved = try parseValueReference()
-                    current = resolved.value
+                    current = sameNamedFunctionExport(
+                        of: resolved.value,
+                        named: resolved.path.split(separator: ":").last.map(String.init)
+                            ?? resolved.path
+                    ) ?? resolved.value
                     path = resolved.path
                 } catch let failure where failure.code == .undefinedVariable {
                     throw error(failure.message, code: .unknownFunction)
@@ -2011,8 +2022,10 @@ fileprivate struct Parser: Sendable {
     mutating func parseTypeReference() throws(LanguageError)
         -> (name: String, type: LanguageType) {
         let reference = try parseValueReference()
-        if case .type(let type) = reference.value { return (reference.path, type) }
-        if case .structType(let definition) = reference.value {
+        let value = sameNamedTypeExport(of: reference.value, named: reference.path)
+            ?? reference.value
+        if case .type(let type) = value { return (reference.path, type) }
+        if case .structType(let definition) = value {
             return (reference.path, .structure(definition))
         }
         throw error("\(reference.path) is not a type", code: .typeError)
@@ -2040,11 +2053,13 @@ fileprivate struct Parser: Sendable {
             return (first, type)
         }
         if let local = context.scopes[scopeID]?.bindings[first] {
-            if case .structType(let definition) = local {
+            let value = sameNamedTypeExport(of: local, named: first) ?? local
+            if case .structType(let definition) = value {
                 return (first, .structure(definition))
             }
             return (first, nil)
         }
+
         let candidates = importedExportCandidates(named: first)
         if candidates.count > 1 {
             throw error("Ambiguous name \(first) from imported runes", code: .nameLookupError)
@@ -2056,6 +2071,21 @@ fileprivate struct Parser: Sendable {
             throw error("\(first) is not a type", code: .typeError)
         }
         return (first, nil)
+    }
+
+    func sameNamedTypeExport(of value: Value, named name: String) -> Value? {
+        guard case .module(let module) = value,
+              let exported = module.table[name] else { return nil }
+        if case .structType = exported { return exported }
+        if case .type = exported { return exported }
+        return nil
+    }
+
+    func sameNamedFunctionExport(of value: Value, named name: String) -> Value? {
+        guard case .module(let module) = value,
+              let exported = module.table[name],
+              case .function = exported else { return nil }
+        return exported
     }
 
     mutating func scopedName() throws(LanguageError) -> (name: String, scope: Int) {

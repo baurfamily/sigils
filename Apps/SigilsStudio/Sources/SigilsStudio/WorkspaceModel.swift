@@ -575,10 +575,15 @@ final class WorkspaceModel: ObservableObject {
         )
         document.position = CodeEditor.Position(
             selections: [NSRange(location: location, length: 0)],
-            verticalScrollPosition: 0
+            verticalScrollPosition: diagnosticScrollOffset(for: line)
         )
         activeID = document.id
         persistWorkspace()
+    }
+
+    func diagnosticScrollOffset(for line: Int) -> Double {
+        let lineHeight = editorFontSize * 1.35
+        return max(0, (Double(line - 1) * lineHeight) - (lineHeight * 3))
     }
 
     private func locationOffset(line: Int, column: Int, in text: String) -> Int {

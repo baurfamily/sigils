@@ -193,6 +193,15 @@ import Testing
     let document = try #require(workspace.activeDocument)
     #expect(document.id == broken.standardizedFileURL)
     #expect(document.position.selections.first == NSRange(location: 10, length: 0))
+    #expect(document.position.verticalScrollPosition == 0)
+
+    document.text = String(repeating: "line\n", count: 30)
+    let deepResult = ScriptRun.snapshot(
+        stack: [], output: "", diagnostic: "deep error",
+        diagnosticURL: broken, diagnosticLine: 28, diagnosticColumn: 1
+    )
+    workspace.navigateToDiagnostic(deepResult)
+    #expect(document.position.verticalScrollPosition > 0)
 }
 
 @Test @MainActor func workspaceTracksDebugCursorAndInvalidatesAfterEdits() async throws {

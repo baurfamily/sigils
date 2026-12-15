@@ -426,7 +426,9 @@ final class WorkspaceModel: ObservableObject {
         let source = document.text
         let importRoot = url.deletingLastPathComponent()
         let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
-        let runtime = StudioRuntime(importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+        let runtime = StudioRuntime(
+            importRoot: importRoot, sourceURL: url, allowsFrontmatter: allowsFrontmatter
+        )
         let io = StudioRunIO(
             output: { [weak self] output in
                 Task { @MainActor in self?.appendRunOutput(output) }
@@ -710,6 +712,7 @@ final class WorkspaceModel: ObservableObject {
         guard let lastRun, !isConsoleRunning, !isRunning else { return }
         let runtime = StudioRuntime(
             importRoot: lastRun.url.deletingLastPathComponent(),
+            sourceURL: lastRun.url,
             allowsFrontmatter: lastRun.url.pathExtension.lowercased() == "rune"
         )
         self.runtime = runtime

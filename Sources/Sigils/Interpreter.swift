@@ -140,9 +140,23 @@ public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible 
     public let line: Int
     public let column: Int
     public let message: String
+    public let sourceURL: URL?
+
+    public init(
+        code: ErrorCode, line: Int, column: Int, message: String, sourceURL: URL? = nil
+    ) {
+        self.code = code
+        self.line = line
+        self.column = column
+        self.message = message
+        self.sourceURL = sourceURL
+    }
 
     public var description: String {
-        "\(line):\(column): \(code.rawValue): \(message)"
+        if let sourceURL {
+            return "\(sourceURL.path):\(line):\(column): \(code.rawValue): \(message)"
+        }
+        return "\(line):\(column): \(code.rawValue): \(message)"
     }
 }
 
@@ -170,6 +184,7 @@ public struct Interpreter {
     /// Base directory for resolving relative imports; nil resolves against
     /// the process working directory. See Spec/imports.md.
     public var importRoot: URL?
+    public var sourceURL: URL?
     /// Allows rune YAML frontmatter; file-based CLI execution enables it for
     /// `.rune` inputs. Imports enable it independently.
     public var allowsFrontmatter = false
@@ -200,7 +215,7 @@ public struct Interpreter {
         context.standardIO.isInputCancelled = standardInputCancellation
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
-            allowsFrontmatter: allowsFrontmatter
+            sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
         )
         while !session.isFinished { _ = session.step() }
         stack = session.stack
@@ -349,7 +364,7 @@ public struct ExecutionSession: Sendable {
             var context = FunctionContext()
             var parser = Parser(
                 source: source, stack: [], context: context,
-                importBase: importRoot,
+                importBase: importRoot, sourceURL: sourceURL,
                 allowingFrontmatter: allowsFrontmatter, debugging: true
             )
             var output = ""
@@ -538,21 +553,22 @@ public struct ExecutionSession: Sendable {
     public var diagnostics: String { parser.context.diagnostics }
 
     public init(
-        source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
+        source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
+        allowsFrontmatter: Bool = false
     ) {
         self.init(
             source: source, stack: [], context: FunctionContext(),
-            importRoot: importRoot, allowsFrontmatter: allowsFrontmatter
+            importRoot: importRoot, sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
         )
     }
 
     fileprivate init(
         source: String, stack: [Value], context: FunctionContext, importRoot: URL? = nil,
-        allowsFrontmatter: Bool = false
+        sourceURL: URL? = nil, allowsFrontmatter: Bool = false
     ) {
         parser = Parser(
             source: source, stack: stack, context: context, importBase: importRoot,
-            allowingFrontmatter: allowsFrontmatter
+            sourceURL: sourceURL, allowingFrontmatter: allowsFrontmatter
         )
     }
 
@@ -676,6 +692,7 @@ fileprivate struct Parser: Sendable {
     /// Directory this source resolves relative imports against; nil means the
     /// process working directory (REPL and STDIN programs).
     let importBase: URL?
+    let sourceURL: URL?
     let lexicalError: LanguageError?
     /// Names bound at this parser's scope by export-marked definitions.
     var exportedNames: Set<String> = []
@@ -694,7 +711,7 @@ fileprivate struct Parser: Sendable {
 
     init(
         source: String, stack: [Value], context: FunctionContext,
-        importBase: URL? = nil, scopeID: Int = 0,
+        importBase: URL? = nil, sourceURL: URL? = nil, scopeID: Int = 0,
         allowingFrontmatter: Bool = false, debugging: Bool = false,
         exportsRuneValues: Bool = false
     ) {
@@ -702,10 +719,16 @@ fileprivate struct Parser: Sendable {
         characters = sanitized.characters
         locations = sanitized.locations
         self.debugging = debugging
-        lexicalError = sanitized.error
+        lexicalError = sanitized.error.map {
+            LanguageError(
+                code: $0.code, line: $0.line, column: $0.column,
+                message: $0.message, sourceURL: sourceURL
+            )
+        }
         self.stack = EvaluationStack(stack)
         self.context = context
         self.importBase = importBase
+        self.sourceURL = sourceURL
         self.scopeID = scopeID
         self.exportsRuneValues = exportsRuneValues
     }
@@ -723,6 +746,7 @@ fileprivate struct Parser: Sendable {
         self.scopeID = scopeID
         self.debugging = debugging
         exportsRuneValues = false
+        sourceURL = body.sourceURL
     }
 
     var nextPosition: Int? {
@@ -2266,7 +2290,7 @@ fileprivate struct Parser: Sendable {
         let rootScope = context.makeScope(bindings: [:], parent: nil)
         var child = Parser(
             source: source, stack: [], context: context,
-            importBase: file.deletingLastPathComponent(),
+            importBase: file.deletingLastPathComponent(), sourceURL: file,
             scopeID: rootScope, allowingFrontmatter: true, debugging: debugging,
             exportsRuneValues: true
         )
@@ -3463,7 +3487,8 @@ fileprivate struct Parser: Sendable {
 
     func body(from start: Int, to end: Int) -> FunctionBody {
         FunctionBody(characters: Array(characters[start..<end]),
-                     locations: Array(locations[start...end]), base: importBase)
+                     locations: Array(locations[start...end]), base: importBase,
+                     sourceURL: sourceURL)
     }
 
     mutating func constructAttachedStruct(named name: String) throws(LanguageError) {
@@ -4003,7 +4028,7 @@ fileprivate struct Parser: Sendable {
             callback: callback,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd]),
-                               base: importBase),
+                               base: importBase, sourceURL: sourceURL),
             captured: variables, parentScope: scopeID
         )
         ExecutionSession.DebuggerTrace.current?.register(
@@ -5055,6 +5080,9 @@ fileprivate struct Parser: Sendable {
 
     func error(_ message: String, code: ErrorCode = .syntaxError) -> LanguageError {
         let location = locations[instructionStart]
-        return LanguageError(code: code, line: location.line, column: location.column, message: message)
+        return LanguageError(
+            code: code, line: location.line, column: location.column,
+            message: message, sourceURL: sourceURL
+        )
     }
 }

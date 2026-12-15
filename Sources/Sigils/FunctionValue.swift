@@ -86,6 +86,8 @@ internal struct FunctionBody: Sendable {
     /// Directory of the defining source file; relative imports in the body
     /// resolve against it.
     var base: URL? = nil
+    /// File that supplied this body, for runtime diagnostics.
+    var sourceURL: URL? = nil
 }
 
 /// A library's opaque export table, bound under the library name or an alias.

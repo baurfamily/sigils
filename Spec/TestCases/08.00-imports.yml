@@ -200,6 +200,22 @@ files:
     {helper<1 1 + }>1
     {:bump_twice<1 !helper !helper }>1
 ---
+name: imported function errors identify the defining rune
+confidence: low
+commentary: |
+  A runtime error raised while invoking an imported function reports the
+  defining rune path with its line and column. The main program location is
+  not substituted for the function body.
+files:
+  broken.rune: |
+    {:run<0 !missing }>1
+code: |
+  &broken
+  !broken:run
+error: unknown-function
+error-source: broken.rune
+stack: []
+---
 name: struct methods share live bindings in their defining rune
 confidence: medium
 commentary: |

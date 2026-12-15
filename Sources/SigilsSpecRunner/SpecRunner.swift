@@ -78,6 +78,14 @@ public enum SpecRunner {
                         "error expected \(spec.error?.rawValue ?? "none"), got \(execution.error?.description ?? "none")"
                     )
                 }
+                if let expectedSource = spec.errorSource {
+                    let actualSource = execution.error?.sourceURL?.path ?? ""
+                    if !actualSource.hasSuffix(expectedSource) {
+                        differences.append(
+                            "error source expected \(String(reflecting: expectedSource)), got \(String(reflecting: actualSource))"
+                        )
+                    }
+                }
                 let actualOutput = spec.exactOutput ? output : removingFinalNewline(output)
                 if let expected = spec.output {
                     let expectedOutput = spec.exactOutput ? expected : removingFinalNewline(expected)
@@ -129,6 +137,7 @@ public enum SpecRunner {
         let files: [String: String]
         let stdin: String
         let standardError: String?
+        let errorSource: String?
     }
 
     private enum Confidence: String {
@@ -224,7 +233,7 @@ public enum SpecRunner {
         guard let mapping = node.mapping else { throw invalid("Case must be a mapping") }
         let allowed: Set<String> = [
             "name", "code", "output", "stack", "commentary", "confidence", "error", "files",
-            "stdin", "stderr",
+            "stdin", "stderr", "error-source",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -302,12 +311,19 @@ public enum SpecRunner {
             }
             standardError = node.tag == Tag(.null) ? "" : node.string
         } else { standardError = nil }
+        let errorSource: String?
+        if let node = node["error-source"] {
+            guard node.tag == Tag(.str), let text = node.string, !text.isEmpty else {
+                throw invalid("error-source must be a nonempty string")
+            }
+            errorSource = text
+        } else { errorSource = nil }
         let style = node["output"]?.scalar?.style
         return Case(
             name: nameText, code: source, output: outputText,
             exactOutput: style == .literal || style == .folded, stack: stack,
             error: expectedError, confidence: confidence, files: files,
-            stdin: stdin, standardError: standardError
+            stdin: stdin, standardError: standardError, errorSource: errorSource
         )
     }
 

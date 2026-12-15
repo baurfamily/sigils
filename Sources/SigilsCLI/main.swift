@@ -22,7 +22,8 @@ func writeOutput(_ message: String) {
 }
 
 func runSource(
-    _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false,
+    _ source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
+    allowsFrontmatter: Bool = false,
     standardInput: String = "", interactive: Bool = false
 ) throws {
     if allowsFrontmatter {
@@ -34,6 +35,7 @@ func runSource(
     }
     var interpreter = Interpreter()
     interpreter.importRoot = importRoot
+    interpreter.sourceURL = sourceURL
     interpreter.allowsFrontmatter = allowsFrontmatter
     interpreter.standardInput = standardInput
     if interactive {
@@ -191,6 +193,7 @@ func runFile(_ path: String) throws {
         try runSource(
             String(contentsOf: file, encoding: .utf8),
             importRoot: file.deletingLastPathComponent(),
+            sourceURL: file.standardizedFileURL,
             allowsFrontmatter: file.pathExtension.lowercased() == "rune",
             standardInput: standardInputIsTerminal() ? "" : readStandardInput(),
             interactive: standardInputIsTerminal()

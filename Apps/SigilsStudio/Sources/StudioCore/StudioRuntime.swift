@@ -5,8 +5,9 @@ public actor StudioRuntime {
     private var interpreter = Interpreter()
     private let allowsFrontmatter: Bool
 
-    public init(importRoot: URL, allowsFrontmatter: Bool = false) {
+    public init(importRoot: URL, sourceURL: URL? = nil, allowsFrontmatter: Bool = false) {
         interpreter.importRoot = importRoot
+        interpreter.sourceURL = sourceURL
         interpreter.allowsFrontmatter = allowsFrontmatter
         self.allowsFrontmatter = allowsFrontmatter
     }
@@ -16,6 +17,7 @@ public actor StudioRuntime {
     ) -> ScriptRun {
         var freshInterpreter = Interpreter()
         freshInterpreter.importRoot = interpreter.importRoot
+        freshInterpreter.sourceURL = interpreter.sourceURL
         freshInterpreter.allowsFrontmatter = allowsFrontmatter
         freshInterpreter.standardInput = standardInput
         freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }

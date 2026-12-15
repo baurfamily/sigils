@@ -619,20 +619,22 @@ struct WorkspaceView: View {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
                                 if let diagnostic = result.diagnostic {
-                                    Button {
-                                        workspace.navigateToDiagnostic(result)
-                                    } label: {
-                                        Label(
-                                            diagnostic,
-                                            systemImage: "exclamationmark.triangle.fill"
-                                        )
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                        Text(diagnostic)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        if result.diagnosticURL != nil {
+                                            Button {
+                                                workspace.navigateToDiagnostic(result)
+                                            } label: {
+                                                Image(systemName: "arrow.up.forward.app")
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .help("Open diagnostic location")
+                                        }
                                     }
-                                    .buttonStyle(.link)
                                     .foregroundStyle(.red)
-                                    .disabled(result.diagnosticURL == nil)
-                                    .help(result.diagnosticURL == nil
-                                        ? diagnostic
-                                        : "Open diagnostic location")
                                 }
                                 if result.output.isEmpty,
                                    result.standardError.isEmpty,

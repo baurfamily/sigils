@@ -376,3 +376,149 @@ import Testing
     workspace = WorkspaceModel()
     #expect(workspace.editorFontSize == 14)
 }
+
+@Test @MainActor func workspaceCreatesUntitledDocumentsWithFormatTemplates() throws {
+    let workspace = WorkspaceModel()
+    let existingIDs = Set(workspace.documents.map(\.id))
+    workspace.newUntitledSigilsFile()
+    let sigils = try #require(workspace.activeDocument)
+    #expect(sigils.url == nil)
+    #expect(sigils.isDirty)
+    #expect(sigils.text == "")
+
+    workspace.newUntitledRuneFile()
+    let rune = try #require(workspace.activeDocument)
+    #expect(rune.displayName == "Untitled")
+    #expect(rune.format == .rune)
+    #expect(rune.text.contains("description: Describe this rune."))
+    #expect(rune.text.contains("{:identity<1"))
+
+    workspace.newUntitledSpecFile()
+    let spec = try #require(workspace.activeDocument)
+    #expect(spec.format == .spec)
+    #expect(spec.text.contains("commentary: |"))
+    #expect(spec.text.contains("stack: [3]"))
+    #expect(Set(workspace.documents.map(\.id)).subtracting(existingIDs).count == 3)
+}
+
+@Test @MainActor func workspaceSaveAsRetargetsUntitledDocumentAndFormat() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.newUntitledRuneFile()
+    let document = try #require(workspace.activeDocument)
+    let stableID = document.id
+    let selection = document.position
+    let text = document.text
+    let destination = directory.appendingPathComponent("library.sigils")
+
+    #expect(workspace.saveAs(document, to: destination, format: .rune))
+    #expect(document.id == stableID)
+    #expect(document.url == directory.appendingPathComponent("library.rune"))
+    #expect(document.format == .rune)
+    #expect(document.text == text)
+    #expect(document.position == selection)
+    #expect(!document.isDirty)
+    #expect(workspace.activeDocument === document)
+}
+
+@Test @MainActor func workspaceFormatSelectionReplacesCompoundSpecExtension() throws {
+    let document = try OpenDocument(
+        url: URL(fileURLWithPath: "/example.spec.yaml"),
+        data: Data("name: example".utf8)
+    )
+    let url = StudioDocumentFormat.sigils.replacingExtension(in: document.url!)
+    #expect(url.lastPathComponent == "example.sigils")
+}
+
+@Test @MainActor func workspaceRunsNewRuneTemplate() async throws {
+    let workspace = WorkspaceModel()
+    workspace.newUntitledRuneFile()
+    #expect(workspace.canRun)
+    workspace.runActive()
+    while workspace.isRunning { await Task.yield() }
+    #expect(workspace.lastRun?.result.diagnostic == nil)
+}
+
+@Test @MainActor func workspaceCreatesAndRenamesProjectItemsWithOpenDirtyState() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+
+    workspace.newRuneFileInProject()
+    let document = try #require(workspace.activeDocument)
+    let original = try #require(document.url)
+    #expect(original.lastPathComponent == "Untitled.rune")
+    #expect(!document.isDirty)
+    document.text += "\n// edited"
+    #expect(document.isDirty)
+    #expect(workspace.renameItem(original, to: "library.rune"))
+    #expect(document.url == directory.appendingPathComponent("library.rune"))
+    #expect(document.isDirty)
+    #expect(workspace.activeDocument === document)
+    #expect(workspace.renameRequest == nil)
+
+    let folder = directory.appendingPathComponent("Library")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(workspace.moveItem(
+        directory.appendingPathComponent("library.rune"), to: folder
+    ))
+    #expect(document.url == folder.appendingPathComponent("library.rune"))
+    #expect(document.text.hasSuffix("// edited"))
+    #expect(document.isDirty)
+}
+
+@Test @MainActor func workspaceRetargetsOpenDocumentsWhenRenamingFolders() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let source = directory.appendingPathComponent("Sources")
+    try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = source.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.renameItem(source, to: "Library"))
+    #expect(document.url == directory.appendingPathComponent("Library/main.sigils"))
+    #expect(document.text == "2")
+    #expect(document.isDirty)
+}
+
+@Test @MainActor func workspaceRunsProjectSpecsAndReportsResults() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.newSpecFileInProject()
+    while workspace.isIndexing { await Task.yield() }
+
+    workspace.runProjectTests()
+    while workspace.isTesting { await Task.yield() }
+
+    #expect(workspace.consoleMode == .tests)
+    #expect(workspace.testReport?.passed == 1)
+    #expect(workspace.testReport?.failed == 0)
+    #expect(workspace.testTranscript.contains("1 passed, 0 failed"))
+    #expect(workspace.lastRun == nil)
+}
+
+@Test @MainActor func workspaceReportsProjectsWithoutSpecs() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.runProjectTests()
+    while workspace.isTesting { await Task.yield() }
+    #expect(workspace.testReport == nil)
+    #expect(workspace.testTranscript.lowercased().contains("no yaml spec files found"))
+    #expect(workspace.error != nil)
+}

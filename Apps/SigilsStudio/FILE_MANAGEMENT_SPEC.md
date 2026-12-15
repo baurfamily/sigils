@@ -57,13 +57,10 @@ The File menu provides:
 
 | Command | Shortcut | Enabled when |
 | --- | --- | --- |
-| New Sigils File | Command-N | Always |
-| New Rune File | Shift-Command-N | Always |
-| New Spec File | Option-Command-N | Always |
-| New Sigils File in Project... | none | A project is open |
-| New Rune File in Project... | none | A project is open |
-| New Spec File in Project... | none | A project is open |
-| New Folder in Project... | none | A project is open |
+| New → Sigils File | Command-N | A project is open |
+| New → Rune File | Shift-Command-N | A project is open |
+| New → Spec File | Option-Command-N | A project is open |
+| New → Folder | none | A project is open |
 | Open Project... | Command-O | Always |
 | Save | Command-S | A file-backed or untitled document is active |
 | Save As... | Shift-Command-S | A document is active |
@@ -73,17 +70,11 @@ The File menu provides:
 Menu availability follows the same model actions as toolbar and navigator
 commands; each surface must not expose a second, inconsistent behavior.
 
-New Sigils File creates an untitled, unsaved document whose display name is
-`Untitled`, `Untitled 2`, and so on. It starts with empty text and `.sigils`
-language behavior. Save opens a native save panel and defaults the filename to
-`Untitled.sigils`.
-
-New Rune File follows the same behavior for an untitled `.rune` document and
-defaults the filename to `Untitled.rune`. A rune-backed or untitled-rune
-document receives rune-specific execution behavior, including frontmatter.
-
-New Spec File creates an untitled YAML specification document and defaults the
-filename to `Untitled.spec.yml`.
+The New submenu creates directly in the project navigator's current context.
+File and folder commands always require an open project. If a folder is
+selected, it is the destination; otherwise a selected file's containing folder
+or the project root is used. The commands therefore create physical files
+immediately and retain the inline rename behavior described below.
 
 Save As opens the save panel for any active document and retargets that
 document to the selected destination after a successful save. The format
@@ -94,13 +85,13 @@ format retargets all extension-derived document behavior to the new format.
 
 ## Project-relative creation
 
-The project navigator provides a plus button with New Sigils File Here, New
-Rune File Here, New Spec File Here, and New Folder Here. The same commands are
-available in the navigator background and folder context menus. If a folder is
-selected, it is the destination. If a file is selected, the containing folder
-is the destination. With no item selected, the project root is the destination.
+The project navigator provides a plus button with Sigils File, Rune File, Spec
+File, and Folder. The same commands are available in the navigator background
+and folder context menus. If a folder is selected, it is the destination. If a
+file is selected, the containing folder is the destination. With no item
+selected, the project root is the destination.
 
-New Sigils File Here:
+Sigils File:
 
 1. creates an empty physical file in the destination;
 2. uses `Untitled.sigils`, adding ` 2`, ` 3`, and so on until the name is
@@ -110,9 +101,9 @@ New Sigils File Here:
 5. starts inline rename editing;
 6. opens the file in a pinned tab.
 
-New Rune File Here follows the same sequence, using `Untitled.rune`. It opens
+Rune File follows the same sequence, using `Untitled.rune`. It opens
 with rune execution behavior and may be renamed like any other file. New Spec
-File Here follows the same sequence with `Untitled.spec.yml`. If the user
+File follows the same sequence with `Untitled.spec.yml`. If the user
 renames a newly created document to another supported extension, the document
 switches to the matching behavior after the filesystem rename succeeds.
 
@@ -155,7 +146,7 @@ that schema if it changes. A transient untitled document starts unsaved, while
 a project-relative file is clean after its template has been written and
 opened.
 
-New Folder Here uses the same destination rules and naming sequence with
+Folder uses the same destination rules and naming sequence with
 `Untitled Folder`. It creates the folder, reveals it, selects it, and starts
 inline rename editing.
 
@@ -406,15 +397,13 @@ representable's rename/drag/deletion callbacks.
 
 ## Manual acceptance
 
-1. Command-N creates an untitled Sigils program, Shift-Command-N creates an
-   untitled rune with its starter template, and Option-Command-N creates an
-   untitled spec with its starter case. Saving each opens a native save panel
-   with the matching default extension.
+1. Command-N creates a physical Sigils program in the current project context,
+   Shift-Command-N creates a rune with its starter template, and
+   Option-Command-N creates a spec with its starter case.
 2. Save As retargets the existing tab without losing text, cursor, or dirty
    state.
-3. New Sigils File Here, New Rune File Here, and New Spec File Here create and
-   open the matching `Untitled` filename, expand its folder, and begin inline
-   rename.
+3. Sigils File, Rune File, and Spec File create and open the matching
+   `Untitled` filename, expand its folder, and begin inline rename.
 4. Rename a file, a folder containing an open dirty file, and a conflicting
    name.
 5. Drag files between folders and to the project root; reject a folder dropped

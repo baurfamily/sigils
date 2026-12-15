@@ -18,27 +18,15 @@ struct StudioApp: App {
         .defaultSize(width: 1100, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Sigils File") { workspace.newUntitledSigilsFile() }
-                    .keyboardShortcut("n")
-                Button("New Rune File") { workspace.newUntitledRuneFile() }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("New Spec File") { workspace.newUntitledSpecFile() }
-                    .keyboardShortcut("n", modifiers: [.command, .option])
-                Divider()
-                Button("New Sigils File in Project...") {
-                    workspace.newSigilsFileInProject()
-                }
-                .disabled(workspace.root == nil)
-                Button("New Rune File in Project...") {
-                    workspace.newRuneFileInProject()
-                }
-                .disabled(workspace.root == nil)
-                Button("New Spec File in Project...") {
-                    workspace.newSpecFileInProject()
-                }
-                .disabled(workspace.root == nil)
-                Button("New Folder in Project...") {
-                    workspace.newFolderInProject()
+                Menu("New") {
+                    Button("Sigils File", action: workspace.newSigilsFileInProject)
+                        .keyboardShortcut("n")
+                    Button("Rune File", action: workspace.newRuneFileInProject)
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                    Button("Spec File", action: workspace.newSpecFileInProject)
+                        .keyboardShortcut("n", modifiers: [.command, .option])
+                    Divider()
+                    Button("Folder", action: workspace.newFolderInProject)
                 }
                 .disabled(workspace.root == nil)
                 Divider()
@@ -370,10 +358,11 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Run Project Tests")
                 .help("Run Project Tests (⌘U)")
                 Menu {
-                    Button("New Sigils File Here", action: workspace.newSigilsFileInProject)
-                    Button("New Rune File Here", action: workspace.newRuneFileInProject)
-                    Button("New Spec File Here", action: workspace.newSpecFileInProject)
-                    Button("New Folder Here", action: workspace.newFolderInProject)
+                    Button("Sigils File", action: workspace.newSigilsFileInProject)
+                    Button("Rune File", action: workspace.newRuneFileInProject)
+                    Button("Spec File", action: workspace.newSpecFileInProject)
+                    Divider()
+                    Button("Folder", action: workspace.newFolderInProject)
                 } label: {
                     Image(systemName: "plus")
                 }

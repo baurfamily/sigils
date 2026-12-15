@@ -564,6 +564,37 @@ final class WorkspaceModel: ObservableObject {
         persistWorkspace()
     }
 
+    func navigateToDiagnostic(_ result: ScriptRun) {
+        guard let url = result.diagnosticURL,
+              let line = result.diagnosticLine,
+              let column = result.diagnosticColumn else { return }
+        open(url)
+        guard let document = documents.first(where: { $0.id == url }) else { return }
+        let location = locationOffset(
+            line: line, column: column, in: document.text
+        )
+        document.position = CodeEditor.Position(
+            selections: [NSRange(location: location, length: 0)],
+            verticalScrollPosition: 0
+        )
+        activeID = document.id
+        persistWorkspace()
+    }
+
+    private func locationOffset(line: Int, column: Int, in text: String) -> Int {
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard line > 0, line <= lines.count else { return (text as NSString).length }
+        let prefix = lines.prefix(line - 1).reduce(0) {
+            $0 + ($1 as NSString).length + 1
+        }
+        let current = lines[line - 1]
+        let columnEnd = current.index(
+            current.startIndex,
+            offsetBy: min(max(0, column - 1), current.count)
+        )
+        return prefix + String(current[..<columnEnd]).utf16.count
+    }
+
     private func reindexProject() {
         guard let root else { return }
         indexTask?.cancel()

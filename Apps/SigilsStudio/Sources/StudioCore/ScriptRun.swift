@@ -57,6 +57,9 @@ public struct ScriptRun: Sendable {
     public let output: String
     public let standardError: String
     public let diagnostic: String?
+    public let diagnosticURL: URL?
+    public let diagnosticLine: Int?
+    public let diagnosticColumn: Int?
     public let notices: String
 
     public static func execute(
@@ -83,7 +86,8 @@ public struct ScriptRun: Sendable {
     public static func snapshot(
         stack: [Value], bindings: [String: Value] = [:],
         output: String, standardError: String = "", diagnostic: String?, notices: String = "",
-        completeOutput: String = "", completeStandardError: String = ""
+        completeOutput: String = "", completeStandardError: String = "",
+        diagnosticURL: URL? = nil, diagnosticLine: Int? = nil, diagnosticColumn: Int? = nil
     ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
@@ -206,7 +210,8 @@ public struct ScriptRun: Sendable {
         return ScriptRun(
             stack: entries, bindings: bindingEntries, types: types,
             output: completeOutput + output, standardError: completeStandardError + standardError,
-            diagnostic: diagnostic, notices: notices
+            diagnostic: diagnostic, diagnosticURL: diagnosticURL,
+            diagnosticLine: diagnosticLine, diagnosticColumn: diagnosticColumn, notices: notices
         )
     }
 

@@ -31,7 +31,10 @@ public actor StudioRuntime {
             standardError: result.standardError, diagnostic: result.error?.description,
             notices: result.diagnostics,
             completeOutput: io?.flushedOutput ?? "",
-            completeStandardError: io?.flushedStandardError ?? ""
+            completeStandardError: io?.flushedStandardError ?? "",
+            diagnosticURL: result.error?.sourceURL,
+            diagnosticLine: result.error?.line,
+            diagnosticColumn: result.error?.column
         )
     }
 
@@ -40,7 +43,8 @@ public actor StudioRuntime {
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             standardError: result.standardError, diagnostic: result.error?.description,
-            notices: result.diagnostics
+            notices: result.diagnostics, diagnosticURL: result.error?.sourceURL,
+            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column
         )
     }
 }

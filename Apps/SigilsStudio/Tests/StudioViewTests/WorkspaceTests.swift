@@ -171,6 +171,30 @@ import Testing
     #expect(workspace.consoleTranscript.contains("[Run stopped]"))
 }
 
+@Test @MainActor func workspaceOpensImportedErrorAtDiagnosticLocation() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    let broken = directory.appendingPathComponent("broken.rune")
+    try Data("&broken\n!broken:run".utf8).write(to: main)
+    try Data("{:run<0\n  !missing\n}>1".utf8).write(to: broken)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    workspace.runActive()
+    while workspace.isRunning { await Task.yield() }
+    let result = try #require(workspace.lastRun?.result)
+    #expect(result.diagnosticURL == broken.standardizedFileURL)
+    #expect(result.diagnosticLine == 2)
+    #expect(result.diagnosticColumn == 3)
+
+    workspace.navigateToDiagnostic(result)
+    let document = try #require(workspace.activeDocument)
+    #expect(document.id == broken.standardizedFileURL)
+    #expect(document.position.selections.first == NSRange(location: 10, length: 0))
+}
+
 @Test @MainActor func workspaceTracksDebugCursorAndInvalidatesAfterEdits() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

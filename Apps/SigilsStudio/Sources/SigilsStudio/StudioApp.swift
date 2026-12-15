@@ -619,8 +619,20 @@ struct WorkspaceView: View {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
                                 if let diagnostic = result.diagnostic {
-                                    Label(diagnostic, systemImage: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.red)
+                                    Button {
+                                        workspace.navigateToDiagnostic(result)
+                                    } label: {
+                                        Label(
+                                            diagnostic,
+                                            systemImage: "exclamationmark.triangle.fill"
+                                        )
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundStyle(.red)
+                                    .disabled(result.diagnosticURL == nil)
+                                    .help(result.diagnosticURL == nil
+                                        ? diagnostic
+                                        : "Open diagnostic location")
                                 }
                                 if result.output.isEmpty,
                                    result.standardError.isEmpty,

@@ -3409,13 +3409,19 @@ fileprivate struct Parser: Sendable {
     mutating func applyContractDefaults(
         to options: [StructOption]
     ) throws(LanguageError) -> [StructOption] {
-        guard position + 1 < characters.count,
-              characters[position] == "~", characters[position + 1] == "#" else {
+        guard position < characters.count, characters[position] == "~" else {
             return options
         }
         position += 1
-        let expression = try recordExpression(depth: 0)
-        guard case .record(let defaults) = try evaluateExpression(expression) else {
+        let defaultValue: Value
+        if position < characters.count, characters[position] == "#" {
+            defaultValue = try evaluateExpression(recordExpression(depth: 0))
+        } else if position < characters.count, isIdentifierStart(characters[position]) {
+            defaultValue = try variable(named: identifier())
+        } else {
+            throw error("Attach a literal or bound record to contract defaults")
+        }
+        guard case .record(let defaults) = defaultValue else {
             throw error("Contract defaults require a record", code: .argumentError)
         }
         for key in defaults.fields.keys {

@@ -24,10 +24,13 @@
 #
 # Shapes describe structure, requiredness, and types only. Initialization
 # defaults and seeds remain specific to function/struct declarations. A bound
-# shape can be followed by an attached ~#(...) default record:
+# shape can be followed by an attached `~` record expression. The record may be
+# literal or bound:
 #
 #   #<(prefix:string) ->ReportOptions
 #   {report#ReportOptions~#(prefix: "info")<1 ...}>1
+#   #(prefix: "info") ->defaults
+#   {report#ReportOptions~defaults<1 ...}>1
 #
 # The default record is evaluated in the declaration's defining scope. Every
 # default name must exist in the shape, must satisfy its field type, and makes
@@ -146,6 +149,31 @@ code: |
 output:
 stack: ["captured: "]
 ---
+name: a bound function option shape accepts a bound default record
+confidence: low
+commentary: |
+  `~defaults` is equivalent to spelling the record after `~`; the record is
+  resolved in the function declaration's defining scope and captured as the
+  declaration default.
+code: |
+  "captured: " ->fallback
+  #(prefix: fallback) ->defaults
+  #<(prefix:string) ->ReportOptions
+  {report#ReportOptions~defaults<0 prefix }>1
+  "later: " ->fallback
+  !report
+output:
+stack: ["captured: "]
+---
+name: a bound default record must contain a record
+confidence: low
+code: |
+  42 ->defaults
+  #<(prefix:string) ->ReportOptions
+  {report#ReportOptions~defaults<0 prefix }>1
+output:
+error: argument-error
+---
 name: a function declaration default must name a shape field
 confidence: low
 commentary: |
@@ -189,6 +217,29 @@ commentary: |
 code: |
   #<(sound:string, legs:integer) ->MammalFields
   {#Mammal<MammalFields~#(legs: 4)}
+  Mammal#(sound: "Bark")
+output:
+stack:
+  - "struct:Mammal": {sound: "Bark", legs: 4}
+---
+name: a bound struct shape accepts a bound default record
+confidence: low
+code: |
+  #(legs: 4) ->defaults
+  #<(sound:string, legs:integer) ->MammalFields
+  {#Mammal<MammalFields~defaults}
+  Mammal#(sound: "Bark")
+output:
+stack:
+  - "struct:Mammal": {sound: "Bark", legs: 4}
+---
+name: a bound struct default record is captured before later rebinding
+confidence: low
+code: |
+  #(legs: 4) ->defaults
+  #<(sound:string, legs:integer) ->MammalFields
+  {#Mammal<MammalFields~defaults}
+  #(legs: 8) ->defaults
   Mammal#(sound: "Bark")
 output:
 stack:

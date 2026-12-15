@@ -1897,18 +1897,30 @@ fileprivate struct Parser: Sendable {
     func importedExportCandidates(named name: String) -> [Value] {
         var candidates: [Value] = []
         var seenModules: Set<UUID> = []
+        var pendingModules: [ModuleValue] = []
         var currentScope: Int? = scopeID
         while let scope = currentScope,
               let lexicalScope = context.scopes[scope] {
             for value in lexicalScope.bindings.values {
-                guard case .module(let module) = value,
-                      seenModules.insert(module.identity).inserted,
-                      let exported = module.table[name] else {
-                    continue
-                }
-                candidates.append(exported)
+                if case .module(let module) = value { pendingModules.append(module) }
             }
             currentScope = lexicalScope.parent
+        }
+        var index = 0
+        while index < pendingModules.count {
+            let module = pendingModules[index]
+            index += 1
+            guard seenModules.insert(module.identity).inserted else { continue }
+            if let exported = module.table[name] {
+                if case .module(let child) = exported {
+                    pendingModules.append(child)
+                } else {
+                    candidates.append(exported)
+                }
+            }
+            for value in module.table.values {
+                if case .module(let child) = value { pendingModules.append(child) }
+            }
         }
         return candidates
     }

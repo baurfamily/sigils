@@ -232,6 +232,21 @@ files:
 output:
 stack: [{"struct:Mammal": {sound: "Bark"}}]
 ---
+name: a unique nested rune export is available without a module prefix
+confidence: low
+commentary: |
+  A folder import binds nested child modules. Unqualified fallback searches
+  their exported rune values, so a unique deeply nested struct remains
+  accessible without spelling the folder path.
+files:
+  ordering/OrderParser.rune: |
+    {#:OrderParser<#(pattern:string)}
+code: |
+  &ordering
+  OrderParser#(pattern: "orders")
+output:
+stack: [{"struct:OrderParser": {pattern: "orders"}}]
+---
 name: a local struct binding wins over an imported export
 confidence: low
 commentary: |

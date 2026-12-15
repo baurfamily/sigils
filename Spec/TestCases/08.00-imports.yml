@@ -4,6 +4,9 @@
 # !module:name calls through it; =>alias rebinds the table. {name is a local
 # definition; {:name is exported. Fixture cases use the spec runner's files:
 # mapping, which materializes .rune fixtures in a per-case directory.
+# Unqualified lookup checks lexical bindings first, then imported exports.
+# A single imported match is available directly; multiple matches are
+# ambiguous. Qualified lookup always disambiguates.
 ---
 name: the double ampersand operator is unaffected by imports
 confidence: high
@@ -104,6 +107,69 @@ code: |
   5 !mathy:double
 output:
 stack: [10]
+---
+name: a unique exported function is callable without a module prefix
+confidence: low
+commentary: |
+  Imported exports are fallback candidates rather than spilled bindings.
+  With no lexical double binding and one imported match, !double resolves the
+  export directly.
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+code: |
+  &mathy
+  5 !double
+output:
+stack: [10]
+---
+name: a local function binding wins over an imported export
+confidence: low
+commentary: |
+  Lexical resolution takes precedence. The imported export remains available
+  through its module qualifier.
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+code: |
+  &mathy
+  {double<1 3 * }>1
+  5 !double
+  5 !mathy:double
+output:
+stack: [15, 10]
+---
+name: two imported exports make an unqualified function call ambiguous
+confidence: low
+commentary: |
+  Import order does not choose a winner. Ambiguity is a name lookup failure
+  and preserves the function input on the stack.
+files:
+  first.rune: |
+    {:double<1 2 * }>1
+  second.rune: |
+    {:double<1 3 * }>1
+code: |
+  &first
+  &second
+  5 !double
+error: name-lookup-error
+stack: [5]
+---
+name: qualified calls disambiguate conflicting imported functions
+confidence: low
+files:
+  first.rune: |
+    {:double<1 2 * }>1
+  second.rune: |
+    {:double<1 3 * }>1
+code: |
+  &first
+  &second
+  5 !first:double
+  5 !second:double
+output:
+stack: [10, 15]
 ---
 name: local library functions are invisible to the importer
 confidence: high

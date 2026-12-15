@@ -1,0 +1,386 @@
+# Structs may be exported from runes with a colon following the struct sigil.
+# {#Type remains local to the defining rune; {#:Type is also bound locally
+# and included in the rune's export table.
+#
+# A module-qualified struct is a struct value and therefore works anywhere an
+# ordinary struct type can be used: named construction, explicit casting,
+# method dispatch, option contracts, and struct field contracts. The colon is
+# part of the module path, matching qualified function calls and callbacks.
+#
+# Unqualified lookup first checks lexical bindings. If none exists, it searches
+# all currently imported rune export tables. A single matching export is usable
+# without its module prefix; two or more matches are ambiguous. Qualified names
+# always remain available to disambiguate. This is fallback lookup, not a
+# spill into lexical storage, so imports do not create writable bindings.
+#
+# At an imported rune's root, `value ->:name` exports an existing value, and
+# `{#:Type` directly exports a struct declaration. A rune export is a
+# read-only entry in the completed module table. The rune may bind and rebind
+# its private lexical bindings while loading, but callers cannot use a module
+# path as a storage destination. `::name` continues to mean the rune's lexical
+# root binding; it does not export the binding.
+#
+# These cases are low confidence because the export syntax and qualified-type
+# grammar are new. They are expected to fail non-blockingly until implemented,
+# then become the acceptance suite for the feature.
+---
+name: an exported struct can be constructed through its module
+confidence: low
+commentary: |
+  The struct definition is local and exported, just as an exported function
+  remains bound in the rune. Construction uses the module path before the
+  attached # constructor.
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+code: |
+  &animals
+  animals:Mammal#(sound: "Bark")
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: an exported struct can be used for an explicit cast
+confidence: low
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+code: |
+  &animals
+  #(sound: "Meow") !animals:Mammal
+output:
+stack: [{"struct:Mammal": {sound: "Meow"}}]
+---
+name: an exported struct exposes its public methods through an instance
+confidence: low
+commentary: |
+  A struct instance carries its definition and public methods. Exporting the
+  struct makes those methods available to an importer through the resulting
+  instance, but does not insert them separately into the rune module table.
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)
+      {:speak sound !print}
+    }
+code: |
+  &animals
+  animals:Mammal#(sound: "Bark") !speak
+output: |
+  Bark
+stack: []
+---
+name: a private struct method is not callable through an instance
+confidence: low
+commentary: |
+  Private methods participate in the struct's internal method table but not
+  its public call surface. Trying to select one from outside the defining
+  struct is the same unknown-method failure as a missing method.
+files:
+  services.rune: |
+    {#:Greeting<#()
+      {greetingText<0 "hello" }>1
+    }
+code: |
+  &services
+  services:Greeting#() !greetingText
+error: unknown-function
+stack: [{"struct:Greeting": {}}]
+---
+name: struct methods are not direct rune exports
+confidence: low
+commentary: |
+  Only rune-root exports appear in the module table. Defining a method inside
+  an exported struct does not create `services:message` as a separate function
+  export.
+files:
+  services.rune: |
+    {#:Greeting<#()
+      {:message<0 "hello" }>1
+    }
+code: |
+  &services
+  !services:message
+error: unknown-function
+stack: []
+---
+name: an exported struct can be reached through an import alias
+confidence: low
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+code: |
+  &animals =>fauna
+  fauna:Mammal#(sound: "Chirp")
+output:
+stack: [{"struct:Mammal": {sound: "Chirp"}}]
+---
+name: an exported struct can appear in another struct field contract
+confidence: low
+commentary: |
+  Qualified struct values resolve as types while parsing the enclosing
+  contract. The imported struct remains namespaced; it is not spilled into the
+  importing scope.
+files:
+  commerce.rune: |
+    {#:Money<#(cents:integer)}
+code: |
+  &commerce
+  {#LineItem<#(price:commerce:Money)}
+  LineItem#(price: commerce:Money#(cents: 1299))
+  ->line
+  line.price.cents
+output:
+stack: [1299]
+---
+name: an exported struct can appear in a method option contract
+confidence: low
+files:
+  commerce.rune: |
+    {#:Money<#(cents:integer)}
+code: |
+  &commerce
+  {#Receipt<#()
+    {:add#(price:commerce:Money)<0 price.cents}
+  }
+  Receipt#() !add#(price: commerce:Money#(cents: 450))
+output:
+stack: [450]
+---
+name: a local struct remains invisible outside its rune
+confidence: low
+commentary: |
+  The struct is usable inside the rune, but a qualified lookup outside the
+  module is no different from requesting a missing function export.
+files:
+  animals.rune: |
+    {#Mammal<#(sound:string)}
+    {:dog<0 Mammal#(sound: "Bark") }>1
+code: |
+  &animals
+  animals:Mammal#(sound: "Meow")
+error: unknown-function
+stack:
+---
+name: a local struct name is not leaked into the importing scope
+confidence: low
+commentary: |
+  A private struct has no qualified module export and is not spilled into the
+  importer's scope. Only exported rune values can cross the module boundary.
+files:
+  animals.rune: |
+    {#Mammal<#(sound:string)}
+code: |
+  &animals
+  Mammal#(sound: "Bark")
+error: undefined-variable
+stack:
+---
+name: an exported struct can be used by exported functions in its rune
+confidence: low
+commentary: |
+  Export only changes visibility to the importer. The defining rune retains
+  its ordinary lexical access to the struct and can continue to use the bare
+  type name.
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+    {:dog<0 Mammal#(sound: "Bark") }>1
+code: |
+  &animals
+  !animals:dog
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: an export marker does not change binding outside an imported rune
+confidence: low
+commentary: |
+  Like an exported function, the colon has extra export-table meaning only at
+  the root of an imported rune. An ordinary program still receives a normal
+  local struct binding.
+code: |
+  {#:Mammal<#(sound:string)}
+  Mammal#(sound: "Bark")
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: an exported struct remains constructible by its local name in the rune
+confidence: low
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)
+      {:speak sound !print}
+    }
+    {:animal<0 Mammal#(sound: "Howl") }>1
+code: |
+  &animals
+  !animals:animal !speak
+output: |
+  Howl
+stack: []
+---
+name: a uniquely exported struct is available without a module prefix
+confidence: low
+commentary: |
+  With no lexical Mammal binding, a single imported export is an unambiguous
+  fallback. The module qualifier remains available but is optional in this
+  case.
+code: |
+  &animals
+  Mammal#(sound: "Bark")
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: a local struct binding wins over an imported export
+confidence: low
+commentary: |
+  Lexical bindings always take priority over imported fallback names. The
+  qualified module name still reaches the otherwise-shadowed export.
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+code: |
+  &animals
+  {#Mammal<#(kind:string)}
+  Mammal#(kind: "robot")
+  animals:Mammal#(sound: "Bark")
+output:
+stack:
+  - "struct:Mammal": {kind: "robot"}
+  - "struct:Mammal": {sound: "Bark"}
+---
+name: two imported structs make unqualified construction ambiguous
+confidence: low
+files:
+  animals.rune: |
+    {#:Record<#(name:string)}
+  storage.rune: |
+    {#:Record<#(key:integer)}
+code: |
+  &animals
+  &storage
+  Record#(name: "one")
+error: name-lookup-error
+stack:
+---
+name: qualified names disambiguate conflicting imported structs
+confidence: low
+files:
+  animals.rune: |
+    {#:Record<#(name:string)}
+  storage.rune: |
+    {#:Record<#(key:integer)}
+code: |
+  &animals
+  &storage
+  animals:Record#(name: "one")
+  storage:Record#(key: 2)
+output:
+stack:
+  - "struct:Record": {name: "one"}
+  - "struct:Record": {key: 2}
+---
+name: an existing struct can be exported under a different public name
+confidence: low
+commentary: |
+  A value export snapshots the current struct value and names the module-table
+  entry without spilling the local declaration into the importer.
+files:
+  animals.rune: |
+    {#Mammal<#(sound:string)}
+    Mammal ->:Animal
+code: |
+  &animals
+  animals:Animal#(sound: "Bark")
+output:
+stack: [{"struct:Mammal": {sound: "Bark"}}]
+---
+name: a rune can export a scalar constant
+confidence: low
+commentary: |
+  A module-qualified value expression resolves a non-callable export just as
+  a qualified call resolves a function export.
+files:
+  config.rune: |
+    "ORD-" ->:orderPrefix
+code: |
+  &config
+  config:orderPrefix
+output:
+stack: ["ORD-"]
+---
+name: an exported value is the rune load-time snapshot
+confidence: low
+commentary: |
+  Rebinding a private rune binding after `->:publicName` does not update the
+  completed module table. Exports capture values, not live aliases to local
+  storage.
+files:
+  config.rune: |
+    "initial" ->privateName
+    privateName ->:publicName
+    "updated" ->privateName
+code: |
+  &config
+  config:publicName
+output:
+stack: ["initial"]
+---
+name: an importer cannot replace an exported struct
+confidence: low
+commentary: |
+  Module qualification is valid for reading a type, but it is not a storage
+  destination. The source remains on the stack because the destination is
+  rejected before consuming it.
+files:
+  animals.rune: |
+    {#:Mammal<#(sound:string)}
+code: |
+  &animals
+  "replacement" ->animals:Mammal
+error: invalid-destination
+stack: ["replacement"]
+---
+name: an importer cannot replace an exported constant
+confidence: low
+commentary: |
+  Read-only module tables protect plain values as well as types.
+files:
+  config.rune: |
+    "ORD-" ->:orderPrefix
+code: |
+  &config
+  "INV-" ->config:orderPrefix
+error: invalid-destination
+stack: ["INV-"]
+---
+name: an importer cannot replace an exported function
+confidence: low
+commentary: |
+  Read-only behavior is uniform across every kind of module export.
+files:
+  mathy.rune: |
+    {:double<1 2 * }>1
+code: |
+  &mathy
+  "replacement" ->mathy:double
+error: invalid-destination
+stack: ["replacement"]
+---
+name: plain root storage is readable through double colon without exporting
+confidence: low
+commentary: |
+  At rune root, plain `->rootName` writes the lexical root. `::rootName` inside
+  a method explicitly reads that same root binding. Neither form adds the
+  binding to the module table.
+files:
+  config.rune: |
+    "private" ->rootName
+    {:readRootName<0 ::rootName }>1
+code: |
+  &config
+  !config:readRootName
+  config:rootName
+error: unknown-function
+stack: ["private"]

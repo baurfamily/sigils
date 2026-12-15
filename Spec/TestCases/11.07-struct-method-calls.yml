@@ -17,6 +17,44 @@
 #
 # !!name explicitly invokes a method on the current prepared receiver;
 # bare !! retains its existing meaning of current-function recursion.
+#
+# `{method` declares a private method. `{:method` declares a public method.
+# Public and private methods both participate in receiver-qualified `!!name`
+# calls; only public methods are selectable through an ordinary instance
+# `!name` call.
+---
+name: a public method can call a private sibling method
+confidence: low
+code: |
+  {#Greeting<#()
+    {:message<0 !!greetingText }>1
+    {greetingText<0 "hello" }>1
+  }
+  Greeting#() !message
+output:
+stack: ["hello"]
+---
+name: a private method is not callable through an instance
+confidence: low
+code: |
+  {#Greeting<#()
+    {greetingText<0 "hello" }>1
+  }
+  Greeting#() !greetingText
+error: unknown-function
+stack: [{"struct:Greeting": {}}]
+---
+name: private methods can call private siblings
+confidence: low
+code: |
+  {#Greeting<#()
+    {:message<0 !!prefix !!render }>1
+    {prefix<0 "hello " }>1
+    {render<1 "world" + }>1
+  }
+  Greeting#() !message
+output:
+stack: ["hello world"]
 ---
 name: a method option uses prefix notation when it is omittable without a default
 confidence: medium

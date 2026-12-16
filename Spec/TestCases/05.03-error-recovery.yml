@@ -271,3 +271,93 @@ code: |
 error: order-lookup-failure
 stack:
 ---
+name: constructor failure accepts an attached literal recovery
+confidence: low
+commentary: |
+  Proposed syntax: $ attaches directly to named struct construction. A failed
+  validation or seed is replaced by the lazy fallback value. This is the
+  construction counterpart to value !function$fallback.
+code: |
+  {#Order<#(number:integer, city:string)}
+  Order#(number: "not a number", city: "Seattle")$.null
+output:
+stack: [null]
+---
+name: constructor recovery supports a bound record expression
+confidence: low
+commentary: |
+  The attachment belongs to the complete construction expression, including a
+  dotted bound-record source.
+code: |
+  {#Order<#(number:integer)}
+  #(named: #(number: "bad")) ->match
+  Order#match.named$.null
+output:
+stack: [null]
+---
+name: successful construction does not evaluate its recovery
+confidence: low
+commentary: |
+  A constructor recovery is lazy just like a call recovery. The missing
+  handler must not be resolved after successful validation.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: 42)$!missingHandler
+output:
+stack: [{"struct:Order": {number: 42}}]
+---
+name: constructor recovery handler receives the structured validation error
+confidence: low
+commentary: |
+  Callable constructor recovery receives the ordinary language error as its
+  one private input. System error metadata remains available through the same
+  fields used by call handlers.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: "bad")$!{<1
+    ->error
+    error.type
+  }>1
+output:
+stack: ["argument-error"]
+---
+name: constructor recovery handler can derive a replacement from context
+confidence: low
+commentary: |
+  An operation-specific error may expose no typed user context yet. A handler
+  can therefore use its lexical caller state independently of the failed seed
+  or validation frame.
+code: |
+  {#Order<#(number:integer)}
+  7 ->fallbackNumber
+  Order#(number: "bad")$!{<1
+    ->error
+    Order#(number: fallbackNumber)
+  }>1
+output:
+stack: [{"struct:Order": {number: 7}}]
+---
+name: constructor recovery must produce one replacement value
+confidence: low
+commentary: |
+  Construction has one result. A handler that produces too many values cannot
+  silently leak them beside the constructor result.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: "bad")$!{<1 1 2 }>2
+error: type-error
+stack: []
+---
+name: constructor attached recovery precedes a registered handler
+confidence: low
+commentary: |
+  Explicit constructor recovery is the nearest boundary, matching attached
+  function-call recovery.
+code: |
+  {recover<1 40 }>1
+  $argument-error%recover
+  {#Order<#(number:integer)}
+  Order#(number: "bad")$.null
+output:
+stack: [null]
+---

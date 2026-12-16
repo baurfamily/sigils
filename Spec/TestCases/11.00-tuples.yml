@@ -44,6 +44,28 @@ code: |
 output:
 stack: [{tuple: [2, true, {tuple: [2]}]}]
 ---
+name: tuple elements may be anonymous functions
+confidence: low
+commentary: |
+  Anonymous functions are values like other tuple elements. Their bodies are
+  captured at tuple construction and execute only when the stored callable is
+  invoked.
+code: |
+  10 ->offset
+  (1, {<1 offset + }>1) ->entry
+  20 ->offset
+  entry^@1 ->callback
+  5 !callback
+output:
+stack: [{tuple: [1, "function:<1 >1"]}, 15]
+---
+name: tuple expression functions reject names and exports
+confidence: low
+code: |
+  (1, {:named<0 2 }>1)
+error: syntax-error
+stack: []
+---
 name: a stored tuple is an immutable value snapshot
 confidence: high
 code: |

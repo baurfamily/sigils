@@ -68,6 +68,14 @@ code: |
 output:
 stack: [25]
 ---
+name: tuple elements may refer to named functions
+code: |
+  {:name<0 "foo" }>1
+  (1, name) ->entry
+  entry^@1 !
+output:
+stack: ["foo"]
+---
 name: tuple expression functions reject names and exports
 code: |
   (1, {:named<0 2 }>1)

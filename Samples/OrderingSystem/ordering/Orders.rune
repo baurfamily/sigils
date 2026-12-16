@@ -1,0 +1,80 @@
+---
+description: Filter, sort, summarize, and present parsed orders.
+usage: "parsed !Orders:parseOrders"
+---
+
+&:collections
+&:console
+
+&Order
+
+{:sortOrders<1
+  ->items
+  items !collections:length ->count
+  | |>sorted
+  -1 ->previous
+  0 ->completed
+  (*
+    ?[completed < count]
+    .false ->hasBest
+    items (
+      ->candidate
+      (? [candidate.number > previous]
+        (? [hasBest == .false]
+          candidate ->best
+          .true ->hasBest
+        )
+        (? hasBest
+          (? [candidate.number < best.number] candidate ->best)
+        )
+      )
+    )
+    sorted best !collections:append ->sorted
+    best.number ->previous
+    completed 1 + ->completed
+  )
+  sorted
+}>1
+
+#<(values:) ->OrderCollectionFields
+{#:Orders<OrderCollectionFields
+
+  {:fromState#(stateCode:string)<0
+    values !collections:filter%{<1
+      ->order
+      order !inState#(wanted: stateCode)
+    }>1 !sortOrders
+  }>1
+
+  {:fromDestination#(cityName:string)<0
+    values !collections:filter%{<1
+      ->order
+      order !inCity#(wanted: cityName)
+    }>1 !sortOrders
+  }>1
+
+  {:stats<0
+    values !collections:length ->count
+    values !collections:map%{<1
+      ->order
+      order.cents
+    }>1 !collections:sum ->totalCents
+    totalCents count / ->averageCents
+    #(count: count, totalCents: totalCents, averageCents: averageCents)
+  }>1
+}
+
+{:parseOrders<1
+  !Order:parseAll ->values
+  Orders#(values)
+}>1
+
+{:printOrders<1
+  ->orders
+  orders !collections:length ->count
+  (? [count == 0] "No matching orders." !console:print)
+  (? [count > 0]
+    "Matched {{count}} order(s):" !console:print
+    orders (->order order !summary !console:print)
+  )
+}>0

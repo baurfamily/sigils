@@ -1,0 +1,61 @@
+---
+description: Parse and model one order line.
+usage: 'lines !Order:parseAll'
+---
+&:numbers
+&:collections
+&:regex
+
+// Keep the accepted line format beside the parser that consumes it.
+/^
+  ORD-(?<number>\d+)
+\s*\|\s*
+  (?<customer>[^|]+?)
+\s*\|\s*
+  (?<cents>\d+)
+\s*\|\s*
+  (?<city>[^|]+?)
+\s*\|\s*
+  (?<state>[A-Z]{2})
+\s*\|\s*
+  (?<postal>\d{5})$
+/x
+?->defaultOrderPattern
+ ->:orderPattern
+
+// Allow applications to replace or restore the accepted line format.
+{:setLinePattern<1 ->:orderPattern }>0
+{:resetLinePattern<0 defaultOrderPattern ->:orderPattern }>0
+
+// Export the shape so callers can inspect the same validation contract.
+#<(
+  number:integer %numbers:parse,
+  customer:string,
+  cents:integer %numbers:parse,
+  city:string,
+  state:string,
+  postal:string
+) ->:OrderShape
+
+{#:Order<OrderShape
+
+  {:summary<0
+    "#{{number}} | {{customer}} | ${{cents 100 / }} | {{city}}, {{state}} {{postal}}"
+  }>1
+
+  {:inState#(wanted:string)<0 [state == wanted] }>1
+  {:inCity#(wanted:string)<0 [city == wanted] }>1
+}
+
+{:parse<1
+  orderPattern !regex:firstMatch ->match
+  Order#match.named
+}>1
+
+{:parseAll<1
+  !collections:map%{<1
+    !parse
+  }>1
+}>1
+
+

@@ -112,6 +112,46 @@ code: |
 output:
 stack: [[3, 4]]
 ---
+name: first returns the first value whose predicate is true
+confidence: low
+code: |
+  &:collections
+  | 11 23 37 42 56 |< !collections:first%{<1 ->value [value > 30] }>1
+output:
+stack: [37]
+---
+name: first returns null when no value matches
+confidence: low
+code: |
+  &:collections
+  | 1 2 3 |< !collections:first%{<1 .false }>1
+  | |< !collections:first%{<1 .true }>1
+output:
+stack: [null, null]
+---
+name: first does not invoke its predicate after a match
+confidence: low
+code: |
+  &:collections
+  0 ->calls
+  {:predicate<1
+    calls 1 + ->:calls
+    ->value
+    [value > 30]
+  }>1
+  | 11 23 37 42 56 |< !collections:first%predicate
+  calls
+output:
+stack: [37, 3]
+---
+name: first rejects non-boolean callback results
+confidence: low
+code: |
+  &:collections
+  | 1 2 |< !collections:first%{<1 "not boolean" }>1
+error: type-error
+stack: []
+---
 name: all and any combine boolean callback results
 code: |
   &:collections

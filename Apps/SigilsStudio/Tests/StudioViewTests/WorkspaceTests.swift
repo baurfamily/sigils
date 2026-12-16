@@ -519,6 +519,22 @@ import Testing
     )
 }
 
+@Test func studioSmartBackspaceUsesTwoColumnTabStops() {
+    #expect(
+        StudioIndentation.backspaceRange(in: "    value", at: 4)
+            == NSRange(location: 2, length: 2)
+    )
+    #expect(
+        StudioIndentation.backspaceRange(in: "   value", at: 3)
+            == NSRange(location: 2, length: 1)
+    )
+    #expect(
+        StudioIndentation.backspaceRange(in: "\t  value", at: 3)
+            == NSRange(location: 1, length: 2)
+    )
+    #expect(StudioIndentation.backspaceRange(in: "  value", at: 7) == nil)
+}
+
 @Test @MainActor func workspaceInsertsIndentedNewlineAtCursor() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

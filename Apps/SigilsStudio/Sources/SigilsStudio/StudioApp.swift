@@ -192,6 +192,12 @@ struct WorkspaceView: View {
                 workspace.insertIndentedNewlineInActiveDocument()
                 return nil
             }
+            if event.keyCode == 51,
+               event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty,
+               isCodeEditorFocused(),
+               workspace.smartBackspaceInActiveDocument() {
+                return nil
+            }
             guard event.keyCode == 48,
                   event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
                   focusedCodeEditorHasSelection() else {

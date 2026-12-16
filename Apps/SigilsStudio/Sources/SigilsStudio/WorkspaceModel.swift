@@ -202,6 +202,48 @@ enum StudioIndentation {
             pending.removeSubrange(index...)
         }
     }
+
+    static func backspaceRange(in source: String, at utf16Offset: Int) -> NSRange? {
+        let length = (source as NSString).length
+        let location = min(max(0, utf16Offset), length)
+        guard location > 0 else { return nil }
+        let lineStart = (source as NSString).range(
+            of: "\n",
+            options: .backwards,
+            range: NSRange(location: 0, length: location)
+        ).location
+        let start = lineStart == NSNotFound ? 0 : lineStart + 1
+        let prefix = (source as NSString).substring(
+            with: NSRange(location: start, length: location - start)
+        )
+        guard !prefix.isEmpty, prefix.allSatisfy({ $0 == " " || $0 == "\t" }) else {
+            return nil
+        }
+
+        var column = 0
+        var characterStarts: [(location: Int, width: Int)] = []
+        var cursor = start
+        for character in prefix {
+            let width = character == "\t" ? 2 - (column % 2) : 1
+            characterStarts.append((cursor, width))
+            column += width
+            cursor += character.utf16.count
+        }
+        let target = max(0, ((column - 1) / 2) * 2)
+        var removeFrom = start
+        var traversed = 0
+        for entry in characterStarts {
+            if traversed + entry.width > target {
+                removeFrom = entry.location
+                break
+            }
+            traversed += entry.width
+            removeFrom = entry.location + (source as NSString).substring(
+                with: NSRange(location: entry.location, length: 1)
+            ).utf16.count
+        }
+        return NSRange(location: removeFrom, length: location - removeFrom)
+    }
 }
 
 @MainActor
@@ -843,6 +885,22 @@ final class WorkspaceModel: ObservableObject {
         document.position.selections = [
             NSRange(location: range.location + (insertion as NSString).length, length: 0),
         ]
+    }
+
+    func smartBackspaceInActiveDocument() -> Bool {
+        guard let document = activeDocument else { return false }
+        let range = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        guard range.length == 0, let deletion = StudioIndentation.backspaceRange(
+            in: document.text, at: range.location
+        ) else { return false }
+        let text = NSMutableString(string: document.text)
+        text.replaceCharacters(in: deletion, with: "")
+        document.text = text as String
+        document.position.selections = [
+            NSRange(location: deletion.location, length: 0),
+        ]
+        return true
     }
 
     private func pin(documentAt url: URL) {

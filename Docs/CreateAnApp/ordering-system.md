@@ -125,7 +125,7 @@ Further reading:
 
 ## Step 2: Parse one line before adding a type
 
-Temporarily keep the first parsing experiment in `invoke.sigils`:
+Begin the first parsing experiment in `invoke.sigils`:
 
 ```sigils
 &:regex
@@ -371,8 +371,8 @@ lines !collections:map%parse ->orders
 
 Expected: `8`.
 
-At this point, `invoke.sigils` contains a working parser. That is a good point
-to extract it.
+`invoke.sigils` now contains a working parser. Extract it once this behavior is
+verified.
 
 ## Step 6: Move the one-order logic into `ordering/Order.rune`
 
@@ -494,7 +494,7 @@ Further reading:
 ## Step 8: Define and test sorting separately
 
 The output order should be stable by `Order.number`, regardless of file order.
-Add this function temporarily:
+Add this function in the entry point for the first working version:
 
 ```sigils
 {sortOrders<1
@@ -853,8 +853,8 @@ Once the loop works in `invoke.sigils`, move it into a reusable struct:
 }
 ```
 
-The contract deliberately leaves `menu_file` and `choices` unconstrained with
-`field:`. In a later refinement, type the resource explicitly:
+The contract leaves `menu_file` and `choices` unconstrained with `field:`. To
+make the menu-file contract stricter, declare the resource type explicitly:
 
 ```sigils
 menu_file:resource
@@ -961,7 +961,7 @@ uses attachment to distinguish `!collections:map%parse`.
 ### Why are menu entries tuples?
 
 Each entry has a stable ordered pair: choice number and callback. Tuple
-selection with `^@0` and `^@1` is compact, and tuples can now contain anonymous
+selection with `^@0` and `^@1` is compact, and tuples can contain anonymous
 function values.
 
 ### Why can `[callbackTuple]` test the result?
@@ -975,12 +975,12 @@ Empty arrays, tuples, and records are still existing values and therefore true.
 `collections:first` describes optional lookup. A missing result is expected
 control flow, which lets the menu display its invalid-choice branch.
 
-## Testing the sample without copying its implementation
+## Testing the code
 
 Place a spec beside the project files and enable project fixtures:
 
 ```yaml
-name: ordering queries use the real modules
+name: ordering queries filter by state
 confidence: medium
 project: true
 code: |
@@ -995,9 +995,9 @@ output: |
 stack: []
 ```
 
-`project: true` copies the non-spec files beside the spec into the temporary
-test fixture. Imports therefore execute the real runes, not copies of their
-code in YAML. Use `files:` overlays only to vary data or isolate an edge case.
+`project: true` copies the neighboring non-spec files into an isolated temporary
+fixture. Imports execute the project's runes in that fixture. Use `files:`
+overlays to vary data or isolate an edge case.
 
 Run the sample's complete project spec set with:
 

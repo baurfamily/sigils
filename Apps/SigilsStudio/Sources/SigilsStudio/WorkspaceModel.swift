@@ -383,7 +383,7 @@ final class WorkspaceModel: ObservableObject {
         return !isRunning && !isTesting && [.sigils, .rune].contains(document.format)
     }
     var projectEntryPointURL: URL? {
-        root?.appendingPathComponent("main.sigils")
+        root?.appendingPathComponent("invoke.sigils")
     }
     var canRunProject: Bool {
         guard let projectEntryPointURL else { return false }

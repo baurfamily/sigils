@@ -154,11 +154,11 @@ import Testing
     #expect(workspace.consoleResult?.diagnostic == nil)
 }
 
-@Test @MainActor func workspaceRunsProjectMainWithoutSwitchingActiveTab() async throws {
+@Test @MainActor func workspaceRunsProjectInvokeWithoutSwitchingActiveTab() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let main = directory.appendingPathComponent("main.sigils")
+    let main = directory.appendingPathComponent("invoke.sigils")
     let other = directory.appendingPathComponent("other.sigils")
     try Data("20 22 +".utf8).write(to: main)
     try Data("99".utf8).write(to: other)
@@ -175,11 +175,11 @@ import Testing
     #expect(workspace.lastRun?.result.stack.map(\.text) == ["42"])
 }
 
-@Test @MainActor func workspaceRunsUnsavedProjectMainContent() async throws {
+@Test @MainActor func workspaceRunsUnsavedProjectInvokeContent() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let main = directory.appendingPathComponent("main.sigils")
+    let main = directory.appendingPathComponent("invoke.sigils")
     try Data("1".utf8).write(to: main)
     let workspace = WorkspaceModel()
     workspace.openProject(directory)

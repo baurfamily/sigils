@@ -43,7 +43,7 @@ Run uses the active editor text, including unsaved edits. Imports still resolve
 against files on disk, so save imported libraries before testing changes to
 them.
 
-Run Project executes `main.sigils` at the project root, using its unsaved editor
+Run Project executes `invoke.sigils` at the project root, using its unsaved editor
 text when that file is open. The active document and tab remain unchanged.
 
 The debug console shares the completed Run interpreter. It can inspect and

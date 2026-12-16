@@ -269,7 +269,7 @@ struct WorkspaceView: View {
                 Label("Project", systemImage: "play.square.stack")
             }
             .disabled(!workspace.canRunProject)
-            .help("Run Project main.sigils (⇧⌘R)")
+            .help("Run Project invoke.sigils (⇧⌘R)")
             Button(action: workspace.runActive) {
                 Label("Run", systemImage: "play.fill")
             }

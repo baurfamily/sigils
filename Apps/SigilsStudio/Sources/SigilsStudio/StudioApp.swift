@@ -1762,11 +1762,14 @@ struct PlainTextInput: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let textView = scroll.documentView as? PlainNSTextView,
-              (textView.string != text || Double(textView.font?.pointSize ?? 0) != fontSize) else { return }
+        guard let textView = scroll.documentView as? PlainNSTextView else { return }
         context.coordinator.isUpdating = true
-        textView.string = text
-        textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        if textView.string != text {
+            textView.string = text
+        }
+        if Double(textView.font?.pointSize ?? 0) != fontSize {
+            textView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
         textView.submitOnReturn = submitOnReturn
         textView.onSubmit = onSubmit
         context.coordinator.isUpdating = false

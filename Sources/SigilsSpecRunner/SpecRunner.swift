@@ -2,7 +2,7 @@ import Foundation
 import Sigils
 import Yams
 
-public struct SpecReport {
+public struct SpecReport: Sendable {
     public var passed = 0
     public var failed = 0
     public var lowPassed = 0
@@ -10,8 +10,10 @@ public struct SpecReport {
     public var results: [String] = []
 }
 
-public struct SpecError: Error, CustomStringConvertible {
+public struct SpecError: Error, LocalizedError, CustomStringConvertible {
     public let description: String
+
+    public var errorDescription: String? { description }
 }
 
 public enum SpecRunner {

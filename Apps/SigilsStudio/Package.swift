@@ -26,6 +26,7 @@ let package = Package(
                 "StudioCore",
                 .product(name: "CodeEditorView", package: "CodeEditorView"),
                 .product(name: "LanguageSupport", package: "CodeEditorView"),
+                .product(name: "SigilsSpecRunner", package: "sigils"),
             ]
         ),
         .testTarget(

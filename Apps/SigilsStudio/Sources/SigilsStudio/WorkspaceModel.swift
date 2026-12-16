@@ -3,14 +3,139 @@ import CodeEditorView
 import Combine
 import Foundation
 import LanguageSupport
+import SigilsSpecRunner
 import StudioCore
 
 enum ConsoleMode: String, CaseIterable {
     case run = "Run"
     case console = "Console"
+    case tests = "Tests"
+}
+
+enum StudioDocumentFormat: CaseIterable {
+    case sigils
+    case rune
+    case spec
+    case other
+
+    static var creatable: [Self] { [.sigils, .rune, .spec] }
+
+    var pathExtension: String {
+        switch self {
+        case .sigils: "sigils"
+        case .rune: "rune"
+        case .spec: "spec.yml"
+        case .other: ""
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .sigils: "Sigils Program"
+        case .rune: "Rune Library"
+        case .spec: "Sigils Spec"
+        case .other: "Other"
+        }
+    }
+
+    var untitledName: String {
+        "Untitled." + pathExtension
+    }
+
+    var template: String {
+        switch self {
+        case .sigils, .other:
+            ""
+        case .rune:
+            """
+            ---
+            description: Describe this rune.
+            usage: "1 !module:identity"
+            ---
+
+            {:identity<1
+              ->value
+              value
+            }>1
+            """
+        case .spec:
+            """
+            name: describes the behavior
+            commentary: |
+              Explain what this example verifies and why the expectation is useful.
+            code: |
+              1 2 +
+            output:
+            stack: [3]
+            """
+        }
+    }
+
+    static func from(_ url: URL) -> Self {
+        let name = url.lastPathComponent.lowercased()
+        if url.pathExtension.lowercased() == "sigils" { return .sigils }
+        if url.pathExtension.lowercased() == "rune" { return .rune }
+        if name.hasSuffix(".spec.yml") || name.hasSuffix(".spec.yaml") { return .spec }
+        return .other
+    }
+
+    func replacingExtension(in url: URL) -> URL {
+        guard pathExtension.isEmpty == false else { return url }
+        let name = url.lastPathComponent.lowercased()
+        var base = url.deletingLastPathComponent().appendingPathComponent(
+            url.deletingPathExtension().lastPathComponent
+        )
+        let knownExtensions = ["sigils", "rune", "spec.yml", "spec.yaml"]
+        for current in knownExtensions where name.hasSuffix(".\(current)") {
+            base = url.deletingLastPathComponent()
+                .appendingPathComponent(String(url.lastPathComponent.dropLast(
+                    current.count + 1
+                )))
+            break
+        }
+        return url.deletingLastPathComponent().appendingPathComponent(
+            base.lastPathComponent + ".\(pathExtension)"
+        )
+    }
+}
+
+@MainActor
+private final class SaveFormatAccessory: NSObject {
+    let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private weak var panel: NSSavePanel?
+
+    var format: StudioDocumentFormat {
+        StudioDocumentFormat.creatable[popup.indexOfSelectedItem]
+    }
+
+    init(panel: NSSavePanel, selected format: StudioDocumentFormat) {
+        self.panel = panel
+        super.init()
+        for item in StudioDocumentFormat.creatable {
+            popup.addItem(withTitle: item.displayName)
+        }
+        popup.selectItem(at: max(
+            0, StudioDocumentFormat.creatable.firstIndex(of: format) ?? 0
+        ))
+        popup.target = self
+        popup.action = #selector(formatDidChange)
+        formatDidChange()
+    }
+
+    @objc private func formatDidChange() {
+        guard let panel else { return }
+        let currentName = panel.nameFieldStringValue.isEmpty
+            ? "Untitled"
+            : panel.nameFieldStringValue
+        let currentURL = panel.directoryURL?.appendingPathComponent(currentName)
+            ?? URL(fileURLWithPath: currentName)
+        panel.nameFieldStringValue = format
+            .replacingExtension(in: currentURL).lastPathComponent
+    }
 }
 
 struct RunSnapshot {
+    let documentID: URL
     let url: URL
     let source: String
     let result: ScriptRun
@@ -38,6 +163,7 @@ enum WorkspaceDataGroups {
 final class OpenDocument: ObservableObject, Identifiable {
     let id: URL
     @Published var text: String
+    @Published private(set) var url: URL?
     @Published var position = CodeEditor.Position()
     @Published var messages: Set<TextLocated<Message>> = []
     @Published var diskStatus = ""
@@ -45,11 +171,15 @@ final class OpenDocument: ObservableObject, Identifiable {
     private(set) var savedData: Data
     private(set) var savedText: String
     private(set) var hasBOM: Bool
-    let language: LanguageConfiguration
-    let languageService: SigilsLanguageService?
+    @Published private(set) var language: LanguageConfiguration
+    private(set) var languageService: SigilsLanguageService?
+    private(set) var format: StudioDocumentFormat
     private var definitionCancellable: AnyCancellable?
+    private var definitionNavigation: (@MainActor (StudioSymbol) -> Void)?
 
-    var isDirty: Bool { text != savedText }
+    var isDirty: Bool { url == nil || text != savedText }
+    var displayName: String { url?.lastPathComponent ?? untitledDisplayName }
+    private var untitledDisplayName: String
     var currentLine: Int {
         let offset = min(position.selections.first?.location ?? 0, (text as NSString).length)
         let prefix = (text as NSString).substring(to: offset)
@@ -61,18 +191,29 @@ final class OpenDocument: ObservableObject, Identifiable {
     init(url: URL, data: Data) throws {
         let decoded = try ProjectFiles.decode(data, from: url)
         id = url
+        self.url = url
         text = decoded.text
         savedText = decoded.text
         savedData = data
         hasBOM = decoded.hasBOM
-        if SigilsLanguage.supportedExtensions.contains(url.pathExtension.lowercased()) {
-            let service = SigilsLanguageService(sourceID: url.path)
-            languageService = service
-            language = SigilsLanguage.configuration(service: service)
-        } else {
-            languageService = nil
-            language = .none
-        }
+        format = StudioDocumentFormat.from(url)
+        untitledDisplayName = url.lastPathComponent
+        language = .none
+        configureLanguage()
+    }
+
+    init(untitled format: StudioDocumentFormat, name: String) {
+        let suffix = format.pathExtension
+        id = URL(fileURLWithPath: "/SigilsStudio/Untitled/\(UUID().uuidString).\(suffix)")
+        url = nil
+        self.format = format
+        untitledDisplayName = name
+        text = format.template
+        savedText = ""
+        savedData = Data()
+        hasBOM = false
+        language = .none
+        configureLanguage()
     }
 
     func acceptSaved(_ data: Data) {
@@ -82,7 +223,8 @@ final class OpenDocument: ObservableObject, Identifiable {
     }
 
     func reload(_ data: Data) throws {
-        let decoded = try ProjectFiles.decode(data, from: id)
+        guard let url else { return }
+        let decoded = try ProjectFiles.decode(data, from: url)
         text = decoded.text
         savedText = decoded.text
         savedData = data
@@ -92,9 +234,45 @@ final class OpenDocument: ObservableObject, Identifiable {
     }
 
     func observeDefinitionNavigation(_ navigate: @escaping @MainActor (StudioSymbol) -> Void) {
+        definitionNavigation = navigate
+        observeDefinitionNavigation()
+    }
+
+    private func observeDefinitionNavigation() {
+        definitionCancellable = nil
+        guard let definitionNavigation else { return }
         definitionCancellable = languageService?.definitionRequests.sink { symbol in
-            Task { @MainActor in navigate(symbol) }
+            Task { @MainActor in definitionNavigation(symbol) }
         }
+    }
+
+    func acceptSaved(_ data: Data, at newURL: URL) {
+        url = newURL
+        format = StudioDocumentFormat.from(newURL)
+        configureLanguage()
+        acceptSaved(data)
+        untitledDisplayName = newURL.lastPathComponent
+    }
+
+    func retarget(to newURL: URL) {
+        guard url != newURL else { return }
+        url = newURL
+        format = StudioDocumentFormat.from(newURL)
+        configureLanguage()
+        untitledDisplayName = newURL.lastPathComponent
+    }
+
+    private func configureLanguage() {
+        if [.sigils, .rune].contains(format) {
+            let sourceID = url?.path ?? id.path
+            let service = SigilsLanguageService(sourceID: sourceID)
+            languageService = service
+            language = SigilsLanguage.configuration(service: service)
+        } else {
+            languageService = nil
+            language = .none
+        }
+        observeDefinitionNavigation()
     }
 }
 
@@ -104,6 +282,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var entries: [ProjectEntry] = []
     @Published private(set) var documents: [OpenDocument] = []
     @Published var activeID: URL?
+    @Published private(set) var navigatorSelection: URL?
+    @Published var renameRequest: URL?
     @Published var error: String?
     @Published var consoleMode: ConsoleMode = .run
     @Published private(set) var lastRun: RunSnapshot?
@@ -113,6 +293,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var consoleTranscript = ""
     @Published private(set) var consoleResult: ScriptRun?
     @Published private(set) var isConsoleRunning = false
+    @Published private(set) var testReport: SpecReport?
+    @Published private(set) var testTranscript = ""
+    @Published private(set) var isTesting = false
     @Published var consoleInput = ""
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
@@ -122,6 +305,8 @@ final class WorkspaceModel: ObservableObject {
     private var runtime: StudioRuntime?
     private var runIO: StudioRunIO?
     private var runTask: Task<Void, Never>?
+    private var runURL: URL?
+    private var testTask: Task<Void, Never>?
     private var activeRunInput = ""
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
@@ -150,15 +335,18 @@ final class WorkspaceModel: ObservableObject {
     }
     var canRun: Bool {
         guard let document = activeDocument else { return false }
-        return !isRunning && SigilsLanguage.supportedExtensions.contains(document.id.pathExtension.lowercased())
+        return !isRunning && !isTesting && [.sigils, .rune].contains(document.format)
     }
     var canStartDebug: Bool {
         canRun && !isDebugRunning
     }
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var canStopRun: Bool { isRunning }
+    var canRunProjectTests: Bool {
+        root != nil && !isTesting && !isRunning && debugSession == nil
+    }
     var debugIsStale: Bool {
-        guard let debugURL, let document = documents.first(where: { $0.id == debugURL }) else {
+        guard let debugURL, let document = documents.first(where: { $0.url == debugURL }) else {
             return debugURL != nil
         }
         return document.text != debugSource
@@ -206,6 +394,230 @@ final class WorkspaceModel: ObservableObject {
         openProject(url)
     }
 
+    func selectNavigatorItem(_ url: URL?) {
+        guard navigatorSelection != url else { return }
+        navigatorSelection = url
+    }
+
+    func newUntitledSigilsFile() {
+        newUntitledDocument(.sigils)
+    }
+
+    func newUntitledRuneFile() {
+        newUntitledDocument(.rune)
+    }
+
+    func newUntitledSpecFile() {
+        newUntitledDocument(.spec)
+    }
+
+    private func newUntitledDocument(_ format: StudioDocumentFormat) {
+        let ordinal = 1 + documents.filter { $0.url == nil && $0.format == format }.count
+        let name = ordinal == 1 ? "Untitled" : "Untitled \(ordinal)"
+        let document = OpenDocument(untitled: format, name: name)
+        documents.append(document)
+        document.isPreview = false
+        observePreviewPinning(for: document)
+        document.observeDefinitionNavigation { [weak self] symbol in
+            self?.navigate(to: symbol)
+        }
+        activeID = document.id
+        persistWorkspace()
+        error = nil
+    }
+
+    func newSigilsFileInProject() {
+        newFileInProject(.sigils)
+    }
+
+    func newRuneFileInProject() {
+        newFileInProject(.rune)
+    }
+
+    func newSpecFileInProject() {
+        newFileInProject(.spec)
+    }
+
+    private func newFileInProject(_ format: StudioDocumentFormat) {
+        guard let directory = creationDirectory else { return }
+        do {
+            let url = try ProjectFiles.uniqueURL(
+                in: directory, name: "Untitled", pathExtension: format.pathExtension
+            )
+            try ProjectFiles.createFile(
+                at: url, contents: ProjectFiles.encode(format.template, hasBOM: false)
+            )
+            refresh()
+            open(url)
+            navigatorSelection = url
+            renameRequest = url
+        } catch {
+            self.error = "Unable to create \(format.untitledName): \(error.localizedDescription)"
+        }
+    }
+
+    func newFolderInProject() {
+        guard let directory = creationDirectory else { return }
+        do {
+            let url = try ProjectFiles.uniqueURL(in: directory, name: "Untitled Folder")
+            try ProjectFiles.createDirectory(at: url)
+            refresh()
+            navigatorSelection = url
+            renameRequest = url
+        } catch {
+            self.error = "Unable to create folder: \(error.localizedDescription)"
+        }
+    }
+
+    func requestRename(_ url: URL) {
+        navigatorSelection = url
+        renameRequest = url
+    }
+
+    @discardableResult
+    func renameItem(_ url: URL, to name: String) -> Bool {
+        guard isInsideProject(url) else { return false }
+        do {
+            let renamed = try ProjectFiles.rename(url, to: name)
+            discardDebugIfAffected(by: url)
+            retargetOpenDocuments(from: url, to: renamed)
+            refresh()
+            navigatorSelection = renamed
+            renameRequest = nil
+            persistWorkspace()
+            error = nil
+            return true
+        } catch {
+            self.error = "Unable to rename \(url.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @discardableResult
+    func moveItem(_ url: URL, to directory: URL) -> Bool {
+        guard isInsideProject(url), isInsideProject(directory) else { return false }
+        do {
+            let moved = try ProjectFiles.move(url, to: directory)
+            discardDebugIfAffected(by: url)
+            retargetOpenDocuments(from: url, to: moved)
+            refresh()
+            navigatorSelection = moved
+            renameRequest = nil
+            persistWorkspace()
+            error = nil
+            return true
+        } catch {
+            self.error = "Unable to move \(url.lastPathComponent): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func duplicateItem(_ url: URL) {
+        guard isInsideProject(url) else { return }
+        do {
+            let duplicate = try ProjectFiles.duplicate(url)
+            refresh()
+            navigatorSelection = duplicate
+            renameRequest = duplicate
+            error = nil
+        } catch {
+            self.error = "Unable to duplicate \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url.standardizedFileURL])
+    }
+
+    func moveToTrash(_ url: URL) {
+        guard isInsideProject(url) else { return }
+        let affectedDocuments = documents.filter {
+            guard let documentURL = $0.url else { return false }
+            return documentURL == url || ProjectFiles.isDescendant(documentURL, of: url)
+        }
+        let hasUnsavedChanges = affectedDocuments.contains(where: \.isDirty)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Move \(url.lastPathComponent) to the Trash?"
+        alert.informativeText = hasUnsavedChanges
+            ? "Unsaved changes in open documents at this location will be discarded."
+            : "You can restore this item from the Trash."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try ProjectFiles.trash(url)
+            discardRunIfAffected(by: url)
+            discardDebugIfAffected(by: url)
+            for document in affectedDocuments {
+                documentSubscriptions[document.id] = nil
+            }
+            let affectedIDs = Set(affectedDocuments.map(\.id))
+            documents.removeAll { affectedIDs.contains($0.id) }
+            if activeID.map(affectedIDs.contains) == true {
+                activeID = documents.last?.id
+            }
+            navigatorSelection = nil
+            refresh()
+            persistWorkspace()
+            error = nil
+        } catch {
+            self.error = "Unable to move \(url.lastPathComponent) to the Trash: \(error.localizedDescription)"
+        }
+    }
+
+    private func isInsideProject(_ url: URL) -> Bool {
+        guard let root else {
+            error = "Open a project first."
+            return false
+        }
+        let url = url.standardizedFileURL
+        let standardizedRoot = root.standardizedFileURL
+        guard url == standardizedRoot || ProjectFiles.isDescendant(url, of: standardizedRoot) else {
+            error = "The operation must stay inside the open project."
+            return false
+        }
+        return true
+    }
+
+    private func retargetOpenDocuments(from source: URL, to destination: URL) {
+        let sourceComponents = source.standardizedFileURL.pathComponents
+        for document in documents {
+            guard let url = document.url else { continue }
+            if url == source {
+                document.retarget(to: destination)
+                continue
+            }
+            guard ProjectFiles.isDescendant(url, of: source) else { continue }
+            let relative = url.pathComponents.dropFirst(sourceComponents.count)
+            let newURL = relative.reduce(destination) { $0.appendingPathComponent($1) }
+            document.retarget(to: newURL)
+        }
+    }
+
+    private func discardDebugIfAffected(by source: URL) {
+        let affectedURLs = [debugURL, debugHighlightURL, debugSnapshot?.sourceURL].compactMap { $0 }
+        if affectedURLs.contains(where: {
+            $0 == source || ProjectFiles.isDescendant($0, of: source)
+        }) {
+            discardDebug()
+        }
+    }
+
+    private var creationDirectory: URL? {
+        guard let root else {
+            error = "Open a project before creating a project file."
+            return nil
+        }
+        guard let selected = navigatorSelection else { return root }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory)
+        else {
+            return root
+        }
+        return isDirectory.boolValue ? selected : selected.deletingLastPathComponent()
+    }
+
     func openFromFinder(_ url: URL) {
         let url = url.standardizedFileURL
         var isDirectory: ObjCBool = false
@@ -234,10 +646,18 @@ final class WorkspaceModel: ObservableObject {
             moduleIndexTask?.cancel()
             documents = []
             activeID = nil
+            navigatorSelection = nil
+            renameRequest = nil
+            testTask?.cancel()
+            testTask = nil
+            isTesting = false
+            testReport = nil
+            testTranscript = ""
             stopRun()
             discardDebug()
             runIO = nil
             runTask = nil
+            runURL = nil
             runtime = nil
             consoleTranscript = ""
             consoleResult = nil
@@ -268,10 +688,11 @@ final class WorkspaceModel: ObservableObject {
                 reindexProject()
             }
             for document in documents {
-                if !FileManager.default.fileExists(atPath: document.id.path) {
+                guard let url = document.url else { continue }
+                if !FileManager.default.fileExists(atPath: url.path) {
                     document.diskStatus = "File missing"
                 } else {
-                    let data = try Data(contentsOf: document.id)
+                    let data = try Data(contentsOf: url)
                     document.diskStatus = data == document.savedData ? "" : "Changed on disk"
                 }
             }
@@ -282,9 +703,9 @@ final class WorkspaceModel: ObservableObject {
 
     func open(_ url: URL, pinned: Bool = true) {
         let url = url.standardizedFileURL
-        if documents.contains(where: { $0.id == url }) {
-            if pinned { pin(documentAt: url) }
-            activate(url)
+        if let existing = documents.first(where: { $0.url == url }) {
+            if pinned { pin(documentAt: existing.id) }
+            activate(existing.id)
             return
         }
         do {
@@ -301,7 +722,7 @@ final class WorkspaceModel: ObservableObject {
             document.observeDefinitionNavigation { [weak self] symbol in
                 self?.navigate(to: symbol)
             }
-            activeID = url
+            activeID = document.id
             persistWorkspace()
             applyProjectSymbols()
             refreshModuleCatalog()
@@ -417,10 +838,13 @@ final class WorkspaceModel: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(root?.path, forKey: PreferenceKey.projectURL)
         defaults.set(
-            documents.map { ["path": $0.id.path, "preview": $0.isPreview] },
+            documents.compactMap { document -> [String: Any]? in
+                guard let url = document.url else { return nil }
+                return ["path": url.path, "preview": document.isPreview]
+            },
             forKey: PreferenceKey.openDocuments
         )
-        defaults.set(activeID?.path, forKey: PreferenceKey.activeDocument)
+        defaults.set(activeDocument?.url?.path, forKey: PreferenceKey.activeDocument)
     }
 
     private func restorePreviousWorkspace() {
@@ -441,7 +865,8 @@ final class WorkspaceModel: ObservableObject {
                 documents.append(document)
             }
             let activePath = defaults.string(forKey: PreferenceKey.activeDocument)
-            activeID = documents.first(where: { $0.id.path == activePath })?.id ?? documents.last?.id
+            activeID = documents.first(where: { $0.url?.path == activePath })?.id
+                ?? documents.last?.id
             for document in documents {
                 observePreviewPinning(for: document)
                 document.observeDefinitionNavigation { [weak self] symbol in
@@ -466,34 +891,109 @@ final class WorkspaceModel: ObservableObject {
     @discardableResult
     func save(_ document: OpenDocument) -> Bool {
         let data = ProjectFiles.encode(document.text, hasBOM: document.hasBOM)
-        return save(document, data: data, expected: document.savedData)
+        guard let url = document.url else {
+            return saveAs(document, format: document.format)
+        }
+        return save(document, data: data, to: url, expected: document.savedData)
     }
 
-    private func save(_ document: OpenDocument, data: Data, expected: Data?) -> Bool {
+    func saveAs(_ document: OpenDocument) {
+        _ = saveAs(document, format: document.format == .other ? .sigils : document.format)
+    }
+
+    @discardableResult
+    private func saveAs(
+        _ document: OpenDocument, format: StudioDocumentFormat
+    ) -> Bool {
+        let panel = NSSavePanel()
+        let defaultFormat = StudioDocumentFormat.creatable.contains(format) ? format : .sigils
+        let defaultURL = document.url
+            ?? URL(fileURLWithPath: defaultFormat.untitledName)
+        panel.nameFieldStringValue = defaultFormat.replacingExtension(
+            in: defaultURL
+        ).lastPathComponent
+        panel.directoryURL = document.url?.deletingLastPathComponent()
+            ?? root
+        panel.canCreateDirectories = true
+        let accessory = SaveFormatAccessory(panel: panel, selected: defaultFormat)
+        panel.accessoryView = accessory.popup
+        guard panel.runModal() == .OK, let selectedURL = panel.url else { return false }
+        let normalizedURL = accessory.format.replacingExtension(in: selectedURL)
+        if normalizedURL != selectedURL,
+           FileManager.default.fileExists(atPath: normalizedURL.path) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Replace \(normalizedURL.lastPathComponent)?"
+            alert.informativeText =
+                "The selected format uses a different filename extension."
+            alert.addButton(withTitle: "Replace")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        }
+        return saveAs(document, to: normalizedURL, format: accessory.format)
+    }
+
+    @discardableResult
+    func saveAs(
+        _ document: OpenDocument, to selectedURL: URL, format: StudioDocumentFormat
+    ) -> Bool {
+        let url = format.replacingExtension(in: selectedURL).standardizedFileURL
+        if documents.contains(where: { $0 !== document && $0.url == url }) {
+            error = "\(url.lastPathComponent) is already open in another tab."
+            return false
+        }
+        let data = ProjectFiles.encode(document.text, hasBOM: document.hasBOM)
+        let expected: Data?
+        if document.url == url {
+            expected = document.savedData
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                expected = try Data(contentsOf: url)
+            } catch {
+                self.error = "Unable to inspect \(url.lastPathComponent): \(error.localizedDescription)"
+                return false
+            }
+        } else {
+            expected = nil
+        }
+        return save(document, data: data, to: url, expected: expected)
+    }
+
+    private func save(
+        _ document: OpenDocument, data: Data, to url: URL, expected: Data?
+    ) -> Bool {
         do {
-            try ProjectFiles.save(data, to: document.id, expected: expected)
-            document.acceptSaved(data)
+            try ProjectFiles.save(data, to: url, expected: expected)
+            let previousURL = document.url ?? document.id
+            if previousURL != url {
+                discardDebugIfAffected(by: previousURL)
+            }
+            document.acceptSaved(data, at: url)
             updateProjectSymbols(for: document)
             refreshModuleCatalog()
+            refresh()
+            refreshImportedModules()
             error = nil
             return true
         } catch ProjectFileError.changed {
-            return resolveConflict(document, data: data)
+            return resolveConflict(document, data: data, at: url)
         } catch ProjectFileError.missing {
-            return resolveConflict(document, data: data)
+            return resolveConflict(document, data: data, at: url)
         } catch {
-            self.error = "Unable to save \(document.id.lastPathComponent): \(error.localizedDescription)"
+            self.error = "Unable to save \(url.lastPathComponent): \(error.localizedDescription)"
             return false
         }
     }
 
-    private func resolveConflict(_ document: OpenDocument, data: Data) -> Bool {
+    private func resolveConflict(
+        _ document: OpenDocument, data: Data, at url: URL
+    ) -> Bool {
         let current: Data?
         do {
-            current = FileManager.default.fileExists(atPath: document.id.path)
-                ? try Data(contentsOf: document.id) : nil
+            current = FileManager.default.fileExists(atPath: url.path)
+                ? try Data(contentsOf: url) : nil
         } catch {
-            self.error = "Unable to check \(document.id.lastPathComponent): \(error.localizedDescription)"
+            self.error = "Unable to check \(url.lastPathComponent): \(error.localizedDescription)"
             return false
         }
         let missing = current == nil
@@ -501,17 +1001,17 @@ final class WorkspaceModel: ObservableObject {
         alert.alertStyle = .warning
         alert.messageText = missing ? "File no longer exists" : "File changed on disk"
         alert.informativeText = missing
-            ? "\(document.id.lastPathComponent) was removed or renamed. Recreate it?"
-            : "\(document.id.lastPathComponent) was changed outside Studio. Overwrite those changes?"
+            ? "\(url.lastPathComponent) was removed or renamed. Recreate it?"
+            : "\(url.lastPathComponent) was changed outside Studio. Overwrite those changes?"
         alert.addButton(withTitle: missing ? "Recreate" : "Overwrite")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
-        return save(document, data: data, expected: current)
+        return save(document, data: data, to: url, expected: current)
     }
 
     func close(_ document: OpenDocument) {
         guard resolveUnsaved(document) else { return }
-        if debugURL == document.id || debugHighlightURL == document.id { discardDebug() }
+        if debugURL == document.url || debugHighlightURL == document.url { discardDebug() }
         documentSubscriptions[document.id] = nil
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
@@ -523,12 +1023,13 @@ final class WorkspaceModel: ObservableObject {
     func runActive() {
         guard canRun, let document = activeDocument else { return }
         discardDebug()
-        let url = document.id
+        let url = document.url ?? document.id
         let source = document.text
-        let importRoot = url.deletingLastPathComponent()
-        let allowsFrontmatter = url.pathExtension.lowercased() == "rune"
+        let importRoot = document.url?.deletingLastPathComponent() ?? root
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let allowsFrontmatter = document.format == .rune
         let runtime = StudioRuntime(
-            importRoot: importRoot, sourceURL: url, allowsFrontmatter: allowsFrontmatter
+            importRoot: importRoot, sourceURL: document.url, allowsFrontmatter: allowsFrontmatter
         )
         let io = StudioRunIO(
             output: { [weak self] output in
@@ -543,6 +1044,7 @@ final class WorkspaceModel: ObservableObject {
         )
         self.runtime = runtime
         self.runIO = io
+        runURL = url
         isRunning = true
         isAwaitingRunInput = false
         activeRunInput = ""
@@ -554,7 +1056,8 @@ final class WorkspaceModel: ObservableObject {
             let result = await runtime.run(source, io: io)
             guard self.runtime === runtime else { return }
             lastRun = RunSnapshot(
-                url: url, source: source, result: result, standardInput: activeRunInput
+                documentID: document.id, url: url, source: source,
+                result: result, standardInput: activeRunInput
             )
             consoleResult = result
             appendRunOutput(
@@ -590,6 +1093,22 @@ final class WorkspaceModel: ObservableObject {
         isAwaitingRunInput = false
     }
 
+    private func discardRunIfAffected(by source: URL) {
+        guard let activeRunURL = runURL,
+              activeRunURL == source
+                || ProjectFiles.isDescendant(activeRunURL, of: source) else { return }
+        runIO?.cancel()
+        runTask?.cancel()
+        runURL = nil
+        runIO = nil
+        runTask = nil
+        runtime = nil
+        isRunning = false
+        isAwaitingRunInput = false
+        lastRun = nil
+        consoleResult = nil
+    }
+
     func stopRun() {
         guard isRunning, let runIO else { return }
         runIO.cancel()
@@ -601,14 +1120,15 @@ final class WorkspaceModel: ObservableObject {
     func startDebug() {
         guard canStartDebug, let document = activeDocument else { return }
         discardDebug()
+        let sourceURL = document.url ?? document.id
         let session = StudioDebugSession(
             source: document.text,
-            importRoot: document.id.deletingLastPathComponent(),
-            sourceURL: document.id,
-            allowsFrontmatter: document.id.pathExtension.lowercased() == "rune"
+            importRoot: sourceURL.deletingLastPathComponent(),
+            sourceURL: sourceURL,
+            allowsFrontmatter: document.format == .rune
         )
         debugSession = session
-        debugURL = document.id
+        debugURL = sourceURL
         debugSource = document.text
         debugSnapshot = nil
         consoleMode = .run
@@ -657,12 +1177,12 @@ final class WorkspaceModel: ObservableObject {
 
     func navigate(to symbol: StudioSymbol) {
         open(symbol.url)
-        guard let document = documents.first(where: { $0.id == symbol.url }) else { return }
+        guard let document = documents.first(where: { $0.url == symbol.url }) else { return }
         document.position = CodeEditor.Position(
             selections: [symbol.range],
             verticalScrollPosition: 0
         )
-        activeID = symbol.url
+        activeID = document.id
         persistWorkspace()
     }
 
@@ -726,14 +1246,16 @@ final class WorkspaceModel: ObservableObject {
             moduleErrors = []
             return
         }
-        let importRoot = activeDocument?.id.deletingLastPathComponent() ?? root
+        let importRoot = activeDocument?.url?.deletingLastPathComponent() ?? root
         moduleIndexTask?.cancel()
         moduleIndexTask = Task {
             let result = await Task.detached {
                 ProjectModuleIndex.build(at: importRoot)
             }.value
+            let currentImportRoot =
+                self.activeDocument?.url?.deletingLastPathComponent() ?? root
             guard !Task.isCancelled, self.root == root,
-                  self.activeDocument?.id.deletingLastPathComponent() == importRoot else { return }
+                  currentImportRoot == importRoot else { return }
             modules = result.modules
             moduleErrors = result.errors
         }
@@ -746,19 +1268,21 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func updateProjectSymbols(for document: OpenDocument) {
-        guard root != nil, SigilsLanguage.supportedExtensions.contains(
-            document.id.pathExtension.lowercased()
+        guard let url = document.url, let root,
+              (url == root || ProjectFiles.isDescendant(url, of: root)),
+              SigilsLanguage.supportedExtensions.contains(
+            url.pathExtension.lowercased()
         ) else { return }
-        projectSymbols.removeAll { $0.url == document.id }
-        projectSymbols.append(contentsOf: ProjectSymbolIndex.scan(document.text, url: document.id))
+        projectSymbols.removeAll { $0.url == url }
+        projectSymbols.append(contentsOf: ProjectSymbolIndex.scan(document.text, url: url))
         projectSymbols.sort {
             if $0.name != $1.name {
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
             return $0.id < $1.id
         }
-        if let values = try? document.id.resourceValues(forKeys: [.contentModificationDateKey]) {
-            projectModificationDates[document.id.standardizedFileURL] = values.contentModificationDate
+        if let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]) {
+            projectModificationDates[url.standardizedFileURL] = values.contentModificationDate
         }
         applyProjectSymbols()
     }
@@ -783,7 +1307,7 @@ final class WorkspaceModel: ObservableObject {
 
     private func clearDebugHighlight() {
         if let debugHighlightURL,
-           let document = documents.first(where: { $0.id == debugHighlightURL }) {
+           let document = documents.first(where: { $0.url == debugHighlightURL }) {
             do { try document.languageService?.setExecutionLine(nil) }
             catch { self.error = "Unable to clear execution position: \(error.localizedDescription)" }
         }
@@ -809,15 +1333,15 @@ final class WorkspaceModel: ObservableObject {
         isDebugRunning = false
         guard let debugURL else { return }
         let sourceURL = snapshot.sourceURL ?? debugURL
-        if documents.allSatisfy({ $0.id != sourceURL }) {
+        if documents.allSatisfy({ $0.url != sourceURL }) {
             open(sourceURL)
         }
-        guard let document = documents.first(where: { $0.id == sourceURL }) else { return }
+        guard let document = documents.first(where: { $0.url == sourceURL }) else { return }
         if debugHighlightURL != sourceURL { clearDebugHighlight() }
         do {
             try document.languageService?.setExecutionLine(snapshot.failureLine ?? snapshot.nextLine)
             debugHighlightURL = sourceURL
-            activate(sourceURL)
+            activate(document.id)
             error = nil
         } catch {
             self.error = "Unable to update execution position: \(error.localizedDescription)"
@@ -829,7 +1353,8 @@ final class WorkspaceModel: ObservableObject {
             submitRunInput()
             return
         }
-        guard debugSession == nil, let runtime, !isConsoleRunning, !isRunning,
+        guard consoleMode != .tests, debugSession == nil, let runtime,
+              !isConsoleRunning, !isRunning,
               !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
@@ -849,8 +1374,89 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
+    func runProjectTests() {
+        guard canRunProjectTests, let root else { return }
+        let testPreparation = resolveDocumentsForTests()
+        guard testPreparation.continueRun else { return }
+        error = nil
+        isTesting = true
+        testReport = nil
+        consoleMode = .tests
+        testTranscript = ""
+        if testPreparation.excludedUnsavedChanges {
+            testTranscript = "Unsaved changes were excluded; testing on-disk files.\n\n"
+        }
+        testTranscript += "Running project tests...\n"
+        let projectPath = root.path
+        testTask = Task {
+            let outcome = await Task.detached { () -> (SpecReport?, String?) in
+                do {
+                    return (try SpecRunner.run(paths: [projectPath]), nil)
+                } catch {
+                    return (nil, error.localizedDescription)
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            if let report = outcome.0 {
+                testReport = report
+                let details = report.results.isEmpty
+                    ? ""
+                    : report.results.joined(separator: "\n") + "\n"
+                testTranscript = testTranscript.replacingOccurrences(
+                    of: "Running project tests...\n", with: ""
+                ) + details
+                    + "\(report.passed) passed, \(report.failed) failed; "
+                    + "low confidence: \(report.lowPassed) passed, "
+                    + "\(report.lowFailed) failed (non-blocking)\n"
+            } else {
+                testReport = nil
+                testTranscript = testTranscript.replacingOccurrences(
+                    of: "Running project tests...\n", with: ""
+                ) + "Test error: \(outcome.1 ?? "Unknown error")\n"
+                error = "Unable to run project tests: \(outcome.1 ?? "Unknown error")"
+            }
+            isTesting = false
+            testTask = nil
+        }
+    }
+
+    var displayedTranscript: String {
+        consoleMode == .tests ? testTranscript : consoleTranscript
+    }
+
+    private func resolveDocumentsForTests()
+        -> (continueRun: Bool, excludedUnsavedChanges: Bool) {
+        guard let root else { return (false, false) }
+        var excluded = documents.contains { $0.url == nil && $0.isDirty }
+        for document in documents {
+            guard document.isDirty, let url = document.url,
+                  url == root || ProjectFiles.isDescendant(url, of: root) else { continue }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Save changes to \(document.displayName) before testing?"
+            alert.informativeText =
+                "Project tests execute files on disk. Unsaved changes would otherwise be excluded."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Don't Save")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                guard save(document) else { return (false, excluded) }
+            case .alertThirdButtonReturn:
+                excluded = true
+            default:
+                return (false, excluded)
+            }
+        }
+        return (true, excluded)
+    }
+
     func clearConsole() {
-        if consoleMode == .console {
+        if consoleMode == .tests {
+            guard !isTesting else { return }
+            testTranscript = ""
+            testReport = nil
+        } else if consoleMode == .console {
             consoleTranscript = ""
         } else {
             runOutputCleared = true
@@ -873,7 +1479,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func resetConsole() {
-        guard let lastRun, !isConsoleRunning, !isRunning else { return }
+        guard consoleMode != .tests, let lastRun, !isConsoleRunning, !isRunning else { return }
         let runtime = StudioRuntime(
             importRoot: lastRun.url.deletingLastPathComponent(),
             sourceURL: lastRun.url,
@@ -904,7 +1510,7 @@ final class WorkspaceModel: ObservableObject {
         guard document.isDirty else { return true }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Save changes to \(document.id.lastPathComponent)?"
+        alert.messageText = "Save changes to \(document.displayName)?"
         alert.informativeText = "Your changes will be lost if you don't save them."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")

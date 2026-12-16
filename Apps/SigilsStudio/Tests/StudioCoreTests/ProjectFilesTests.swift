@@ -55,3 +55,55 @@ import Testing
     try ProjectFiles.save(original, to: file, expected: nil)
     #expect(try Data(contentsOf: file) == original)
 }
+
+@Test func projectFilesCreatesCollisionSafeFilesAndFolders() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let firstSpec = try ProjectFiles.uniqueURL(
+        in: root, name: "Untitled", pathExtension: "spec.yml"
+    )
+    try ProjectFiles.createFile(at: firstSpec, contents: Data("one".utf8))
+    let secondSpec = try ProjectFiles.uniqueURL(
+        in: root, name: "Untitled", pathExtension: "spec.yml"
+    )
+    #expect(secondSpec.lastPathComponent == "Untitled 2.spec.yml")
+    let duplicateSpec = try ProjectFiles.duplicate(firstSpec)
+    #expect(duplicateSpec.lastPathComponent == "Untitled copy.spec.yml")
+    try ProjectFiles.createDirectory(at: root.appendingPathComponent("Untitled Folder"))
+    let secondFolder = try ProjectFiles.uniqueURL(in: root, name: "Untitled Folder")
+    #expect(secondFolder.lastPathComponent == "Untitled Folder 2")
+}
+
+@Test func projectFilesRenamesMovesDuplicatesAndRejectsCycles() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let sourceDirectory = root.appendingPathComponent("source")
+    let child = root.appendingPathComponent("child")
+    try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+    let file = sourceDirectory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+
+    let renamed = try ProjectFiles.rename(file, to: "renamed.rune")
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    #expect(FileManager.default.fileExists(atPath: renamed.path))
+    let moved = try ProjectFiles.move(renamed, to: child)
+    #expect(moved == child.appendingPathComponent("renamed.rune"))
+    let duplicate = try ProjectFiles.duplicate(moved)
+    #expect(duplicate.lastPathComponent == "renamed copy.rune")
+    #expect(try String(contentsOf: duplicate, encoding: .utf8) == "1")
+    let recased = try ProjectFiles.rename(duplicate, to: "Renamed Copy.rune")
+    #expect(recased.lastPathComponent == "Renamed Copy.rune")
+    let trashed = try ProjectFiles.trash(recased)
+    #expect(!FileManager.default.fileExists(atPath: recased.path))
+    try FileManager.default.removeItem(at: trashed)
+    #expect(throws: ProjectFileError.self) {
+        try ProjectFiles.move(sourceDirectory, to: sourceDirectory.appendingPathComponent("missing"))
+    }
+    #expect(throws: ProjectFileError.self) {
+        try ProjectFiles.rename(moved, to: "../escape.sigils")
+    }
+}

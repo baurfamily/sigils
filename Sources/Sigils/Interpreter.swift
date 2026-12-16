@@ -2637,6 +2637,15 @@ fileprivate struct Parser: Sendable {
                 throw error("Tuple expressions require an anonymous function")
             }
             expression = .literal(.function(function), start)
+        } else if isURIStart(in: characters, at: position) {
+            let uri = try uriLiteral(expressionContext: true)
+            expression = .literal(
+                uri.hasPrefix("stdio://in") ? .stdioHandle(.input)
+                    : uri.hasPrefix("stdio://out") ? .stdioHandle(.output)
+                    : uri.hasPrefix("stdio://err") ? .stdioHandle(.error)
+                    : .resource(ResourceLocation(uri)),
+                start
+            )
         } else if characters[position] == "." {
             let name = try dotName()
             let type = ParsedExpression.dot(name, start)
@@ -2780,6 +2789,18 @@ fileprivate struct Parser: Sendable {
                     throw error("Unterminated tuple string")
                 }
                 cursor = literalEnd + 1
+                continue
+            }
+            if Sigils.isURIStart(in: characters, at: cursor) {
+                cursor += 1
+                while cursor < end,
+                      !characters[cursor].isWhitespace,
+                      characters[cursor] != ",",
+                      characters[cursor] != ")",
+                      characters[cursor] != "]",
+                      characters[cursor] != "}" {
+                    cursor += 1
+                }
                 continue
             }
             if Sigils.startsRegexLiteral(in: characters, at: cursor),
@@ -4945,9 +4966,10 @@ fileprivate struct Parser: Sendable {
             + (try interpolatedText(quoted: true, allowNewlines: false))
     }
 
-    mutating func uriLiteral() throws(LanguageError) -> String {
+    mutating func uriLiteral(expressionContext: Bool = false) throws(LanguageError) -> String {
         var text = ""
         while position < characters.count, !characters[position].isWhitespace {
+            if expressionContext, ",)]}".contains(characters[position]) { break }
             if position + 2 < characters.count,
                characters[position...position + 2].allSatisfy({ $0 == "{" }) {
                 text += "{{"

@@ -24,7 +24,7 @@
 # and constructor-expression grammar are new.
 ---
 name: named construction accepts a nested record expression
-confidence: low
+confidence: medium
 code: |
   #(named: #(name: "Ada")) ->match
   {#Person<#(name:string)}
@@ -33,7 +33,7 @@ output:
 stack: [{"struct:Person": {name: "Ada"}}]
 ---
 name: a shape supplies a literal for a missing field
-confidence: low
+confidence: medium
 code: |
   #<(name:string~"anonymous") ->PersonFields
   {#Person<PersonFields}
@@ -42,7 +42,7 @@ output:
 stack: [{"struct:Person": {name: "anonymous"}}]
 ---
 name: a shape supplies a literal for an explicitly null field
-confidence: low
+confidence: medium
 commentary: |
   Null and absent values take the same hydration fallback path. Present
   non-null values continue to use ordinary type validation.
@@ -54,7 +54,7 @@ output:
 stack: [{"struct:Person": {name: "anonymous"}}]
 ---
 name: a shape fallback thunk runs only for a missing field
-confidence: low
+confidence: medium
 code: |
   0 ->calls
   #<(number:integer~{
@@ -72,7 +72,7 @@ stack:
   - 1
 ---
 name: declarations using one shape share its fallback thunk capture
-confidence: low
+confidence: medium
 commentary: |
   The thunk is owned by the shape's defining scope, not copied and reset for
   each declaration that consumes the shape. Constructing through either type
@@ -97,7 +97,7 @@ stack:
   - 3
 ---
 name: a named converter hydrates a wrong-type field
-confidence: low
+confidence: medium
 commentary: |
   The converter receives one source value and returns one completed value.
   The result is then checked against integer.
@@ -114,7 +114,7 @@ output:
 stack: [{"struct:NumberValue": {number: 42}}]
 ---
 name: an anonymous converter hydrates a wrong-type field
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer%{<1
@@ -126,7 +126,7 @@ output:
 stack: [{"struct:NumberValue": {number: 42}}]
 ---
 name: a converter is not called for an already-correct value
-confidence: low
+confidence: medium
 code: |
   &:numbers
   0 ->calls
@@ -144,7 +144,7 @@ stack:
   - 0
 ---
 name: function options use the same hydration policies
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer~0%numbers:parse) ->NumberOptions
@@ -155,7 +155,7 @@ output:
 stack: [0, 42]
 ---
 name: a conversion result must satisfy the destination type
-confidence: low
+confidence: medium
 files:
   conversions.rune: |
     {:stillString<1 "not an integer" }>1
@@ -168,7 +168,7 @@ error: argument-error
 stack:
 ---
 name: a missing-field fallback can be combined with a converter
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer~0%numbers:parse) ->NumberFields
@@ -181,7 +181,7 @@ stack:
   - "struct:NumberValue": {number: 42}
 ---
 name: whitespace does not distinguish hydration policy syntax
-confidence: low
+confidence: medium
 commentary: |
   Spaces and newlines between a field type and its `~` and `%` policies do not
   change meaning. Prefix `~field` remains the separate optional-field marker.
@@ -201,7 +201,7 @@ stack:
   - "struct:NumberValue": {number: 42}
 ---
 name: null uses the fallback rather than the converter
-confidence: low
+confidence: medium
 commentary: |
   The source is classified before conversion. A null value with `~0` is
   missing-like and does not enter the `%` callback.
@@ -214,7 +214,7 @@ output:
 stack: [{"struct:NumberValue": {number: 0}}]
 ---
 name: a wrong type without a converter remains a type error
-confidence: low
+confidence: medium
 code: |
   #<(number:integer) ->NumberFields
   {#NumberValue<NumberFields}
@@ -223,7 +223,7 @@ error: argument-error
 stack:
 ---
 name: a fallback captures its defining scope
-confidence: low
+confidence: medium
 code: |
   "initial" ->fallback
   #<(name:string~fallback) ->PersonFields
@@ -234,7 +234,7 @@ output:
 stack: [{"struct:Person": {name: "initial"}}]
 ---
 name: a converter failure reports its source without exposing hidden input
-confidence: low
+confidence: medium
 commentary: |
   The field value belongs to the record expression and was not already present
   on the caller's stack. Conversion failure is surfaced with the converter's
@@ -254,7 +254,7 @@ error-source: conversions.rune
 stack:
 ---
 name: a default result must satisfy the field type
-confidence: low
+confidence: medium
 code: |
   #<(number:integer~"wrong") ->NumberFields
   {#NumberValue<NumberFields}
@@ -263,7 +263,7 @@ output:
 error: type-error
 ---
 name: a converter requires one input and one output
-confidence: low
+confidence: medium
 code: |
   {convert<0 42 }>1
   #<(number:integer%convert) ->NumberFields

@@ -236,15 +236,15 @@ records the complete chapter-to-spec map.
 
 ## Error recovery
 
-- Decide a future try/rescue syntax and what continuation boundary it creates.
-- A recoverable operation failure may differ from a parser failure. Define which
-  failures leave a resumable instruction stream.
-- Decide whether rescue inspects only the top stack value or can inspect deeper
-  structured errors.
-- Revisit stored error propagation, source locations, successful prefix effects,
-  and explicit outer writes.
-- Do not use silent error values as a general substitute for an explicit recovery
-  mechanism.
+- Decide which native failures should carry operation-specific context.
+- Define an error-cause chain before wrapping one recoverable failure in another.
+- Add structural error matching and filtering without introducing a second
+  conditional syntax.
+- Revisit whether explicit recovery should be accepted on struct and direct
+  stack-value calls as consistently as on named function calls.
+- Document and validate which runtime-invariant failures are not recoverable.
+- Consider imported opt-in registration syntax after lexical handler behavior is
+  exercised by realistic multi-rune projects.
 
 ## Longer-term ideas
 

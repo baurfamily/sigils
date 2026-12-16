@@ -1,0 +1,29 @@
+name: reservation sample demonstrates structured error recovery
+confidence: medium
+project: true
+code: |
+  &:console
+  &:numbers
+  &reservations
+
+  "Oak" 3 !schedule !console:print
+  "Pine" 2 !schedule !console:print
+  "Oak" 10 !schedule !console:print
+
+  "Oak" 12 !reserve$#(
+    room: "Oak",
+    requested: 12,
+    status: "manual-review"
+  ) !console:print
+
+  "not a number" !numbers:parse$0 ->recovered_count
+  "Recovered request count: {{recovered_count}}" !console:print
+output: |
+  #(room: "Oak", requested: 3, status: "confirmed")
+  Unknown room: Pine
+  #(room: "Pine", requested: 0, status: "rejected")
+  Capacity exceeded for Oak: requested 10, available 8
+  #(room: "Oak", requested: 10, status: "waitlisted")
+  #(room: "Oak", requested: 12, status: "manual-review")
+  Recovered request count: 0
+stack: []

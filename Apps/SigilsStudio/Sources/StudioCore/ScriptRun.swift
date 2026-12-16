@@ -132,6 +132,9 @@ public struct ScriptRun: Sendable {
             case .shape:
                 kind = "shape"
                 text = value.description
+            case .errorType:
+                kind = "error type"
+                text = value.description
             case .structType:
                 kind = "struct type"
                 text = value.description
@@ -230,6 +233,7 @@ public struct ScriptRun: Sendable {
         case .record: ("record", value.description)
         case .type: ("type", value.description)
         case .shape: ("shape", value.description)
+        case .errorType: ("error type", value.description)
         case .structType: ("struct type", value.description)
         case .structure: ("struct", value.description)
         case .resource: ("resource", value.description)

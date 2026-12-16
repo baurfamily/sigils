@@ -8,6 +8,8 @@ bin/sigils <path/to/sample>.sigils
 
 - **Batching/** — splitting and regrouping stack values and arrays
 - **Factorial/** — the same computation three ways: closure, loop, recursion
+- **ErrorHandling/** — custom structured errors, lexical propagation, attached
+  overrides, and native-failure recovery in a reservation application
 - **FeaturePlaygrounds/** — tours of individual language features
 - **FileIO/** — reading, transforming, and rewriting a line-oriented file
 - **Fibonacci/** — closure, loop, and recursive versions, mirroring Factorial

@@ -396,7 +396,7 @@ func invalidConfidenceMetadataFails(confidence: String) throws {
     #expect(report.failed == 3)
 }
 
-@Test(arguments: ["null", "1", "unknown", "[undefined-variable]"])
+@Test(arguments: ["null", "1", "bad--identity", "[undefined-variable]"])
 func invalidErrorCategoriesFail(error: String) throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: invalid error
@@ -404,7 +404,17 @@ func invalidErrorCategoriesFail(error: String) throws {
     error: \(error)
     """)
     #expect(report.failed == 1)
-    #expect(report.results[0].contains("error must be a known language error category"))
+    #expect(report.results[0].contains("error must be a built-in or custom error identity"))
+}
+
+@Test func customErrorIdentityIsAccepted() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: custom error
+    code: missing
+    error: order-lookup-failure
+    """)
+    #expect(report.failed == 1)
+    #expect(report.results[0].contains("error expected order-lookup-failure, got"))
 }
 
 @Test func errorAssertionsStillCheckOutputAndStack() throws {

@@ -168,6 +168,61 @@ zero, `.false`, `""`, or an empty array.
 Fallbacks are lazy:
 
 ```sigils
+
+## `$` recovers from failure
+
+Unlike `~`, `$` handles an operation failure rather than null or an empty
+segment. Attach a literal replacement directly to a call:
+
+```sigils
+"not a number" !numbers:parse$0
+```
+
+The replacement is lazy and is used only if the call fails. A callable
+recovery receives the structured error as its one private input:
+
+```sigils
+value !lookup$!{<1
+  ->error
+  error.context.value
+}>1
+```
+
+A successful handler satisfies the failed call's output contract. The failed
+call does not resume inside its function; execution continues after the call at
+which the error was handled.
+
+Custom errors declare the shape of their writable context:
+
+```sigils
+{$order-lookup-failure<#(order_id:integer)}
+
+!$order-lookup-failure#(order_id: id)
+```
+
+The runtime supplies read-only `type`, `message`, `source`, `line`, and `column`
+fields. User data belongs in the typed `context` record:
+
+```sigils
+error.type
+error.message
+error.context.order_id
+```
+
+A handler can be registered lexically with `%`:
+
+```sigils
+$order-lookup-failure%recoverOrder
+```
+
+Use `$*%recoverAny` for a catch-all registration. An explicitly attached
+handler is the nearest recovery boundary and takes precedence over a
+registered handler. Registrations are scoped to the environment where they
+are written; an imported rune does not register its handlers in the importer
+automatically.
+
+For handler types and failure details, see
+[05.03 error recovery](../../Spec/TestCases/05.03-error-recovery.yml).sigils
 .null ~!makeDefault
 5 ~!{ "not called" !print 99 }
 ```

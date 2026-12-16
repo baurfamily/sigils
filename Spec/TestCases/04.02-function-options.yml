@@ -24,7 +24,7 @@
 # its options, is prepared before ordinary inputs transfer or the body runs.
 ---
 name: an ordinary function accepts a required attached record option
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string)<1 ->message prefix "> " + message + }>1
   "hello" !report#(prefix: "notice")
@@ -32,7 +32,7 @@ output:
 stack: ["notice> hello"]
 ---
 name: an option contract can provide a typed default
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string~"info")<1 ->message prefix "> " + message + }>1
   "one" !report
@@ -42,7 +42,7 @@ output:
 stack: ["info> one", "info> two", "warn> three"]
 ---
 name: an attached option record can be supplied through a binding
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string)<1 ->message prefix message + }>1
   #(prefix: "saved: ") ->options
@@ -51,7 +51,7 @@ output:
 stack: ["saved: message"]
 ---
 name: attached option records support field shorthand
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string)<1 ->message prefix message + }>1
   "bound: " ->prefix
@@ -60,7 +60,7 @@ output:
 stack: ["bound: message"]
 ---
 name: a record on the stack remains an ordinary function input
-confidence: low
+confidence: medium
 commentary: |
   The first call has no attached option contract. Its record is the ordinary
   <1 input, not hidden call configuration.
@@ -75,7 +75,7 @@ stack:
   - {record: {name: "Grace"}}
 ---
 name: a required function option cannot be omitted
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string)<0 "body" !print prefix }>1
   !report
@@ -83,7 +83,7 @@ output:
 error: argument-error
 ---
 name: an empty record cannot satisfy a required option
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string)<0 "body" !print prefix }>1
   !report#()
@@ -91,7 +91,7 @@ output:
 error: argument-error
 ---
 name: an unknown function option is rejected before the body runs
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string~"info")<0 "body" !print prefix }>1
   !report#(unknown: "value")
@@ -99,7 +99,7 @@ output:
 error: argument-error
 ---
 name: a wrong option type is rejected before the body runs
-confidence: low
+confidence: medium
 commentary: |
   Empty output verifies that option preparation happens before the function
   body. The ordinary input remains on the caller stack in the failing run.
@@ -111,7 +111,7 @@ error: argument-error
 stack: [99, "message"]
 ---
 name: omitted option without a default fails initialization before the body
-confidence: low
+confidence: medium
 code: |
   {report#(~prefix:string)<0 "body" !print prefix }>1
   !report
@@ -119,7 +119,7 @@ output:
 error: initialization-error
 ---
 name: a defaulted option is evaluated in the function preparation scope
-confidence: low
+confidence: medium
 code: |
   "captured" ->fallback
   {report#(prefix:string~fallback)<0 prefix }>1
@@ -129,7 +129,7 @@ output:
 stack: ["captured"]
 ---
 name: an option can use a bound struct value
-confidence: low
+confidence: medium
 code: |
   {#Settings<#(prefix:string);
   }
@@ -140,7 +140,7 @@ output:
 stack: ["typed: message"]
 ---
 name: a structurally matching record is prepared for a typed option
-confidence: low
+confidence: medium
 commentary: |
   The attached record still retains its ordinary RecordValue in its binding;
   only the option binding inside report receives the prepared struct.
@@ -155,7 +155,7 @@ output:
 stack: ["typed: message", "typed: "]
 ---
 name: function options coexist with a required callback
-confidence: low
+confidence: medium
 code: |
   {apply#(offset:integer)<1 %operation<1>1 !operation offset + }>1
   5 !apply#(offset: 2)%{<1 3 * }>1
@@ -163,7 +163,7 @@ output:
 stack: [17]
 ---
 name: callback validation happens before ordinary input transfer
-confidence: low
+confidence: medium
 code: |
   {apply#(offset:integer)<1 %operation<1>1 !operation offset + }>1
   99 5 !apply#(offset: 2)
@@ -172,7 +172,7 @@ error: type-error
 stack: [99, 5]
 ---
 name: options work with qualified calls
-confidence: low
+confidence: medium
 code: |
   &helper
   "message" !helper:report#(prefix: "direct: ")
@@ -183,21 +183,21 @@ files:
     {:report#(prefix:string)<1 ->message prefix message + }>1
 ---
 name: a bare trailing option tilde is invalid
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string~)<0 prefix }>1
 output:
 error: syntax-error
 ---
 name: malformed option records remain syntax errors
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string suffix:string)<0 prefix }>1
 output:
 error: syntax-error
 ---
 name: bare self invocation retains the current function options
-confidence: low
+confidence: medium
 commentary: |
   Recursive !! calls do not need to repeat an ordinary call's attached record.
   Every active invocation observes the options prepared for its caller.
@@ -212,7 +212,7 @@ output:
 stack: [3]
 ---
 name: recursive attached options partially override and persist
-confidence: low
+confidence: medium
 commentary: |
   The first recursive call replaces step, while retaining the omitted limit.
   Once step is one, the following recursive call uses bare !!, proving that the
@@ -231,7 +231,7 @@ output:
 stack: [{tuple: [4, 1]}]
 ---
 name: recursive attached options inherit omitted values only for that call chain
-confidence: low
+confidence: medium
 commentary: |
   A later ordinary call starts from its own attached record rather than the
   options left by an earlier recursive chain.
@@ -247,7 +247,7 @@ output:
 stack: [{tuple: [4, 1]}, {tuple: [3, 1]}]
 ---
 name: recursive option overrides can use a bound record
-confidence: low
+confidence: medium
 code: |
   #(step: 1) ->next
   {advance#(limit:integer, step:integer)<1
@@ -260,7 +260,7 @@ output:
 stack: [1]
 ---
 name: an empty recursive option record retains all current options
-confidence: low
+confidence: medium
 code: |
   {count#(limit:integer)<1
     ->n
@@ -272,7 +272,7 @@ output:
 stack: [2]
 ---
 name: a recursive option override is type checked before recursive input transfers
-confidence: low
+confidence: medium
 code: |
   {count#(limit:integer)<1
     ->n
@@ -284,7 +284,7 @@ error: argument-error
 stack: [99]
 ---
 name: an unknown recursive option is rejected before recursive input transfers
-confidence: low
+confidence: medium
 code: |
   {count#(limit:integer)<1
     ->n

@@ -72,7 +72,7 @@ error: argument-error
 stack:
 ---
 name: prompt writes a question without LF and returns one line
-confidence: low
+confidence: medium
 stdin: "yes"
 code: |
   &:console
@@ -81,7 +81,7 @@ output: "Quit? "
 stack: ["yes"]
 ---
 name: prompt renders a non-string value
-confidence: low
+confidence: medium
 stdin: "answer"
 code: |
   &:console
@@ -90,7 +90,7 @@ output: "42"
 stack: ["answer"]
 ---
 name: prompt consumes only one line and leaves following input readable
-confidence: low
+confidence: medium
 stdin: "first\nsecond"
 code: |
   &:console
@@ -101,7 +101,7 @@ output: "> "
 stack: ["first", "second"]
 ---
 name: prompt returns null at EOF
-confidence: low
+confidence: medium
 stdin: ""
 code: |
   &:console
@@ -110,7 +110,7 @@ output: "> "
 stack: [null]
 ---
 name: prompt keeps stderr separate
-confidence: low
+confidence: medium
 stdin: "ok"
 code: |
   &:console

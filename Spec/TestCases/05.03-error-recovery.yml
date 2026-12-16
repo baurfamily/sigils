@@ -1,0 +1,273 @@
+# Structured error recovery. These cases define the implemented medium-
+# confidence behavior.
+#
+# {$error-name<#(...) } declares an error and the shape of its writable
+# context. System-supplied fields are read-only and do not belong to this
+# shape. !$error-name#(...) raises an instance. A $ attached to an invocation
+# supplies recovery; $literal uses the literal as replacement output, while
+# $!callable invokes a handler with the error as its private input.
+#
+# $error-name%handler registers a lexical handler. $*%handler registers a
+# catch-all lexical handler. The nearest explicit or lexical boundary wins.
+# A successful handler satisfies the failed invocation's output contract, and
+# execution resumes after that invocation. The failed function does not resume.
+---
+name: declared error accepts its shaped context
+confidence: medium
+commentary: |
+  The declaration constrains only user context. The runtime supplies the
+  immutable standard error fields separately.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  5 ->id
+  !$order-lookup-failure#(order_id: id)$0
+output:
+stack: [0]
+---
+name: attached literal replaces the failed operation output
+confidence: medium
+commentary: |
+  A literal recovery is lazy and substitutes directly for the failed call's
+  single output. Caller state below the call remains unchanged.
+code: |
+  &:numbers
+  99 "not a number" !numbers:parse$0 ->value
+  value
+output:
+stack: [99, 0]
+---
+name: successful operation does not evaluate its recovery
+confidence: medium
+commentary: |
+  Recovery is attached to failure, not ordinary result processing. Even an
+  otherwise-invalid handler name is ignored after a successful call.
+code: |
+  &:numbers
+  "5" !numbers:parse$!missingHandler
+output:
+stack: [5]
+---
+name: explicit handler receives the structured error
+confidence: medium
+commentary: |
+  A callable handler receives one private input: the error value. The raised
+  error's declared payload is available below error.context.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recover<1
+    ->error
+    error.context.order_id 1 +
+  }>1
+  5 !{<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1$!recover
+output:
+stack: [6]
+---
+name: raised error unwinds the failed function before recovery
+confidence: medium
+commentary: |
+  The instructions after a raise inside the failed invocation never run.
+  Recovery completes at the caller's invocation boundary.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+    "must not print" !print
+    id
+  }>1
+  7 !lookup$0
+  8
+output:
+stack: [0, 8]
+---
+name: handler output satisfies the failed call contract
+confidence: medium
+commentary: |
+  The handler's outputs replace the failed invocation's outputs exactly.
+  Here two contracted outputs are supplied by the handler.
+code: |
+  {$pair-failure<#(value:integer)}
+  {makePair<1
+    ->value
+    !$pair-failure#(value: value)
+  }>2
+  5 !makePair$!{<1 10 20 }>2
+output:
+stack: [10, 20]
+---
+name: undeclared custom error is rejected
+confidence: medium
+commentary: |
+  Custom errors must be declared before use. This catches misspelled error
+  names rather than creating a new category accidentally.
+code: |
+  99 !$order-lookup-failure$0
+error: undefined-variable
+stack: [99]
+---
+name: raised custom context must satisfy its declaration
+confidence: medium
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  !$order-lookup-failure#(order_id: "not an integer")$0
+error: argument-error
+stack: []
+---
+name: handler must satisfy the failed invocation output contract
+confidence: medium
+commentary: |
+  Recovery can avoid the original failure only by supplying the outputs that
+  downstream code was promised. A shortfall remains an ordinary error.
+code: |
+  {$pair-failure<#()}
+  {makePair<0
+    !$pair-failure#()
+  }>2
+  !makePair$!{<1 7 }>1
+error: stack-underflow
+stack: []
+---
+name: exact lexical handler catches propagated custom error
+confidence: medium
+commentary: |
+  A lexical registration is visible to calls below it. The handler is
+  selected at the first invocation boundary in the registering scope.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverOrder<1
+    ->error
+    error.context.order_id 10 +
+  }>1
+  $order-lookup-failure%recoverOrder
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  {outer<1
+    !lookup
+  }>1
+  99 5 !outer
+  2 +
+output:
+stack: [99, 17]
+---
+name: attached handler is nearer than a registered handler
+confidence: medium
+commentary: |
+  An explicit handler attached to an invocation overrides the matching
+  lexical registration.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {registered<1
+    40
+  }>1
+  $order-lookup-failure%registered
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  5 !lookup$!{<1 7 }>1
+output:
+stack: [7]
+---
+name: lexical handler remains scoped to the registering environment
+confidence: medium
+commentary: |
+  A registration inside a private callable does not leak into its caller.
+  Returning from that callable removes its handler from consideration.
+code: |
+  {needsInput<1 }>1
+  {inner<0
+    {localRecover<1 9 }>1
+    $stack-underflow%localRecover
+    !needsInput
+  }>1
+  !inner ->result
+  !needsInput
+error: stack-underflow
+stack:
+---
+name: catch all handler can inspect the concrete error
+confidence: medium
+commentary: |
+  $*% registers a generic lexical handler while preserving the concrete error
+  value passed to it. This proposal intentionally does not yet decide the
+  syntax for testing or matching error identity.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverAny<1
+    ->error
+    error.context.order_id
+  }>1
+  $*%recoverAny
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  12 !lookup
+output:
+stack: [12]
+---
+name: direct catch all attaches an explicit generic handler
+confidence: medium
+commentary: |
+  $*!function is the proposed direct catch-all form: $* selects any
+  recoverable error at this invocation and !function supplies the handler.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverAny<1
+    ->error
+    error.context.order_id
+  }>1
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  13 !lookup$*!recoverAny
+output:
+stack: [13]
+---
+name: external output before failure is not rolled back
+confidence: medium
+commentary: |
+  Recovery restores control and the failed invocation's stack result, but not
+  external side effects that completed before the raise.
+code: |
+  {$report-failure<#()}
+  {report<0
+    "started" !print
+    !$report-failure#()
+  }>1
+  !report$"finished"
+output: started
+stack: ["finished"]
+---
+name: caller prefix survives recovery at the invocation boundary
+confidence: medium
+commentary: |
+  Inputs declared by a failed function transfer into its private frame and do
+  not return. Existing caller values below those inputs remain in place.
+code: |
+  {$request-failure<#()}
+  {consume<2
+    !$request-failure#()
+  }>1
+  99 10 20 !consume$7
+output:
+stack: [99, 7]
+---
+name: unhandled custom error retains its declared identity
+confidence: medium
+commentary: |
+  The spec runner compares the structured error identity, including names
+  introduced by an executed custom declaration.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  5 ->id
+  !$order-lookup-failure#(order_id: id)
+error: order-lookup-failure
+stack:
+---

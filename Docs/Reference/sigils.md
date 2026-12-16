@@ -41,6 +41,11 @@ change meaning when separated or combined.
 | `.self` | `.self.name` | current receiver in a struct seed or method |
 | `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5` | default/fill only null or an empty segment |
+| `!$` | `!$lookup-failure#(id: 5)` | raise a declared structured error |
+| `$` on a call | `value !parse$0` | lazily recover from an invocation failure |
+| `$!` | `value !lookup$!recover` | invoke a callable error handler |
+| `$type%handler` | `$lookup-failure%recover` | register a lexical error handler |
+| `$*` | `$*%recoverAny` | register or attach a catch-all handler |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |

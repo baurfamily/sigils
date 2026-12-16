@@ -1,0 +1,57 @@
+&:console
+
+{$room-not-found<#(room:string)}
+{$capacity-exceeded<#(
+  room:string,
+  requested:integer,
+  available:integer
+)}
+
+{recoverRoom<1
+  ->error
+  "Unknown room: {{error.context.room}}" !console:print
+  #(
+    room: error.context.room,
+    requested: 0,
+    status: "rejected"
+  )
+}>1
+
+{recoverCapacity<1
+  ->error
+  "Capacity exceeded for {{error.context.room}}: requested {{error.context.requested}}, available {{error.context.available}}" !console:print
+  #(
+    room: error.context.room,
+    requested: error.context.requested,
+    status: "waitlisted"
+  )
+}>1
+
+$room-not-found%recoverRoom
+$capacity-exceeded%recoverCapacity
+
+{:reserve<2
+  ->requested
+  ->room
+
+  (? [room <> "Oak"]
+    !$room-not-found#(room: room)
+  )
+  (? [requested > 8]
+    !$capacity-exceeded#(
+      room: room,
+      requested: requested,
+      available: 8
+    )
+  )
+
+  #(
+    room: room,
+    requested: requested,
+    status: "confirmed"
+  )
+}>1
+
+{:schedule<2
+  !reserve
+}>1

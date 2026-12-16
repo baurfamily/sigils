@@ -103,6 +103,11 @@ Current categories include:
 - `name-lookup-error`
 - `invalid-context`
 
+Declared custom error identities are also valid error assertions. They use the
+same kebab-case identity as the declaration, for example
+`order-lookup-failure`; a custom identity must be raised by executed code rather
+than merely appear in the YAML.
+
 Source locations are verified in Swift tests. Expected structured stack-error
 values and YAML location assertions are not currently part of the case schema.
 

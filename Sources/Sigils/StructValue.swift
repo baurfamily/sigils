@@ -137,3 +137,17 @@ public struct StructValue: Hashable, Sendable {
 
     public var name: String { definition.name }
 }
+
+public struct ErrorDefinition: Hashable, Sendable {
+    internal let identity: UUID
+    public let name: String
+    internal let context: ShapeValue
+
+    public static func == (lhs: ErrorDefinition, rhs: ErrorDefinition) -> Bool {
+        lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
+    }
+}

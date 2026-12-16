@@ -37,6 +37,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case record(RecordValue)
     case type(LanguageType)
     case shape(ShapeValue)
+    case errorType(ErrorDefinition)
     case structType(StructDefinition)
     case structure(StructValue)
     case resource(ResourceLocation)
@@ -57,7 +58,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
         case .null:
             return "null"
         case .error(let error):
-            return "err:<\(error.code.rawValue), \(error.line)>"
+            return "err:<\(error.identifier), \(error.line)>"
         case .function(let function):
             return function.description
         case .module(let module):
@@ -100,6 +101,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
                 let type = field.type == .any ? "" : field.type.description
                 return "\(optional)\(field.name):\(type)"
             }.joined(separator: ", ") + ")"
+        case .errorType(let definition):
+            return "<error \(definition.name)>"
         case .structType(let definition):
             return "<struct \(definition.name)>"
         case .structure(let instance):
@@ -137,26 +140,36 @@ public enum ErrorCode: String, Sendable {
 
 public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible {
     public let code: ErrorCode
+    public let customIdentifier: String?
     public let line: Int
     public let column: Int
     public let message: String
     public let sourceURL: URL?
+    public let context: RecordValue
+    public let recoverable: Bool
 
     public init(
-        code: ErrorCode, line: Int, column: Int, message: String, sourceURL: URL? = nil
+        code: ErrorCode, line: Int, column: Int, message: String, sourceURL: URL? = nil,
+        customIdentifier: String? = nil, context: RecordValue = RecordValue([:]),
+        recoverable: Bool = true
     ) {
         self.code = code
+        self.customIdentifier = customIdentifier
         self.line = line
         self.column = column
         self.message = message
         self.sourceURL = sourceURL
+        self.context = context
+        self.recoverable = recoverable
     }
+
+    public var identifier: String { customIdentifier ?? code.rawValue }
 
     public var description: String {
         if let sourceURL {
-            return "\(sourceURL.path):\(line):\(column): \(code.rawValue): \(message)"
+            return "\(sourceURL.path):\(line):\(column): \(identifier): \(message)"
         }
-        return "\(line):\(column): \(code.rawValue): \(message)"
+        return "\(line):\(column): \(identifier): \(message)"
     }
 }
 
@@ -633,6 +646,12 @@ fileprivate struct LoopConfiguration {
     let source: [Value]
 }
 
+fileprivate enum ErrorRecovery {
+    case value(ParsedExpression)
+    case callable(FunctionValue)
+    case reference(Range<Int>)
+}
+
 fileprivate indirect enum StructExecutionContext: Sendable {
     case seed(StructDefinition, RecordValue)
     case method(StructValue)
@@ -714,6 +733,8 @@ fileprivate struct Parser: Sendable {
     var loopTransfer: LoopTransfer?
     var pendingOutput = ""
     var structContext: StructExecutionContext?
+    var pendingRecoveryStack: [Value]?
+    var pendingRecoveryOutputs: FunctionValue.FunctionOutputs?
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -838,6 +859,8 @@ fileprivate struct Parser: Sendable {
             try applyPostfixOperation()
         case "!":
             try call(segmentInput: false, output: &output)
+        case "$":
+            try registerErrorHandler()
         case "~":
             try defaultValue(output: &output)
         default:
@@ -891,6 +914,11 @@ fileprivate struct Parser: Sendable {
                 try cardinality()
             }
         case "{":
+            if position + 1 < characters.count, characters[position + 1] == "$" {
+                let definition = try errorDefinition()
+                try bind(.errorType(definition), named: definition.name, in: scopeID)
+                return
+            }
             if position + 1 < characters.count, characters[position + 1] == "#" {
                 let result = try structDefinition()
                 let definition = result.definition
@@ -953,6 +981,45 @@ fileprivate struct Parser: Sendable {
     mutating func call(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        pendingRecoveryStack = nil
+        pendingRecoveryOutputs = nil
+        do {
+            let outputs = try callCore(segmentInput: segmentInput, output: &output)
+            if position < characters.count, characters[position] == "$" {
+                _ = try errorRecoveryClause()
+            }
+            return outputs
+        } catch let failure {
+            if failure.recoverable, position < characters.count, characters[position] == "$" {
+                let recovery = try errorRecoveryClause()
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            if failure.recoverable,
+               let handler = localErrorHandler(for: failure.identifier, in: scopeID) {
+                try recover(
+                    from: failure, using: .callable(handler),
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            throw failure
+        }
+    }
+
+    @discardableResult
+    mutating func callCore(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        if position + 1 < characters.count, characters[position + 1] == "$" {
+            pendingRecoveryStack = stack.values
+            pendingRecoveryOutputs = .fixed(1)
+            try raiseError()
+            return .shared
+        }
         if position + 1 == characters.count || characters[position + 1].isWhitespace
             || characters[position + 1] == "}" || characters[position + 1] == ")" {
             return try callStackValue(segmentInput: segmentInput, output: &output)
@@ -989,12 +1056,130 @@ fileprivate struct Parser: Sendable {
                 )
             }
         }
+        pendingRecoveryOutputs = preparedFunction.outputs
+        var recoveryProbe = self
+        _ = try recoveryProbe.functionInputStack(preparedFunction, segmentInput: segmentInput)
+        pendingRecoveryStack = recoveryProbe.stack.values
         if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
             return preparedFunction.outputs
         }
+        let registeredRecovery = position >= characters.count || characters[position] != "$"
         try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
-                   structContext: isSelfCall ? structContext : nil)
+                   structContext: isSelfCall ? structContext : nil,
+                   registeredRecovery: registeredRecovery)
         return preparedFunction.outputs
+    }
+
+    mutating func errorRecoveryClause() throws(LanguageError) -> ErrorRecovery {
+        guard position < characters.count, characters[position] == "$" else {
+            throw error("Expected attached error recovery")
+        }
+        position += 1
+        if position < characters.count, characters[position] == "*" {
+            position += 1
+            guard position < characters.count, characters[position] == "!" else {
+                throw error("Attach a $*!handler to catch all errors")
+            }
+        }
+        if position < characters.count, characters[position] == "!" {
+            position += 1
+            guard position < characters.count else {
+                throw error("Attach a callable recovery after $!")
+            }
+            if characters[position] == "{" {
+                let function = try functionDefinition()
+                guard function.name == nil else {
+                    throw error("An attached recovery requires an anonymous function")
+                }
+                return .callable(function)
+            }
+            let start = position
+            while position < characters.count, characters[position] == ":" {
+                position += 1
+            }
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach a named callable recovery after $!")
+            }
+            _ = identifier()
+            while position < characters.count, characters[position] == ":" {
+                position += 1
+                guard position < characters.count, isIdentifierStart(characters[position]) else {
+                    throw error("A qualified recovery requires an attached name")
+                }
+                _ = identifier()
+            }
+            return .reference(start..<position)
+        }
+        return .value(try expressionOperand(depth: 0))
+    }
+
+    func exactErrorHandler(for identifier: String, in scope: Int) -> FunctionValue? {
+        var current: Int? = scope
+        while let id = current, let lexical = context.scopes[id] {
+            if let handler = lexical.errorHandlers[identifier] ?? lexical.errorHandlers["*"] {
+                return handler
+            }
+            current = lexical.parent
+        }
+        return nil
+    }
+
+    func localErrorHandler(for identifier: String, in scope: Int) -> FunctionValue? {
+        guard let handlers = context.scopes[scope]?.errorHandlers else { return nil }
+        return handlers[identifier] ?? handlers["*"]
+    }
+
+    mutating func recover(
+        from failure: LanguageError, using recovery: ErrorRecovery,
+        outputs: FunctionValue.FunctionOutputs, output: inout String
+    ) throws(LanguageError) {
+        if let stack = pendingRecoveryStack { self.stack = EvaluationStack(stack) }
+        let recoveryBase = stack.values
+        let origin = stack.count
+        switch recovery {
+        case .value(let expression):
+            stack.append(try evaluateExpression(expression))
+        case .callable(let function):
+            try invokeErrorHandler(function, failure: failure, output: &output)
+        case .reference(let range):
+            position = range.lowerBound
+            let reference = try parseValueReference()
+            let callable = sameNamedFunctionExport(
+                of: reference.value,
+                named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
+            ) ?? reference.value
+            guard case .function(let function) = callable else {
+                throw error("\(reference.path) is not a callable error handler", code: .typeError)
+            }
+            try invokeErrorHandler(function, failure: failure, output: &output)
+        }
+        let produced = stack.count - origin
+        switch outputs {
+        case .fixed(let count) where produced != count:
+            stack = EvaluationStack(recoveryBase)
+            throw error(
+                "Error recovery produced \(produced) outputs; the failed call requires \(count)",
+                code: produced < count ? .stackUnderflow : .typeError
+            )
+        case .collection where produced != 1:
+            stack = EvaluationStack(recoveryBase)
+            throw error(
+                "Error recovery produced \(produced) outputs; the failed call requires one collection",
+                code: produced < 1 ? .stackUnderflow : .typeError
+            )
+        case .fixed, .collection, .shared:
+            break
+        }
+    }
+
+    mutating func invokeErrorHandler(
+        _ function: FunctionValue, failure: LanguageError, output: inout String
+    ) throws(LanguageError) {
+        guard case .fixed(1) = function.inputs else {
+            throw error("Error handlers must consume one private error input", code: .typeError)
+        }
+        stack.append(.error(failure))
+        try invoke(function, callback: nil, segmentInput: false, output: &output)
     }
 
     mutating func callSelfMethod(
@@ -1730,7 +1915,7 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape,
+        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
              .resource, .fileHandle, .stdioHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
@@ -2441,6 +2626,24 @@ fileprivate struct Parser: Sendable {
     }
 
     func fieldValue(_ source: Value, name: String) throws(LanguageError) -> Value {
+        if case .error(let failure) = source {
+            switch name {
+            case "type":
+                return .string(failure.identifier)
+            case "message":
+                return .string(failure.message)
+            case "source":
+                return .string(failure.sourceURL?.path ?? "")
+            case "line":
+                return .number(Double(failure.line))
+            case "column":
+                return .number(Double(failure.column))
+            case "context":
+                return .record(failure.context)
+            default:
+                throw error("Undefined error field \(name)", code: .undefinedField)
+            }
+        }
         guard let record = keyedFields(source) else {
             throw error("Field access requires a record", code: .typeError)
         }
@@ -2616,7 +2819,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .structType,
+        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .errorType, .structType,
              .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
             return .boolean(true)
         }
@@ -4200,6 +4403,130 @@ fileprivate struct Parser: Sendable {
         return function
     }
 
+    mutating func errorDefinition() throws(LanguageError) -> ErrorDefinition {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach an error name to {$")
+        }
+        let name = errorIdentifier()
+        guard position < characters.count, characters[position] == "<" else {
+            throw error("Error \(name) requires an attached context shape")
+        }
+        position += 1
+        let contract = try structContract()
+        guard contract.allSatisfy({ option in
+            !option.optional && option.defaultValue == nil && option.literalDefault == nil
+                && option.converter == nil
+        }) else {
+            throw error("Error context shapes require concrete fields without defaults")
+        }
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "}" else {
+            throw error("Unterminated error definition")
+        }
+        position += 1
+        return ErrorDefinition(
+            identity: UUID(), name: name,
+            context: ShapeValue(fields: contract.map {
+                ShapeField(
+                    name: $0.name, type: $0.type ?? .any, optional: false,
+                    defaultValue: nil, literalDefault: nil, converter: nil
+                )
+            })
+        )
+    }
+
+    mutating func raiseError() throws(LanguageError) {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a declared error name to !$")
+        }
+        let name = errorIdentifier()
+        let declared = try? unqualifiedValue(named: name)
+        guard case .errorType(let definition) = declared else {
+            let location = locations[instructionStart]
+            throw LanguageError(
+                code: .undefinedVariable, line: location.line, column: location.column,
+                message: "\(name) is not a declared error", sourceURL: sourceURL,
+                recoverable: false
+            )
+        }
+        var supplied = RecordValue([:])
+        if position < characters.count, characters[position] == "#" {
+            let expression = try recordExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(expression) else {
+                throw error("An error context requires a record", code: .argumentError)
+            }
+            supplied = record
+        }
+        var fields: [Value: Value] = [:]
+        for field in definition.context.fields {
+            guard let value = supplied.fields[.string(field.name)] else {
+                throw LanguageError(
+                    code: .argumentError, line: locations[instructionStart].line,
+                    column: locations[instructionStart].column,
+                    message: "Error \(name) requires context field \(field.name)",
+                    sourceURL: sourceURL, recoverable: false
+                )
+            }
+            guard field.type.accepts(value) else {
+                throw LanguageError(
+                    code: .argumentError, line: locations[instructionStart].line,
+                    column: locations[instructionStart].column,
+                    message: "Error \(name) context field \(field.name) requires \(field.type.description)",
+                    sourceURL: sourceURL, recoverable: false
+                )
+            }
+            fields[.string(field.name)] = value
+        }
+        guard fields.count == supplied.fields.count else {
+            throw LanguageError(
+                code: .argumentError, line: locations[instructionStart].line,
+                column: locations[instructionStart].column,
+                message: "Error \(name) received an unknown context field",
+                sourceURL: sourceURL, recoverable: false
+            )
+        }
+        let location = locations[instructionStart]
+        throw LanguageError(
+            code: .invalidContext,
+            line: location.line,
+            column: location.column,
+            message: "Raised \(name)",
+            sourceURL: sourceURL,
+            customIdentifier: name,
+            context: RecordValue(fields)
+        )
+    }
+
+    mutating func registerErrorHandler() throws(LanguageError) {
+        position += 1
+        let identifier: String
+        if position < characters.count, characters[position] == "*" {
+            identifier = "*"
+            position += 1
+        } else {
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach an error identity or * to $")
+            }
+            identifier = errorIdentifier()
+            guard ErrorCode(rawValue: identifier) != nil
+                    || (try? unqualifiedValue(named: identifier)).flatMap({
+                        if case .errorType = $0 { return true }
+                        return false
+                    }) == true else {
+                throw error("\(identifier) is not a declared error", code: .undefinedVariable)
+            }
+        }
+        guard let handler = try callbackClause() else {
+            throw error("Error registration requires an attached %handler")
+        }
+        guard case .fixed(1) = handler.inputs else {
+            throw error("Error handlers must consume one private error input", code: .typeError)
+        }
+        context.scopes[scopeID]?.errorHandlers[identifier] = handler
+    }
+
     mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
         let start = position
         if allowNegative, position < characters.count, characters[position] == "-" { position += 1 }
@@ -4217,7 +4544,8 @@ fileprivate struct Parser: Sendable {
 
     mutating func invoke(
         _ function: FunctionValue, callback: FunctionValue?, segmentInput: Bool,
-        output: inout String, structContext: StructExecutionContext? = nil
+        output: inout String, structContext: StructExecutionContext? = nil,
+        registeredRecovery: Bool = true
     ) throws(LanguageError) {
         guard context.activeCalls.count < 128 else {
             throw error("Call depth exceeds 128 active frames", code: .typeError)
@@ -4245,17 +4573,31 @@ fileprivate struct Parser: Sendable {
             scopeID: childScope, debugging: debugging
         )
         child.structContext = structContext
-        defer {
-            context = child.context
-            context.activeCalls.removeLast()
-            debugger?.exitSource()
-            if case .shared = function.inputs { stack = child.stack }
+        var failure: LanguageError?
+        do {
+            while let next = child.nextPosition {
+                child.position = next
+                child.instructionStart = next
+                if child.debugging { try child.executeInstructionDebug(output: &output) }
+                else { try child.executeInstruction(output: &output) }
+            }
+        } catch let error {
+            failure = error
         }
-        while let next = child.nextPosition {
-            child.position = next
-            child.instructionStart = next
-            if child.debugging { try child.executeInstructionDebug(output: &output) }
-            else { try child.executeInstruction(output: &output) }
+        context = child.context
+        context.activeCalls.removeLast()
+        debugger?.exitSource()
+        if case .shared = function.inputs { stack = child.stack }
+        if let failure {
+            let localHandler = exactErrorHandler(for: failure.identifier, in: childScope)
+            if registeredRecovery, failure.recoverable, let localHandler {
+                try recover(
+                    from: failure, using: .callable(localHandler),
+                    outputs: function.outputs, output: &output
+                )
+                return
+            }
+            throw failure
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
     }
@@ -5112,7 +5454,7 @@ fileprivate struct Parser: Sendable {
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
              .resource, .stdioHandle: return value.description
         case .null: return ""
-        case .function, .module, .type, .structType, .error, .boundary, .fileHandle,
+        case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex:
             throw error("This value cannot be interpolated", code: .typeError)
         }
@@ -5218,6 +5560,17 @@ fileprivate struct Parser: Sendable {
         while position < characters.count,
               isIdentifierStart(characters[position]) || isDigit(characters[position]) {
             position += 1
+        }
+        return String(characters[start..<position])
+    }
+
+    mutating func errorIdentifier() -> String {
+        let start = position
+        _ = identifier()
+        while position + 1 < characters.count, characters[position] == "-",
+              isIdentifierStart(characters[position + 1]) {
+            position += 1
+            _ = identifier()
         }
         return String(characters[start..<position])
     }

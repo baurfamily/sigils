@@ -17,7 +17,7 @@
 # writes to stdio://err independently from ordinary interpreter output.
 ---
 name: standard stream URIs are persistent handle values
-confidence: low
+confidence: medium
 code: |
   stdio://out ->output
   output
@@ -26,7 +26,7 @@ output:
 stack: [true]
 ---
 name: global print writes LF-terminated output
-confidence: low
+confidence: medium
 code: |
   "hello" !print
 output: |
@@ -34,7 +34,7 @@ output: |
 stack:
 ---
 name: stdout receiver print matches global scalar formatting
-confidence: low
+confidence: medium
 code: |
   42 stdio://out !print
 output: |
@@ -42,7 +42,7 @@ output: |
 stack:
 ---
 name: stdout receiver print consumes handle alias and scalar
-confidence: low
+confidence: medium
 code: |
   99
   "hello" stdio://out ->output
@@ -53,14 +53,14 @@ output: |
 stack: [99, 100]
 ---
 name: stdout receiver write emits exact UTF-8 text
-confidence: low
+confidence: medium
 code: |
   99 "hello" stdio://out !write
 output: hello
 stack: [99]
 ---
 name: receiver write requires a string
-confidence: low
+confidence: medium
 code: |
   99 42 stdio://out !write
 output:
@@ -68,7 +68,7 @@ error: type-error
 stack: [99, 42, {stdio-handle: out}]
 ---
 name: stderr receiver write is independent from stdout
-confidence: low
+confidence: medium
 code: |
   "out" stdio://out !write
   "warning" stdio://err !write
@@ -77,7 +77,7 @@ stderr: warning
 stack:
 ---
 name: global print is not redirected to a stored output handle
-confidence: low
+confidence: medium
 code: |
   stdio://err ->target
   "hello" !print
@@ -87,7 +87,7 @@ stderr:
 stack:
 ---
 name: explicit console print bypasses receiver lookup
-confidence: low
+confidence: medium
 commentary: |
   Qualification chooses !console:print, but does not change its ordinary
   top-value input rule. The stdio handle is therefore the value being printed;
@@ -101,7 +101,7 @@ stderr:
 stack: ["hello"]
 ---
 name: standard output cannot be closed
-confidence: low
+confidence: medium
 code: |
   stdio://out !close
 output:
@@ -109,7 +109,7 @@ error: invalid-context
 stack: [{stdio-handle: out}]
 ---
 name: standard input cannot be closed
-confidence: low
+confidence: medium
 stdin: input
 code: |
   stdio://in !close
@@ -118,7 +118,7 @@ error: invalid-context
 stack: [{stdio-handle: in}]
 ---
 name: stdin read consumes the remaining injected input
-confidence: low
+confidence: medium
 stdin: "hello\nworld"
 code: |
   stdio://in !read
@@ -126,7 +126,7 @@ output:
 stack: ["hello\nworld"]
 ---
 name: stdin readLine advances through one LF-terminated stream
-confidence: low
+confidence: medium
 stdin: "one\ntwo\n"
 code: |
   stdio://in !readLine
@@ -136,7 +136,7 @@ output:
 stack: ["one", "two", null]
 ---
 name: stdin readLines returns all remaining lines
-confidence: low
+confidence: medium
 stdin: "one\n\ntwo"
 code: |
   stdio://in !readLine
@@ -145,7 +145,7 @@ output:
 stack: ["one", ["", "two"]]
 ---
 name: stdin aliases share their read position
-confidence: low
+confidence: medium
 stdin: abc
 code: |
   stdio://in ->first
@@ -157,7 +157,7 @@ output:
 stack: ["abc", ""]
 ---
 name: write on stdin is invalid and retains its operands
-confidence: low
+confidence: medium
 stdin: input
 code: |
   99 "text" stdio://in !write
@@ -166,7 +166,7 @@ error: invalid-context
 stack: [99, "text", {stdio-handle: in}]
 ---
 name: read on stdout is invalid
-confidence: low
+confidence: medium
 code: |
   stdio://out !read
 output:
@@ -174,7 +174,7 @@ error: invalid-context
 stack: [{stdio-handle: out}]
 ---
 name: standard output is writable through a marked line call
-confidence: low
+confidence: medium
 code: |
   | "one" 2 "three" stdio://out |!writeLines
 output: |
@@ -184,7 +184,7 @@ output: |
 stack:
 ---
 name: toString provides the scalar rendering used by print
-confidence: low
+confidence: medium
 code: |
   42 !toString
   .true !toString
@@ -193,14 +193,14 @@ output:
 stack: ["42", ".true", "#(name: \"Ada\")"]
 ---
 name: toString renders opaque standard handles
-confidence: low
+confidence: medium
 code: |
   stdio://err !toString
 output:
 stack: ["<stdio-handle err>"]
 ---
 name: toString is total for arrays
-confidence: low
+confidence: medium
 code: |
   | 1 "two" |< !toString
 output:

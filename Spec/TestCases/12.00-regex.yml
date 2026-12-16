@@ -125,11 +125,50 @@ code: |
 output:
 stack: [true, true]
 ---
-name: extended pattern flag permits whitespace and comments
+name: extended pattern flag permits inline whitespace and comments
 confidence: medium
 code: |
   &:regex
   "abc123" /abc \d+ /x !regex:isMatch
+output:
+stack: [true]
+---
+name: extended regex literals may span multiple lines
+confidence: low
+code: |
+  &:regex
+  "Order 42" /
+    ^ Order
+    \s+
+    (?<id>\d+)
+    $
+  /x !regex:firstMatch ->match
+  match.named.id
+output:
+stack: ["42"]
+---
+name: extended regex comments continue to the end of the pattern line
+confidence: low
+code: |
+  &:regex
+  "GET /users/42" /
+    ^ (?<method>GET|POST)  # HTTP method
+    \s+
+    (?<path>\/\S+)        # path may contain a slash
+    $
+  /x !regex:firstMatch ->match
+  match.named.method
+  match.named.path
+output:
+stack: ["GET", "/users/42"]
+---
+name: extended regex literals preserve escaped pattern characters
+confidence: low
+code: |
+  &:regex
+  "a b#c" /
+    a\ b\#c
+  /x !regex:isMatch
 output:
 stack: [true]
 ---

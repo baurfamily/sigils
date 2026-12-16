@@ -36,3 +36,9 @@ Matched 2 order(s):
 
 The menu can instead query a destination city or print aggregate statistics.
 The input format is one order per line in [orders.txt](orders.txt).
+
+Run the real-sample integration specs with:
+
+```sh
+swift test --filter OrderingSystem
+```

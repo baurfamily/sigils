@@ -20,12 +20,12 @@ usage: 'lines !Order:parseAll'
 \s*\|\s*
   (?<postal>\d{5})$
 /x
-?->defaultOrderPattern
- ->:orderPattern
+?->default_order_pattern
+ ->:order_pattern
 
 // Allow applications to replace or restore the accepted line format.
-{:setLinePattern<1 ->:orderPattern }>0
-{:resetLinePattern<0 defaultOrderPattern ->:orderPattern }>0
+{:setLinePattern<1 ->:order_pattern }>0
+{:resetLinePattern<0 default_order_pattern ->:order_pattern }>0
 
 // Export the shape so callers can inspect the same validation contract.
 #<(
@@ -48,7 +48,7 @@ usage: 'lines !Order:parseAll'
 }
 
 {:parse<1
-  orderPattern !regex:firstMatch ->match
+  order_pattern !regex:firstMatch ->match
   Order#match.named
 }>1
 

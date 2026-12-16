@@ -16,19 +16,19 @@ lines !ordering:Orders:parseOrders ->orders
 |
   ( 1, {
     "state (for example OR): " !console:prompt ->state
-     orders !fromState#(stateCode: state) !printOrders
+     orders !fromState#(state_code: state) !printOrders
      .true
   })
   ( 2, {
     "destination city: " !console:prompt ->city
-    orders !fromDestination#(cityName: city) !printOrders
+    orders !fromDestination#(city_name: city) !printOrders
     .true
   })
   ( 3, {
     orders !stats ->summary
     "Orders: {{summary.count}}" !console:print
-    "Total: ${{summary.totalCents 100 / }}" !console:print
-    "Average: ${{summary.averageCents 100 / }}" !console:print
+    "Total: ${{summary.total_cents 100 / }}" !console:print
+    "Average: ${{summary.average_cents 100 / }}" !console:print
     .true
   })
   ( 4, { .false } )

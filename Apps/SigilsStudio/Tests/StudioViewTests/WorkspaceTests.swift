@@ -166,7 +166,10 @@ import Testing
     workspace.runActive()
     while !workspace.isAwaitingRunInput { await Task.yield() }
     workspace.stopRun()
-    while workspace.isRunning { await Task.yield() }
+    #expect(workspace.canRun)
+    for _ in 0..<100 where !workspace.consoleTranscript.contains("[Run stopped]") {
+        try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(!workspace.isAwaitingRunInput)
     #expect(workspace.consoleTranscript.contains("[Run stopped]"))
 }
@@ -355,6 +358,76 @@ import Testing
     #expect(workspace.definitionSymbols.contains { $0.name == "name" && $0.kind == .method })
     #expect(workspace.definitionSymbols.contains { $0.name == "math" && $0.kind == .module })
     #expect(workspace.definitionSymbols.contains { $0.name == "double" && $0.kind == .function })
+}
+
+@Test @MainActor func workspaceCatalogsAvailableModulesAndActiveImports() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("&:math".utf8).write(to: main)
+    try Data("{:double<1 2 * }>1".utf8).write(
+        to: directory.appendingPathComponent("geometry.rune")
+    )
+
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    for _ in 0..<100
+        where !workspace.modules.contains(where: { $0.importName == "&geometry" }) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    #expect(workspace.modules.contains { $0.importName == "&geometry" })
+    #expect(workspace.modules.contains { $0.importName == "&:math" })
+    #expect(
+        workspace.modules.first { $0.importName == "&geometry" }?
+            .exports.map(\.name) == ["double"]
+    )
+    #expect(workspace.importedModules == ["&:math"])
+}
+
+@Test @MainActor func workspaceIndentsAndOutdentsSelectedLines() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("one\ntwo\nthree".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    let document = try #require(workspace.activeDocument)
+    #expect(workspace.canRun)
+    document.position.selections = [NSRange(location: 2, length: 6)]
+
+    workspace.indentActiveDocument()
+    #expect(workspace.canRun)
+    #expect(document.text == "  one\n  two\nthree")
+    #expect(document.position.selections == [NSRange(location: 4, length: 8)])
+
+    workspace.outdentActiveDocument()
+    #expect(workspace.canRun)
+    #expect(document.text == "one\ntwo\nthree")
+    #expect(document.position.selections == [NSRange(location: 2, length: 6)])
+}
+
+@Test @MainActor func workspaceCyclesDocumentTabsAndWraps() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let first = directory.appendingPathComponent("first.sigils")
+    let second = directory.appendingPathComponent("second.sigils")
+    try Data("1".utf8).write(to: first)
+    try Data("2".utf8).write(to: second)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(first)
+    workspace.open(second)
+
+    workspace.activateNextDocument()
+    #expect(workspace.activeID == first)
+    workspace.activatePreviousDocument()
+    #expect(workspace.activeID == second)
 }
 
 @Test func definitionGroupingPreservesFileCountsAndSourceOrder() {

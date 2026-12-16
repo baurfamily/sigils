@@ -60,7 +60,24 @@ struct StudioApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!workspace.canStopDebug)
             }
-            CommandMenu("View") {
+            CommandGroup(after: .textEditing) {
+                Divider()
+                Button("Indent Selection") { workspace.indentActiveDocument() }
+                    .keyboardShortcut("]", modifiers: .command)
+                    .disabled(workspace.activeDocument == nil)
+                Button("Outdent Selection") { workspace.outdentActiveDocument() }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(workspace.activeDocument == nil)
+            }
+            CommandGroup(after: .sidebar) {
+                Divider()
+                Button("Previous Document") { workspace.activatePreviousDocument() }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                    .disabled(workspace.documents.count < 2)
+                Button("Next Document") { workspace.activateNextDocument() }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                    .disabled(workspace.documents.count < 2)
+                Divider()
                 Button("Increase Editor Font") { workspace.increaseEditorFont() }
                     .keyboardShortcut("+", modifiers: .command)
                 Button("Decrease Editor Font") { workspace.decreaseEditorFont() }
@@ -90,6 +107,7 @@ struct WorkspaceView: View {
     @State private var navigatorDragStart: Double?
     @State private var inspectorDragStart: Double?
     @State private var replDragStart: Double?
+    @State private var editorTabMonitor: Any?
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -131,6 +149,40 @@ struct WorkspaceView: View {
         }
         .frame(minWidth: 720, minHeight: 480)
         .onReceive(refreshTimer) { _ in workspace.refresh() }
+        .onAppear { installEditorTabMonitor() }
+        .onDisappear { removeEditorTabMonitor() }
+    }
+
+    private func installEditorTabMonitor() {
+        removeEditorTabMonitor()
+        editorTabMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 48,
+                  event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
+                  focusedCodeEditorHasSelection() else {
+                return event
+            }
+            if event.modifierFlags.contains(.shift) {
+                workspace.outdentActiveDocument()
+            } else {
+                workspace.indentActiveDocument()
+            }
+            return nil
+        }
+    }
+
+    private func removeEditorTabMonitor() {
+        if let monitor = editorTabMonitor {
+            NSEvent.removeMonitor(monitor)
+            editorTabMonitor = nil
+        }
+    }
+
+    private func focusedCodeEditorHasSelection() -> Bool {
+        guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView else {
+            return false
+        }
+        return String(describing: type(of: textView)) == "CodeView"
+            && textView.selectedRanges.contains { $0.rangeValue.length > 0 }
     }
 
     private var documentPane: some View {
@@ -744,7 +796,86 @@ struct WorkspaceView: View {
                 } label: {
                     Label("Project Symbols (\(workspace.projectSymbols.count))", systemImage: "folder")
                 }
+
+                PersistentDisclosure(id: "modules", state: $state) {
+                    ForEach(workspace.moduleErrors, id: \.self) { moduleError in
+                        Label(moduleError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    if workspace.modules.isEmpty, workspace.moduleErrors.isEmpty {
+                        Text(workspace.isIndexing ? "Indexing modules..." : "No modules available")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach([StudioModuleOrigin.system, .project], id: \.self) { origin in
+                        let modules = workspace.modules.filter { $0.origin == origin }
+                        if !modules.isEmpty {
+                            PersistentDisclosure(id: "modules:\(origin.rawValue)", state: $state) {
+                                ForEach(modules) { module in
+                                    moduleDisclosure(module)
+                                }
+                            } label: {
+                                Label(
+                                    "\(origin == .system ? "System" : "Project") (\(modules.count))",
+                                    systemImage: origin == .system ? "shippingbox" : "folder"
+                                )
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Modules (\(workspace.modules.count))", systemImage: "shippingbox")
+                }
             }
+        }
+
+        private func moduleDisclosure(_ module: StudioModule) -> some View {
+            PersistentDisclosure(id: "module:\(module.id)", state: $state) {
+                if module.exports.isEmpty {
+                    Text("No public exports").foregroundStyle(.secondary)
+                } else {
+                    ForEach(module.exports) { export in
+                        RuntimeDataRow(
+                            name: export.name,
+                            detail: export.detail,
+                            kind: export.kind.rawValue
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            navigate(to: export, in: module)
+                        }
+                        .help(navigationHelp(for: export, in: module))
+                    }
+                }
+            } label: {
+                HStack {
+                    Label(module.importName, systemImage: "cube")
+                    if workspace.importedModules.contains(module.importName) {
+                        Spacer()
+                        Text("Imported")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+
+        private func navigate(to export: StudioModuleExport, in module: StudioModule) {
+            guard module.origin == .project,
+                  let url = export.url, let line = export.line, let column = export.column,
+                  let symbol = workspace.projectSymbols.first(where: {
+                      $0.url == url && $0.line == line && $0.column == column
+                  }) else { return }
+            workspace.navigate(to: symbol)
+        }
+
+        private func navigationHelp(
+            for export: StudioModuleExport, in module: StudioModule
+        ) -> String {
+            guard module.origin == .project,
+                  export.url != nil, export.line != nil, export.column != nil else {
+                return export.detail
+            }
+            return "\(export.detail). Double-click to open its definition."
         }
 
         private var symbolsByFile: [(url: URL, symbols: [StudioSymbol])] {

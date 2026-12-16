@@ -54,3 +54,67 @@ import Testing
     #expect(candidate.detail == "Sources/math.rune:4")
     #expect(candidate.documentation?.contains("line 4") == true)
 }
+
+@Test func symbolScannerDistinguishesModuleExportsFromPrivateDefinitions() {
+    let url = URL(fileURLWithPath: "/project/orders.rune")
+    let symbols = ProjectSymbolIndex.scan(
+        """
+        {:total<1 1}
+        {private .null}
+        {#:Account<#{name:string} }
+        {#private<#{name:string} }
+        7 ->:limit
+        8 ->value
+        {#Container<#{name:string};
+          {:method .null}
+        }
+        """,
+        url: url
+    )
+
+    #expect(symbols.first { $0.name == "total" }?.isExported == true)
+    #expect(symbols.first { $0.name == "total" }?.isTopLevel == true)
+    #expect(symbols.first { $0.name == "private" }?.isExported == false)
+    #expect(symbols.first { $0.name == "Account" }?.isExported == true)
+    #expect(symbols.first { $0.name == "limit" }?.isExported == true)
+    #expect(symbols.first { $0.name == "value" }?.isExported == false)
+    #expect(symbols.first { $0.name == "method" }?.isTopLevel == false)
+}
+
+@Test func moduleCatalogListsNativeBundledAndProjectExports() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try Data(
+        """
+        {:visible .null }
+        {hidden .null}
+        """.utf8
+    ).write(to: root.appendingPathComponent("greeting.rune"))
+
+    let result = ProjectModuleIndex.build(at: root)
+
+    #expect(result.modules.contains { $0.importName == "&greeting" })
+    #expect(
+        result.modules.first { $0.importName == "&greeting" }?.exports.map(\.name)
+            == ["visible"]
+    )
+    #expect(result.modules.contains { $0.importName == "&:numbers" })
+    #expect(result.modules.contains { $0.importName == "&:regex" })
+    #expect(result.modules.contains { $0.importName == "&:math" })
+}
+
+@Test func moduleImportScannerIgnoresCommentsStringsAndAliases() {
+    let imports = ProjectModuleIndex.imports(
+        in: """
+        &:collections
+        &ordering/OrderParser =>parser
+        // &:ignored
+        "&&:alsoIgnored"
+        /&regexIgnored/
+        /* &ignored */
+        """
+    )
+
+    #expect(imports == ["&:collections", "&ordering/OrderParser"])
+}

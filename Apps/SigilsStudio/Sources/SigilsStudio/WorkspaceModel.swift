@@ -127,9 +127,13 @@ final class WorkspaceModel: ObservableObject {
     private var debugTask: Task<Void, Never>?
     private var debugHighlightURL: URL?
     @Published private(set) var projectSymbols: [StudioSymbol] = []
+    @Published private(set) var modules: [StudioModule] = []
+    @Published private(set) var importedModules: Set<String> = []
+    @Published private(set) var moduleErrors: [String] = []
     @Published private(set) var indexErrors: [String] = []
     @Published private(set) var isIndexing = false
     private var indexTask: Task<Void, Never>?
+    private var moduleIndexTask: Task<Void, Never>?
     private var projectModificationDates: [URL: Date] = [:]
     private var documentSubscriptions: [URL: AnyCancellable] = [:]
 
@@ -227,6 +231,7 @@ final class WorkspaceModel: ObservableObject {
             guard resolveUnsavedDocuments() else { return }
             root = url
             entries = newEntries
+            moduleIndexTask?.cancel()
             documents = []
             activeID = nil
             stopRun()
@@ -239,6 +244,9 @@ final class WorkspaceModel: ObservableObject {
             isConsoleRunning = false
             isRunning = false
             projectSymbols = []
+            modules = []
+            importedModules = []
+            moduleErrors = []
             indexErrors = []
             projectModificationDates = [:]
             error = nil
@@ -296,6 +304,8 @@ final class WorkspaceModel: ObservableObject {
             activeID = url
             persistWorkspace()
             applyProjectSymbols()
+            refreshModuleCatalog()
+            refreshImportedModules()
             error = nil
         } catch {
             self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
@@ -309,11 +319,98 @@ final class WorkspaceModel: ObservableObject {
     func activate(_ url: URL) {
         activeID = url
         persistWorkspace()
+        refreshModuleCatalog()
+        refreshImportedModules()
+    }
+
+    func activatePreviousDocument() {
+        cycleDocument(by: -1)
+    }
+
+    func activateNextDocument() {
+        cycleDocument(by: 1)
+    }
+
+    func indentActiveDocument() {
+        updateActiveSelection(indenting: true)
+    }
+
+    func outdentActiveDocument() {
+        updateActiveSelection(indenting: false)
     }
 
     private func pin(documentAt url: URL) {
         documents.first(where: { $0.id == url })?.isPreview = false
         persistWorkspace()
+    }
+
+    private func cycleDocument(by offset: Int) {
+        guard !documents.isEmpty else { return }
+        let current = documents.firstIndex { $0.id == activeID } ?? 0
+        let next = (current + offset + documents.count) % documents.count
+        activate(documents[next].id)
+    }
+
+    private func updateActiveSelection(indenting: Bool) {
+        guard let document = activeDocument else { return }
+        let text = document.text as NSString
+        let selection = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        let start = min(max(0, selection.location), text.length)
+        let end = min(start + max(0, selection.length), text.length)
+        let lineStart = text.lineRange(for: NSRange(location: start, length: 0)).location
+        let includesFollowingLine = selection.length > 0
+            && end > start
+            && end == text.lineRange(for: NSRange(location: end, length: 0)).location
+        let rangeEnd = includesFollowingLine ? end : text.lineRange(
+            for: NSRange(location: end, length: 0)
+        ).upperBound
+        let range = NSRange(location: lineStart, length: rangeEnd - lineStart)
+        let lines = (text.substring(with: range) as NSString)
+            .components(separatedBy: "\n")
+        let trailingNewline = range.length > 0
+            && (text.substring(with: NSRange(location: range.upperBound - 1, length: 1))
+                == "\n")
+        let lineCount = lines.count - (trailingNewline ? 1 : 0)
+        var deltas: [Int] = []
+        var replacementLines: [String] = []
+        for (index, line) in lines.enumerated() {
+            if index >= lineCount {
+                replacementLines.append(line)
+                continue
+            }
+            let replacement: String
+            let delta: Int
+            if indenting {
+                replacement = "  " + line
+                delta = 2
+            } else if line.hasPrefix("\t") {
+                replacement = String(line.dropFirst())
+                delta = -1
+            } else if line.hasPrefix("  ") {
+                replacement = String(line.dropFirst(2))
+                delta = -2
+            } else if line.hasPrefix(" ") {
+                replacement = String(line.dropFirst())
+                delta = -1
+            } else {
+                replacement = line
+                delta = 0
+            }
+            replacementLines.append(replacement)
+            deltas.append(delta)
+        }
+        let replacement = replacementLines.joined(separator: "\n")
+        let mutable = NSMutableString(string: text as String)
+        mutable.replaceCharacters(in: range, with: replacement)
+        document.text = mutable as String
+
+        let firstDelta = deltas.first ?? 0
+        let changedSelectionStart = max(lineStart, start + firstDelta)
+        let newSelectionLength = max(0, selection.length + deltas.reduce(0, +) - firstDelta)
+        document.position.selections = [
+            NSRange(location: changedSelectionStart, length: newSelectionLength),
+        ]
     }
 
     private func persistWorkspace() {
@@ -362,6 +459,7 @@ final class WorkspaceModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in
                 self?.pin(documentAt: document.id)
+                self?.refreshImportedModules()
             }
     }
 
@@ -376,6 +474,7 @@ final class WorkspaceModel: ObservableObject {
             try ProjectFiles.save(data, to: document.id, expected: expected)
             document.acceptSaved(data)
             updateProjectSymbols(for: document)
+            refreshModuleCatalog()
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -417,6 +516,8 @@ final class WorkspaceModel: ObservableObject {
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
         persistWorkspace()
+        refreshModuleCatalog()
+        refreshImportedModules()
     }
 
     func runActive() {
@@ -494,6 +595,7 @@ final class WorkspaceModel: ObservableObject {
         runIO.cancel()
         runTask?.cancel()
         isAwaitingRunInput = false
+        isRunning = false
     }
 
     func startDebug() {
@@ -614,7 +716,33 @@ final class WorkspaceModel: ObservableObject {
             applyProjectSymbols()
             indexErrors = result.errors
             isIndexing = false
+            refreshModuleCatalog()
         }
+    }
+
+    private func refreshModuleCatalog() {
+        guard let root else {
+            modules = []
+            moduleErrors = []
+            return
+        }
+        let importRoot = activeDocument?.id.deletingLastPathComponent() ?? root
+        moduleIndexTask?.cancel()
+        moduleIndexTask = Task {
+            let result = await Task.detached {
+                ProjectModuleIndex.build(at: importRoot)
+            }.value
+            guard !Task.isCancelled, self.root == root,
+                  self.activeDocument?.id.deletingLastPathComponent() == importRoot else { return }
+            modules = result.modules
+            moduleErrors = result.errors
+        }
+    }
+
+    private func refreshImportedModules() {
+        importedModules = activeDocument.map {
+            ProjectModuleIndex.imports(in: $0.text)
+        } ?? []
     }
 
     private func updateProjectSymbols(for document: OpenDocument) {

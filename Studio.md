@@ -29,9 +29,11 @@ swift test --package-path Apps/SigilsStudio --build-system native
 Studio provides:
 
 - a project navigator and document tabs for `.sigils` and `.rune` files;
+- Command-Shift-`[`/`]` document-tab switching and Command-`[`/`]` indentation;
 - UTF-8 editing and saving, dirty indicators, and external-change protection;
 - a native CodeEditorView editor with lexical and semantic highlighting;
 - diagnostics, completion, symbol navigation, and a project symbol browser;
+- a module browser for available system and project imports and their exports;
 - a light or dark interface matching macOS;
 - Run, output, stack, binding, and definition views;
 - a debug console connected to the latest run state;

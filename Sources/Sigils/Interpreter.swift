@@ -2569,9 +2569,13 @@ fileprivate struct Parser: Sendable {
             return .boolean(operation == .and ? lhs && rhs : lhs || rhs)
         case .equal, .notEqual:
             switch (left, right) {
+            case (.null, .null):
+                return .boolean(operation == .equal)
+            case (.null, _), (_, .null):
+                return .boolean(operation == .notEqual)
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
-            case (.number, .number), (.string, .string), (.boolean, .boolean), (.null, .null),
+            case (.number, .number), (.string, .string), (.boolean, .boolean),
                  (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle):
                 return .boolean(operation == .equal ? left == right : left != right)
             default:

@@ -72,6 +72,66 @@ code: |
 output:
 stack: []
 ---
+name: resource type accepts URI locations
+confidence: low
+code: |
+  #<(source:resource) ->Input
+  {#Document<Input}
+  Document#(source: file://input.txt)
+output:
+stack:
+  - "struct:Document": {source: "file://input.txt"}
+---
+name: resource type rejects strings
+confidence: low
+code: |
+  #<(source:resource) ->Input
+  {#Document<Input}
+  Document#(source: "input.txt")
+error: type-error
+stack: []
+---
+name: readable type accepts read-mode files and standard input
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://input.txt !open#(mode: "read") ->file
+  Reader#(source: file)
+  Reader#(source: stdio://in)
+output:
+stack:
+  - "struct:Reader": {source: "file-handle:read"}
+  - "struct:Reader": {source: "<stdio-handle in>"}
+---
+name: readable type rejects write-mode and append-mode files
+confidence: low
+files:
+  output.txt: ""
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://output.txt !open#(mode: "write") ->output
+  Reader#(source: output)
+error: type-error
+stack:
+  - "file-handle:write"
+---
+name: readable type rejects closed read handles
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://input.txt !open#(mode: "read") ->input
+  input !close
+  Reader#(source: input)
+error: type-error
+stack: ["file-handle:read"]
+---
 name: whitespace does not distinguish shape syntax
 confidence: low
 code: |

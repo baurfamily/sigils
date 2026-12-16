@@ -2,9 +2,11 @@ import Foundation
 
 public struct ResourceLocation: Hashable, Sendable {
     public let uri: String
+    public let baseURL: URL?
 
-    public init(_ uri: String) {
+    public init(_ uri: String, baseURL: URL? = nil) {
         self.uri = uri
+        self.baseURL = baseURL?.standardizedFileURL
     }
 }
 
@@ -163,7 +165,8 @@ internal func openFileHandle(
     if expanded.hasPrefix("/") {
         url = URL(fileURLWithPath: expanded)
     } else {
-        url = (base ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+        url = (location.baseURL ?? base
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
             .appendingPathComponent(expanded)
     }
     var data: Data

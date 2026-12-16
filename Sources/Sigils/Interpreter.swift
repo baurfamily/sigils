@@ -925,7 +925,7 @@ fileprivate struct Parser: Sendable {
                 } else if uri == "stdio://err" {
                     stack.append(.stdioHandle(.error))
                 } else {
-                    stack.append(.resource(ResourceLocation(uri)))
+                    stack.append(.resource(ResourceLocation(uri, baseURL: importBase)))
                 }
             } else if isIdentifierStart(characters[position]) {
                 let start = position
@@ -2646,7 +2646,7 @@ fileprivate struct Parser: Sendable {
                 uri.hasPrefix("stdio://in") ? .stdioHandle(.input)
                     : uri.hasPrefix("stdio://out") ? .stdioHandle(.output)
                     : uri.hasPrefix("stdio://err") ? .stdioHandle(.error)
-                    : .resource(ResourceLocation(uri)),
+                    : .resource(ResourceLocation(uri, baseURL: importBase)),
                 start
             )
         } else if characters[position] == "." {

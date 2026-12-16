@@ -1079,16 +1079,19 @@ fileprivate struct Parser: Sendable {
         position = end
         switch receiver {
         case .resource(let location):
-            guard position < characters.count, characters[position] == "#" else {
-                throw error("open requires attached mode options", code: .argumentError)
-            }
-            let options = try structInputExpression(depth: 0)
-            guard case .record(let record) = try evaluateExpression(options),
-                  record.fields.keys.allSatisfy({ $0 == .string("mode") }),
-                  let modeValue = record.fields[.string("mode")],
-                  case .string(let modeText) = modeValue,
-                  let mode = FileHandleMode(rawValue: modeText) else {
-                throw error("open options require a valid string mode", code: .argumentError)
+            let mode: FileHandleMode
+            if position < characters.count, characters[position] == "#" {
+                let options = try structInputExpression(depth: 0)
+                guard case .record(let record) = try evaluateExpression(options),
+                      record.fields.keys.allSatisfy({ $0 == .string("mode") }),
+                      let modeValue = record.fields[.string("mode")],
+                      case .string(let modeText) = modeValue,
+                      let parsedMode = FileHandleMode(rawValue: modeText) else {
+                    throw error("open options require a valid string mode", code: .argumentError)
+                }
+                mode = parsedMode
+            } else {
+                mode = .read
             }
             let handle: FileHandleValue
             do {

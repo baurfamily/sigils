@@ -559,10 +559,6 @@ struct WorkspaceView: View {
                         Button("EOF", action: workspace.endRunInput)
                     }
                     Button("Send", action: workspace.submitConsole)
-                        .keyboardShortcut(
-                            .return,
-                            modifiers: workspace.isAwaitingRunInput ? [] : .command
-                        )
                         .disabled(
                             workspace.consoleMode == .tests || workspace.isTesting ||
                             (workspace.isAwaitingRunInput

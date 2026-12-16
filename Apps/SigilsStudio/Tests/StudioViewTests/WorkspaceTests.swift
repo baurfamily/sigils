@@ -460,6 +460,45 @@ import Testing
     #expect(document.position.selections == [NSRange(location: 2, length: 6)])
 }
 
+@Test func studioIndentationTracksSigilsNesting() {
+    let openFunction = "  {:example<1"
+    #expect(
+        StudioIndentation.indentation(
+            in: openFunction, at: (openFunction as NSString).length
+        ) == "  "
+    )
+    let closedNesting = "  (\n    (1, 2)\n  )"
+    #expect(
+        StudioIndentation.indentation(
+            in: closedNesting, at: (closedNesting as NSString).length
+        ) == ""
+    )
+    let retainedIndent = "  | 1 2 |< (\n    ->value"
+    #expect(
+        StudioIndentation.indentation(
+            in: retainedIndent, at: (retainedIndent as NSString).length
+        ) == "    "
+    )
+}
+
+@Test @MainActor func workspaceInsertsIndentedNewlineAtCursor() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("  (1, 2)".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    let document = try #require(workspace.activeDocument)
+    document.position.selections = [NSRange(location: 8, length: 0)]
+
+    workspace.insertIndentedNewlineInActiveDocument()
+
+    #expect(document.text == "  (1, 2)\n")
+    #expect(document.position.selections.first == NSRange(location: 9, length: 0))
+}
+
 @Test @MainActor func workspaceCyclesDocumentTabsAndWraps() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -182,6 +182,12 @@ struct WorkspaceView: View {
     private func installEditorTabMonitor() {
         removeEditorTabMonitor()
         editorTabMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 36,
+               event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
+               focusedCodeEditorHasSelection() || isCodeEditorFocused() {
+                workspace.insertIndentedNewlineInActiveDocument()
+                return nil
+            }
             guard event.keyCode == 48,
                   event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
                   focusedCodeEditorHasSelection() else {
@@ -209,6 +215,13 @@ struct WorkspaceView: View {
         }
         return String(describing: type(of: textView)) == "CodeView"
             && textView.selectedRanges.contains { $0.rangeValue.length > 0 }
+    }
+
+    private func isCodeEditorFocused() -> Bool {
+        guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView else {
+            return false
+        }
+        return String(describing: type(of: textView)) == "CodeView"
     }
 
     private var documentPane: some View {

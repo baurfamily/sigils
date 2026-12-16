@@ -159,6 +159,51 @@ enum WorkspaceDataGroups {
     }
 }
 
+enum StudioIndentation {
+    static func indentation(in source: String, at utf16Offset: Int) -> String {
+        let prefix = (source as NSString).substring(
+            to: min(max(0, utf16Offset), (source as NSString).length)
+        )
+        let lineStart = (prefix as NSString).range(of: "\n", options: .backwards).location
+        let currentLine = lineStart == NSNotFound
+            ? prefix
+            : (prefix as NSString).substring(from: lineStart + 1)
+        let currentIndent = currentLine.prefix { $0 == " " || $0 == "\t" }.count
+        var pending: [SigilsTokenKind] = []
+        for token in SigilsTokenization.tokens(in: prefix)
+            where NSMaxRange(token.range) <= (prefix as NSString).length {
+            switch token.kind {
+            case .roundBracketOpen, .squareBracketOpen, .curlyBracketOpen:
+                pending.append(token.kind)
+            case .roundBracketClose:
+                close(.roundBracketOpen, in: &pending)
+            case .squareBracketClose:
+                close(.squareBracketOpen, in: &pending)
+            case .curlyBracketClose:
+                close(.curlyBracketOpen, in: &pending)
+            default:
+                break
+            }
+        }
+        let structuralIndent = pending.count * 2
+        let last = currentLine.last(where: { !$0.isWhitespace })
+        let target = if last == ")" || last == "]" || last == "}" {
+            structuralIndent
+        } else {
+            max(currentIndent, structuralIndent)
+        }
+        return String(repeating: " ", count: target)
+    }
+
+    private static func close(
+        _ opening: SigilsTokenKind, in pending: inout [SigilsTokenKind]
+    ) {
+        if let index = pending.lastIndex(of: opening) {
+            pending.removeSubrange(index...)
+        }
+    }
+}
+
 @MainActor
 final class OpenDocument: ObservableObject, Identifiable {
     let id: URL
@@ -770,6 +815,28 @@ final class WorkspaceModel: ObservableObject {
         updateActiveSelection(indenting: false)
     }
 
+    func insertIndentedNewlineInActiveDocument() {
+        guard let document = activeDocument else { return }
+        let source = document.text
+        let selection = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        let sourceLength = (source as NSString).length
+        let location = min(max(selection.location, 0), sourceLength)
+        let range = NSRange(
+            location: location,
+            length: min(max(selection.length, 0), sourceLength - location)
+        )
+        let insertion = "\n" + StudioIndentation.indentation(
+            in: source, at: range.location
+        )
+        let replacement = NSMutableString(string: source)
+        replacement.replaceCharacters(in: range, with: insertion)
+        document.text = replacement as String
+        document.position.selections = [
+            NSRange(location: range.location + (insertion as NSString).length, length: 0),
+        ]
+    }
+
     private func pin(documentAt url: URL) {
         documents.first(where: { $0.id == url })?.isPreview = false
         persistWorkspace()
@@ -883,6 +950,7 @@ final class WorkspaceModel: ObservableObject {
                     self?.navigate(to: symbol)
                 }
             }
+
             reindexProject()
         } catch {
             self.error = "Unable to restore the previous workspace: \(error.localizedDescription)"

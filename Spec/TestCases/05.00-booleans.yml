@@ -64,7 +64,7 @@ output:
 stack: [1, 2, 3]
 ---
 name: non-null composite and opaque values coerce to true
-confidence: high
+confidence: medium
 code: |
   | |< ->emptyArray
   | 1 |< ->array

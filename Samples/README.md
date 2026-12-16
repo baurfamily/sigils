@@ -15,6 +15,9 @@ bin/sigils <path/to/sample>.sigils
 - **Math/** — small numeric algorithms
 - **OrderingSystem/** — an interactive order lookup that parses text-file
   records with regexes into typed structs, then filters, sorts, and summarizes
+  them; also covered by the
+  [Build an Ordering System](../Docs/CreateAnApp/ordering-system.md)
+  walkthrough
 - **RecordsAndStructs/** — reusable shapes, typed line items, route manifests,
   and a record-keyed service directory
 - **StandardLibraries/** — compositions using the bundled collections and

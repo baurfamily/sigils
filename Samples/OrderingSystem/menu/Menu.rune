@@ -1,0 +1,40 @@
+---
+description: Display a text menu and dispatch numbered callbacks.
+usage: |
+  | (1, { "first" }), (2, { "second" }) |< ->choices
+  Menu#(menu_file: file://welcome.txt, choices: choices) ->menu
+  menu !display
+---
+&:collections
+&:numbers
+&:console
+
+{#:Menu<#(menu_file:, choices:)
+
+  {:display<0
+    menu_file !open !read ->menu
+    (*
+      .false ->retry
+      menu !console:print
+      "enter menu choice: " !console:prompt !numbers:parse ->choice
+  
+      choices !collections:first%{<1
+        // Extract the first element of the choice tuple.
+        ^@0 ->num
+        [num == choice]
+      }>1 ->callbackTuple
+  
+      !(?
+        // A non-null tuple means the choice was found.
+        [callbackTuple] {
+          // The second tuple element is the callback.
+          callbackTuple^@1 ->callback
+          !callback
+        }
+        { "Unknown menu choice." !console:print .true }
+      ) ->retry
+      
+      ?[retry]
+    )
+  }>0
+}

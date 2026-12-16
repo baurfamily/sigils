@@ -82,6 +82,7 @@ open "bin/Sigils Studio.app"
 ## Learn the language
 
 - [Tutorial](Docs/Tutorial/README.md) — a paced walkthrough of the language
+- [Create an App](Docs/CreateAnApp/README.md) — build complete projects step by step
 - [Quick reference](Docs/Reference/README.md) — compact syntax and behavior
 - [Sigil glossary](Docs/Reference/sigils.md) — attachment and symbol mnemonics
 - [Standard libraries](Docs/Reference/libraries.md) — bundled library exports

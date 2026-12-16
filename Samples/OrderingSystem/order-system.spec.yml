@@ -1,0 +1,37 @@
+name: ordering system wires parsing ordering and menu modules
+confidence: medium
+project: true
+stdin: "1\nOR\n"
+code: |
+  &:console
+  &ordering
+  &menu
+
+  file://orders.txt !open !readLines
+    !ordering:Orders:parseOrders ->orders
+
+  |
+    (1, {
+      "state (for example OR): " !console:prompt ->state
+      orders !fromState#(state_code: state) !printOrders
+      .false
+    })
+  |< ->choices
+
+  Menu#(
+    menu_file: file://menu.txt,
+    choices
+  ) ->application_menu
+  application_menu !display
+output: |
+  Order lookup:
+
+  1 - by state
+  2 - by destination
+  3 - order stats
+  4 - quit
+
+  enter menu choice: state (for example OR): Matched 2 order(s):
+  #1019 | Alan Turing | $8.75 | Portland, OR 97205
+  #1031 | Annie Easley | $15.75 | Portland, OR 97214
+stack: []

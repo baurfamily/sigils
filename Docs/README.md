@@ -6,6 +6,8 @@ Choose the track that fits the task:
   bootstrap for experienced programmers and AI agents.
 - [Tutorial](Tutorial/README.md) — a human-oriented walkthrough organized
   around the visual mnemonics of the sigils.
+- [Create an App](CreateAnApp/README.md) — end-to-end project walkthroughs
+  that turn language features into complete runnable programs.
 
 For executable behavior, start with [`Spec/TestCases`](../Spec/TestCases) and
 the library-local `*.spec.yml` files. For runnable programs, see

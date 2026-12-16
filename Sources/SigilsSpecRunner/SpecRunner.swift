@@ -24,7 +24,11 @@ public enum SpecRunner {
         for file in files {
             do {
                 let yaml = try String(contentsOfFile: file, encoding: .utf8)
-                let fileReport = try evaluate(yaml: yaml, label: file)
+                let fileReport = try evaluate(
+                    yaml: yaml,
+                    label: file,
+                    projectRoot: URL(fileURLWithPath: file).deletingLastPathComponent()
+                )
                 report.passed += fileReport.passed
                 report.failed += fileReport.failed
                 report.lowPassed += fileReport.lowPassed
@@ -38,7 +42,9 @@ public enum SpecRunner {
         return report
     }
 
-    public static func evaluate(yaml: String, label: String = "<yaml>") throws -> SpecReport {
+    public static func evaluate(
+        yaml: String, label: String = "<yaml>", projectRoot: URL? = nil
+    ) throws -> SpecReport {
         var documents = try Yams.compose_all(yaml: yaml)
         var report = SpecReport()
         var index = 0
@@ -63,6 +69,14 @@ public enum SpecRunner {
                     .appendingPathComponent("sigils-spec-\(UUID().uuidString)", isDirectory: true)
                 fixtureRoot = root
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                if spec.project {
+                    guard let projectRoot else {
+                        throw SpecError(
+                            description: "\(location): project: true requires a spec file path"
+                        )
+                    }
+                    try copyProjectFiles(from: projectRoot, to: root)
+                }
                 for (path, source) in spec.files {
                     let file = root.appendingPathComponent(path)
                     try FileManager.default.createDirectory(
@@ -137,6 +151,7 @@ public enum SpecRunner {
         let error: ErrorCode?
         let confidence: Confidence
         let files: [String: String]
+        let project: Bool
         let stdin: String
         let standardError: String?
         let errorSource: String?
@@ -235,7 +250,7 @@ public enum SpecRunner {
         guard let mapping = node.mapping else { throw invalid("Case must be a mapping") }
         let allowed: Set<String> = [
             "name", "code", "output", "stack", "commentary", "confidence", "error", "files",
-            "stdin", "stderr", "error-source",
+            "stdin", "stderr", "error-source", "project",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -299,6 +314,15 @@ public enum SpecRunner {
             }
             files = entries
         } else { files = [:] }
+        let project: Bool
+        if let node = node["project"] {
+            guard node.tag == Tag(.bool), let value = node.bool else {
+                throw invalid("project must be a boolean")
+            }
+            project = value
+        } else {
+            project = false
+        }
         let stdin: String
         if let node = node["stdin"] {
             guard node.tag == Tag(.str), let text = node.string else {
@@ -324,7 +348,7 @@ public enum SpecRunner {
         return Case(
             name: nameText, code: source, output: outputText,
             exactOutput: style == .literal || style == .folded, stack: stack,
-            error: expectedError, confidence: confidence, files: files,
+            error: expectedError, confidence: confidence, files: files, project: project,
             stdin: stdin, standardError: standardError, errorSource: errorSource
         )
     }
@@ -334,6 +358,31 @@ public enum SpecRunner {
               !path.contains("\\"), !path.contains(":") else { return false }
         let segments = path.split(separator: "/", omittingEmptySubsequences: false)
         return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    private static func copyProjectFiles(from source: URL, to destination: URL) throws {
+        let manager = FileManager.default
+        let entries = try manager.contentsOfDirectory(
+            at: source,
+            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        )
+        for entry in entries {
+            guard entry.pathExtension != "yml" && entry.pathExtension != "yaml" else {
+                continue
+            }
+            let values = try entry.resourceValues(
+                forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+            )
+            guard values.isSymbolicLink != true else { continue }
+            let target = destination.appendingPathComponent(entry.lastPathComponent)
+            if values.isDirectory == true {
+                try manager.createDirectory(at: target, withIntermediateDirectories: true)
+                try copyProjectFiles(from: entry, to: target)
+            } else if values.isRegularFile == true {
+                try manager.copyItem(at: entry, to: target)
+            }
+        }
     }
 
     private static func value(_ node: Node) throws -> ExpectedValue {

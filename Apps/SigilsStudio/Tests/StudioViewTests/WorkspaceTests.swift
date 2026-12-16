@@ -154,6 +154,44 @@ import Testing
     #expect(workspace.consoleResult?.diagnostic == nil)
 }
 
+@Test @MainActor func workspaceRunsProjectMainWithoutSwitchingActiveTab() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    let other = directory.appendingPathComponent("other.sigils")
+    try Data("20 22 +".utf8).write(to: main)
+    try Data("99".utf8).write(to: other)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(other)
+
+    #expect(workspace.canRunProject)
+    workspace.runProject()
+    while workspace.isRunning { await Task.yield() }
+
+    #expect(workspace.activeID == other)
+    #expect(workspace.lastRun?.url == main)
+    #expect(workspace.lastRun?.result.stack.map(\.text) == ["42"])
+}
+
+@Test @MainActor func workspaceRunsUnsavedProjectMainContent() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    workspace.activeDocument?.text = "40 2 +"
+
+    workspace.runProject()
+    while workspace.isRunning { await Task.yield() }
+
+    #expect(workspace.lastRun?.result.stack.map(\.text) == ["42"])
+}
+
 @Test @MainActor func workspaceCanStopAWaitingRun() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

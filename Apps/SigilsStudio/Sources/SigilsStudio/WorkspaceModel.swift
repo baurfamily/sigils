@@ -382,6 +382,14 @@ final class WorkspaceModel: ObservableObject {
         guard let document = activeDocument else { return false }
         return !isRunning && !isTesting && [.sigils, .rune].contains(document.format)
     }
+    var projectEntryPointURL: URL? {
+        root?.appendingPathComponent("main.sigils")
+    }
+    var canRunProject: Bool {
+        guard let projectEntryPointURL else { return false }
+        return !isRunning && !isTesting
+            && FileManager.default.fileExists(atPath: projectEntryPointURL.path)
+    }
     var canStartDebug: Bool {
         canRun && !isDebugRunning
     }
@@ -1100,14 +1108,37 @@ final class WorkspaceModel: ObservableObject {
 
     func runActive() {
         guard canRun, let document = activeDocument else { return }
+        run(
+            source: document.text,
+            url: document.url ?? document.id,
+            documentID: document.id,
+            allowsFrontmatter: document.format == .rune
+        )
+    }
+
+    func runProject() {
+        guard canRunProject, let url = projectEntryPointURL else { return }
+        do {
+            let decoded = try ProjectFiles.decode(Data(contentsOf: url), from: url)
+            run(
+                source: documents.first(where: { $0.url == url })?.text ?? decoded.text,
+                url: url,
+                documentID: documents.first(where: { $0.url == url })?.id ?? url,
+                allowsFrontmatter: false
+            )
+        } catch let failure {
+            error = "Unable to run \(url.lastPathComponent): \(failure.localizedDescription)"
+        }
+    }
+
+    private func run(
+        source: String, url: URL, documentID: URL, allowsFrontmatter: Bool
+    ) {
         discardDebug()
-        let url = document.url ?? document.id
-        let source = document.text
-        let importRoot = document.url?.deletingLastPathComponent() ?? root
-            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let allowsFrontmatter = document.format == .rune
         let runtime = StudioRuntime(
-            importRoot: importRoot, sourceURL: document.url, allowsFrontmatter: allowsFrontmatter
+            importRoot: url.deletingLastPathComponent(),
+            sourceURL: url,
+            allowsFrontmatter: allowsFrontmatter
         )
         let io = StudioRunIO(
             output: { [weak self] output in
@@ -1134,7 +1165,7 @@ final class WorkspaceModel: ObservableObject {
             let result = await runtime.run(source, io: io)
             guard self.runtime === runtime else { return }
             lastRun = RunSnapshot(
-                documentID: document.id, url: url, source: source,
+                documentID: documentID, url: url, source: source,
                 result: result, standardInput: activeRunInput
             )
             consoleResult = result

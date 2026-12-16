@@ -56,6 +56,10 @@ struct StudioApp: App {
                 .disabled(workspace.navigatorSelection == nil)
             }
             CommandMenu("Run") {
+                Button("Run Project") { workspace.runProject() }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .disabled(!workspace.canRunProject)
+                Divider()
                 Button("Run Active File") { workspace.runActive() }
                     .keyboardShortcut("r")
                     .disabled(!workspace.canRun)
@@ -261,6 +265,11 @@ struct WorkspaceView: View {
 
     private var documentToolbar: some View {
         HStack(spacing: 6) {
+            Button(action: workspace.runProject) {
+                Label("Project", systemImage: "play.square.stack")
+            }
+            .disabled(!workspace.canRunProject)
+            .help("Run Project main.sigils (⌥⌘R)")
             Button(action: workspace.runActive) {
                 Label("Run", systemImage: "play.fill")
             }

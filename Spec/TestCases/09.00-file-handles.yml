@@ -72,6 +72,22 @@ stack:
       - {resource: "file://input.txt"}
       - {resource: "file://output.txt"}
 ---
+name: a relative resource retains its declaration base across imports
+confidence: low
+files:
+  libs/library.rune: |
+    {:open<1
+      ->path
+      path !open !read
+    }>1
+  libs/data.txt: "declaration base"
+  data.txt: "execution base"
+code: |
+  &libs/library
+  file://data.txt !library:open
+output:
+stack: ["execution base"]
+---
 name: file URI interpolation resolves bindings
 confidence: low
 files:

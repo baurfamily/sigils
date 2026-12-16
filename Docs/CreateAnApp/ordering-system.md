@@ -48,6 +48,14 @@ For exact syntax when an example is unclear, keep the
 [quick reference](../Reference/README.md) and
 [sigil glossary](../Reference/sigils.md) nearby.
 
+The sample follows these naming conventions:
+
+- **TitleCase** for types, structs, modules, and reusable shape/type bindings;
+- **camelCase** for functions and methods;
+- **snake_case** for ordinary variables, option names, and record fields.
+
+These are project conventions rather than language requirements.
+
 ## Step 1: Create the input and read one line
 
 Create `orders.txt` in the project directory:
@@ -101,11 +109,14 @@ next call would read the next line. Once that behavior is clear, switch to
 file://orders.txt !open ->input
 input !readLines ->lines
 input !close
-lines !collections:length !print
+#lines !print
 ```
 
 The console prints `8`. In Studio, inspect the Runtime tab as well: `lines` is
 one array value containing eight strings, not eight separate stack values.
+
+`#lines` is the attached count sigil: it asks for the cardinality of the named
+array without calling a library function.
 
 Further reading:
 
@@ -180,7 +191,7 @@ spaces and `#` characters must be escaped.
 Store the regex for reuse:
 
 ```sigils
-/.../x ->orderPattern
+/.../x ->order_pattern
 ```
 
 Checkpoint: `match.named.number` should be `"1042"` as a string.
@@ -322,7 +333,7 @@ Keep the prototype in `invoke.sigils`:
 ```sigils
 {parse<1
   ->line
-  line orderPattern !regex:firstMatch ->match
+  line order_pattern !regex:firstMatch ->match
   Order#match.named
 }>1
 ```
@@ -335,7 +346,7 @@ Walk through the call:
 
 1. `<1` transfers one string into the function’s private stack.
 2. `->line` binds that private value.
-3. `line` and `orderPattern` become the two operands for `firstMatch`.
+3. `line` and `order_pattern` become the two operands for `firstMatch`.
 4. `match.named` supplies the constructor record.
 5. `}>1` returns exactly one `Order`.
 
@@ -355,7 +366,7 @@ Checkpoint:
 
 ```sigils
 lines !collections:map%parse ->orders
-orders !collections:length !print
+#orders !print
 ```
 
 Expected: `8`.
@@ -399,7 +410,7 @@ The parser becomes:
 
 ```sigils
 {:parse<1
-  orderPattern !regex:firstMatch ->match
+  order_pattern !regex:firstMatch ->match
   Order#match.named
 }>1
 
@@ -488,21 +499,21 @@ Add this function temporarily:
 ```sigils
 {sortOrders<1
   ->items
-  items !collections:length ->count
+  #items ->count
   | |>sorted
   -1 ->previous
   0 ->completed
   (*
     ?[completed < count]
-    .false ->hasBest
+    .false ->has_best
     items (
       ->candidate
       (? [candidate.number > previous]
-        (? [hasBest == .false]
+        (? [has_best == .false]
           candidate ->best
-          .true ->hasBest
+          .true ->has_best
         )
-        (? hasBest
+        (? has_best
           (? [candidate.number < best.number] candidate ->best)
         )
       )
@@ -519,7 +530,7 @@ This is selection-style sorting:
 
 1. The loop repeats exactly `count` times.
 2. It searches for the smallest `candidate.number` greater than `previous`.
-3. `hasBest` avoids reading `best` before one exists.
+3. `has_best` avoids reading `best` before one exists.
 4. The selected order is appended to `sorted`.
 5. `previous` advances for the next selection.
 
@@ -549,21 +560,24 @@ Move `sortOrders` into the rune, then declare the aggregate:
 #<(values:) ->OrderCollectionFields
 
 {#:Orders<OrderCollectionFields
-  {:fromState#(stateCode:string)<0
+  {:fromState#(state_code:string)<0
     values !collections:filter%{<1
       ->order
-      order !inState#(wanted: stateCode)
+      order !inState#(wanted: state_code)
     }>1 !sortOrders
   }>1
 
-  {:fromDestination#(cityName:string)<0
+  {:fromDestination#(city_name:string)<0
     values !collections:filter%{<1
       ->order
-      order !inCity#(wanted: cityName)
+      order !inCity#(wanted: city_name)
     }>1 !sortOrders
   }>1
 }
 ```
+
+`#items` is the count form of the same cardinality sigil used earlier. It makes
+the loop bound visually local to the collection being counted.
 
 `Orders` owns a collection; `Order` owns one item. That division is important:
 
@@ -589,7 +603,7 @@ lines !ordering:Orders:parseOrders ->orders
 Checkpoint:
 
 ```sigils
-orders !fromState#(stateCode: "OR")
+orders !fromState#(state_code: "OR")
   (->order order !summary !print)
 ```
 
@@ -601,14 +615,14 @@ Still in `Orders`, add:
 
 ```sigils
 {:stats<0
-  values !collections:length ->count
+  #values ->count
   values !collections:map%{<1
     ->order
     order.cents
-  }>1 !collections:sum ->totalCents
+  }>1 !collections:sum ->total_cents
 
-  totalCents count / ->averageCents
-  #(count: count, totalCents: totalCents, averageCents: averageCents)
+  total_cents count / ->average_cents
+  #(count, total_cents, average_cents)
 }>1
 ```
 
@@ -630,8 +644,8 @@ Print the returned fields before formatting them:
 
 ```sigils
 summary.count !print
-summary.totalCents !print
-summary.averageCents !print
+summary.total_cents !print
+summary.average_cents !print
 ```
 
 ```text
@@ -650,7 +664,7 @@ Move repeated display formatting into `Orders.rune`:
 ```sigils
 {:printOrders<1
   ->orders
-  orders !collections:length ->count
+  #orders ->count
   (? [count == 0] "No matching orders." !console:print)
   (? [count > 0]
     "Matched {{count}} order(s):" !console:print
@@ -663,7 +677,7 @@ Move repeated display formatting into `Orders.rune`:
 `fromState` and `fromDestination` can now feed directly into it:
 
 ```sigils
-orders !fromState#(stateCode: "OR") !printOrders
+orders !fromState#(state_code: "OR") !printOrders
 ```
 
 ## Step 12: Prototype a menu in `invoke.sigils`
@@ -717,19 +731,19 @@ Build the final choice array:
 |
   (1, {
     "state (for example OR): " !console:prompt ->state
-    orders !fromState#(stateCode: state) !printOrders
+    orders !fromState#(state_code: state) !printOrders
     .true
   })
   (2, {
     "destination city: " !console:prompt ->city
-    orders !fromDestination#(cityName: city) !printOrders
+    orders !fromDestination#(city_name: city) !printOrders
     .true
   })
   (3, {
     orders !stats ->summary
     "Orders: {{summary.count}}" !console:print
-    "Total: ${{summary.totalCents 100 / }}" !console:print
-    "Average: ${{summary.averageCents 100 / }}" !console:print
+    "Total: ${{summary.total_cents 100 / }}" !console:print
+    "Average: ${{summary.average_cents 100 / }}" !console:print
     .true
   })
   (4, { .false })

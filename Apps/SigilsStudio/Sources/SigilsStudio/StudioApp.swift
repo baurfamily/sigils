@@ -57,7 +57,7 @@ struct StudioApp: App {
             }
             CommandMenu("Run") {
                 Button("Run Project") { workspace.runProject() }
-                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!workspace.canRunProject)
                 Divider()
                 Button("Run Active File") { workspace.runActive() }
@@ -73,7 +73,7 @@ struct StudioApp: App {
             }
             CommandMenu("Debug") {
                 Button("Start Debugging") { workspace.startDebug() }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .keyboardShortcut("r", modifiers: [.command, .option])
                     .disabled(!workspace.canStartDebug)
                 Button("Continue") { workspace.continueDebug() }
                     .disabled(!workspace.canStepDebug)
@@ -269,7 +269,7 @@ struct WorkspaceView: View {
                 Label("Project", systemImage: "play.square.stack")
             }
             .disabled(!workspace.canRunProject)
-            .help("Run Project main.sigils (⌥⌘R)")
+            .help("Run Project main.sigils (⇧⌘R)")
             Button(action: workspace.runActive) {
                 Label("Run", systemImage: "play.fill")
             }
@@ -312,7 +312,7 @@ struct WorkspaceView: View {
                     Label("Debug", systemImage: "ant.fill")
                 }
                 .disabled(!workspace.canStartDebug)
-                .help("Start Debugging (⇧⌘R)")
+                .help("Start Debugging (⌥⌘R)")
             }
             Spacer()
             if workspace.isRunning {

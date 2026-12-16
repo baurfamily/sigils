@@ -1,11 +1,13 @@
 # Proposed regular-expression support, for designer review.
 #
 # /pattern/flags is a first-class opaque regex value. The literal form is
-# attached syntax: the first character after "/" is not whitespace, and the
-# literal may continue without an intervening token break until its closing
-# slash. A slash separated as its own token remains the postfix division
-# operator. "//" and "/*" continue to introduce comments, so an empty regex
-# uses /(?:)/ and a pattern beginning with literal "*" must escape it.
+# attached syntax: ordinarily the first character after "/" is not whitespace,
+# and the literal continues without an intervening token break until its
+# closing slash. With x, a literal may also span lines (including when the
+# opening slash is followed immediately by a newline). A slash separated as
+# its own token remains the postfix division operator. "//" and "/*" continue
+# to introduce comments, so an empty regex uses /(?:)/ and a pattern beginning
+# with literal "*" must escape it.
 #
 # Regex literals are compiled where they appear and do not interpolate.
 # Backslashes and braces are regex syntax, not Sigils string escapes or string
@@ -134,7 +136,7 @@ output:
 stack: [true]
 ---
 name: extended regex literals may span multiple lines
-confidence: low
+confidence: medium
 code: |
   &:regex
   "Order 42" /
@@ -148,11 +150,11 @@ output:
 stack: ["42"]
 ---
 name: extended regex comments continue to the end of the pattern line
-confidence: low
+confidence: medium
 code: |
   &:regex
   "GET /users/42" /
-    ^ (?<method>GET|POST)  # HTTP method
+    ^ (?<method>GET|POST)  # HTTP method / verb
     \s+
     (?<path>\/\S+)        # path may contain a slash
     $
@@ -162,8 +164,16 @@ code: |
 output:
 stack: ["GET", "/users/42"]
 ---
+name: hash remains literal without the extended pattern flag
+confidence: medium
+code: |
+  &:regex
+  "a#b" /a#b/ !regex:isMatch
+output:
+stack: [true]
+---
 name: extended regex literals preserve escaped pattern characters
-confidence: low
+confidence: medium
 code: |
   &:regex
   "a b#c" /

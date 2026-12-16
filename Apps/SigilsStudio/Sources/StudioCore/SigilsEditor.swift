@@ -116,28 +116,8 @@ public enum SigilsTokenization {
 
             if isRegexStart(characters, at: cursor) {
                 let start = cursor
-                cursor += 1
-                var escaped = false
-                var inCharacterClass = false
-                var closed = false
-                while cursor < characters.count, !characters[cursor].isNewline {
-                    let character = characters[cursor]
-                    if escaped {
-                        escaped = false
-                    } else if character == "\\" {
-                        escaped = true
-                    } else if character == "[", !inCharacterClass {
-                        inCharacterClass = true
-                    } else if character == "]", inCharacterClass {
-                        inCharacterClass = false
-                    } else if character == "/", !inCharacterClass {
-                        cursor += 1
-                        closed = true
-                        break
-                    }
-                    cursor += 1
-                }
-                if closed {
+                if let end = regexEnd(characters, from: cursor) {
+                    cursor = end + 1
                     while cursor < characters.count,
                           characters[cursor].isLetter || characters[cursor].isNumber
                             || characters[cursor] == "_" {
@@ -145,6 +125,10 @@ public enum SigilsTokenization {
                     }
                     add(.string, from: start, to: cursor)
                 } else {
+                    cursor += 1
+                    while cursor < characters.count, !characters[cursor].isNewline {
+                        cursor += 1
+                    }
                     add(.string, from: start, to: cursor)
                 }
                 continue
@@ -220,16 +204,90 @@ public enum SigilsTokenization {
     }
 
     private static func isRegexStart(_ characters: [Character], at position: Int) -> Bool {
-        guard position + 1 < characters.count,
-              characters[position] == "/",
-              !characters[position + 1].isWhitespace,
-              characters[position + 1] != "/",
-              characters[position + 1] != "*" else {
+        guard position + 1 < characters.count, characters[position] == "/" else {
+            return false
+        }
+        let next = characters[position + 1]
+        if next.isNewline {
+            guard regexEnd(characters, from: position) != nil else { return false }
+        } else if next.isWhitespace || next == "/" || next == "*" {
             return false
         }
         guard position > 0 else { return true }
         let previous = characters[position - 1]
         return previous.isWhitespace || "([{,:;|".contains(previous)
+    }
+
+    private static func regexEnd(_ characters: [Character], from start: Int) -> Int? {
+        var cursor = start + 1
+        var escaped = false
+        var inCharacterClass = false
+        var crossedLine = false
+        let extended = hasExtendedRegexClosing(characters, from: start)
+        while cursor < characters.count {
+            let character = characters[cursor]
+            if character.isNewline {
+                crossedLine = true
+                escaped = false
+            } else if extended, character == "#", !escaped, !inCharacterClass {
+                while cursor < characters.count, !characters[cursor].isNewline {
+                    cursor += 1
+                }
+                continue
+            } else if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "[", !inCharacterClass {
+                inCharacterClass = true
+            } else if character == "]", inCharacterClass {
+                inCharacterClass = false
+            } else if character == "/", !inCharacterClass {
+                let flagsStart = cursor + 1
+                var flagsEnd = flagsStart
+                while flagsEnd < characters.count,
+                      characters[flagsEnd].isLetter || characters[flagsEnd].isNumber
+                        || characters[flagsEnd] == "_" {
+                    flagsEnd += 1
+                }
+                let flags = String(characters[flagsStart..<flagsEnd])
+                if !crossedLine || flags.contains("x") { return cursor }
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
+    private static func hasExtendedRegexClosing(
+        _ characters: [Character], from start: Int
+    ) -> Bool {
+        var cursor = start + 1
+        var escaped = false
+        var inCharacterClass = false
+        while cursor < characters.count {
+            let character = characters[cursor]
+            if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "[", !inCharacterClass {
+                inCharacterClass = true
+            } else if character == "]", inCharacterClass {
+                inCharacterClass = false
+            } else if character == "/", !inCharacterClass {
+                var flagsEnd = cursor + 1
+                while flagsEnd < characters.count,
+                      characters[flagsEnd].isLetter || characters[flagsEnd].isNumber
+                        || characters[flagsEnd] == "_" {
+                    flagsEnd += 1
+                }
+                if characters[(cursor + 1)..<flagsEnd].contains("x") {
+                    return true
+                }
+            }
+            cursor += 1
+        }
+        return false
     }
 
     private static func consumeString(

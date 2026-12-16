@@ -153,6 +153,18 @@ be supplied as strings, and `compile` validates one before reuse.
 
 Flags are `i` (case-insensitive), `m` (multiline anchors), `s` (dot-all), and
 `x` (extended whitespace/comments). Unicode behavior is always enabled.
+With `x`, the literal may span lines and `#` starts a comment that continues to
+the end of that pattern line. Escape significant spaces, `#`, and `/` with a
+backslash.
+
+```sigils
+"GET /users/42" /
+  ^ (?<method>GET|POST)  # HTTP method
+  \s+
+  (?<path>\/\S+)        # request path
+  $
+/x !regex:firstMatch
+```
 
 Match records contain `text`, `start`, `end`, `captures`, and `named`.
 `start` and exclusive `end` are extended-grapheme offsets. Unmatched optional

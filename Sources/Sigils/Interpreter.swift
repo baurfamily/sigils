@@ -4931,29 +4931,10 @@ fileprivate struct Parser: Sendable {
 
     mutating func regexLiteral() throws(LanguageError) -> RegexValue {
         guard startsRegexLiteral() else { throw error("Expected a regex literal") }
-        position += 1
-        let patternStart = position
-        var escaped = false
-        var inCharacterClass = false
-        var closingSlash: Int?
-        while position < characters.count {
-            let character = characters[position]
-            if character.isNewline { break }
-            if escaped {
-                escaped = false
-            } else if character == "\\" {
-                escaped = true
-            } else if character == "[", !inCharacterClass {
-                inCharacterClass = true
-            } else if character == "]", inCharacterClass {
-                inCharacterClass = false
-            } else if character == "/", !inCharacterClass {
-                closingSlash = position
-                break
-            }
-            position += 1
+        let patternStart = position + 1
+        guard let closingSlash = Sigils.regexLiteralEnd(in: characters, from: position) else {
+            throw error("Unterminated regex literal")
         }
-        guard let closingSlash else { throw error("Unterminated regex literal") }
         let pattern = String(characters[patternStart..<closingSlash])
         position = closingSlash + 1
         let flagsStart = position

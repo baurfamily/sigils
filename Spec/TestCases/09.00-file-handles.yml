@@ -26,10 +26,20 @@ files:
     hello
     world
 code: |
-  file://input.txt !open#(mode: "read") ->input
+  file://input.txt !open ->input
   input !read
 output:
 stack: ["hello\nworld"]
+---
+name: open defaults to read mode
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  file://input.txt !open ->input
+  input !read
+output:
+stack: ["hello"]
 ---
 name: file URIs do not begin a line comment at double slash
 confidence: low

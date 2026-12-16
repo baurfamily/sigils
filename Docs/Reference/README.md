@@ -77,7 +77,7 @@ consumes null without emitting bytes, including a newline.
 | `< <= > >= == <>` | numeric ordering or same-type scalar equality |
 | `&& \|\|` | strict boolean operators |
 | `[left op right]` | isolated infix expression |
-| `[value]` | explicit boolean coercion |
+| `[value]` | existence-oriented boolean coercion |
 | `#` / `#name` | count the active stack segment or a named composite/string |
 | `->name` | consume/store |
 | `?->name` | copy/store |

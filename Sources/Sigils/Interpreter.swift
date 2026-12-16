@@ -2618,7 +2618,7 @@ fileprivate struct Parser: Sendable {
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .structType,
              .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
-            throw error("This value cannot coerce to boolean", code: .typeError)
+            return .boolean(true)
         }
     }
 

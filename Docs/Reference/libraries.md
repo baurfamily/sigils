@@ -63,6 +63,7 @@ available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 | `range` | start, end → half-open numeric array |
 | `map%transform<1>1` | collection → transformed collection |
 | `filter%predicate<1>1` | collection → matching collection |
+| `first%predicate<1>1` | collection → first matching value, or null |
 | `all%predicate<1>1` | collection → boolean |
 | `any%predicate<1>1` | collection → boolean |
 

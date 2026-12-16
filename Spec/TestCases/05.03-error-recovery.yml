@@ -272,7 +272,7 @@ error: order-lookup-failure
 stack:
 ---
 name: constructor failure accepts an attached literal recovery
-confidence: low
+confidence: medium
 commentary: |
   Proposed syntax: $ attaches directly to named struct construction. A failed
   validation or seed is replaced by the lazy fallback value. This is the
@@ -284,7 +284,7 @@ output:
 stack: [null]
 ---
 name: constructor recovery supports a bound record expression
-confidence: low
+confidence: medium
 commentary: |
   The attachment belongs to the complete construction expression, including a
   dotted bound-record source.
@@ -296,7 +296,7 @@ output:
 stack: [null]
 ---
 name: successful construction does not evaluate its recovery
-confidence: low
+confidence: medium
 commentary: |
   A constructor recovery is lazy just like a call recovery. The missing
   handler must not be resolved after successful validation.
@@ -307,7 +307,7 @@ output:
 stack: [{"struct:Order": {number: 42}}]
 ---
 name: constructor recovery handler receives the structured validation error
-confidence: low
+confidence: medium
 commentary: |
   Callable constructor recovery receives the ordinary language error as its
   one private input. System error metadata remains available through the same
@@ -322,7 +322,7 @@ output:
 stack: ["argument-error"]
 ---
 name: constructor recovery handler can derive a replacement from context
-confidence: low
+confidence: medium
 commentary: |
   An operation-specific error may expose no typed user context yet. A handler
   can therefore use its lexical caller state independently of the failed seed
@@ -338,7 +338,7 @@ output:
 stack: [{"struct:Order": {number: 7}}]
 ---
 name: constructor recovery must produce one replacement value
-confidence: low
+confidence: medium
 commentary: |
   Construction has one result. A handler that produces too many values cannot
   silently leak them beside the constructor result.
@@ -349,7 +349,7 @@ error: type-error
 stack: []
 ---
 name: constructor attached recovery precedes a registered handler
-confidence: low
+confidence: medium
 commentary: |
   Explicit constructor recovery is the nearest boundary, matching attached
   function-call recovery.

@@ -887,6 +887,7 @@ fileprivate struct Parser: Sendable {
     mutating func pushValueInstruction() throws(LanguageError) {
         switch characters[position] {
         case ".":
+            let start = position
             let name = try dotName()
             let value = try dotValue(name)
             if name == "type", position < characters.count, characters[position] == "#" {
@@ -894,10 +895,9 @@ fileprivate struct Parser: Sendable {
                     throw error(".type is not a struct", code: .typeError)
                 }
                 let input = try structInputExpression(depth: 0)
-                let source = try evaluateExpression(input)
-                var output = ""
-                defer { pendingOutput += output }
-                stack.append(.structure(try prepareStruct(definition, input: source, keepExtras: false, output: &output)))
+                try constructWithRecovery(
+                    type: .literal(.structType(definition), start), input: input, start: start
+                )
             } else {
                 stack.append(value)
             }
@@ -965,9 +965,9 @@ fileprivate struct Parser: Sendable {
                 if position < characters.count, characters[position] == "#",
                    case .structType = value {
                     let input = try structInputExpression(depth: 0)
-                    stack.append(try evaluateExpression(.structConstruction(
-                        .literal(value, start), input, start
-                    )))
+                    try constructWithRecovery(
+                        type: .literal(value, start), input: input, start: start
+                    )
                     return
                 }
                 stack.append(value)
@@ -1005,6 +1005,44 @@ fileprivate struct Parser: Sendable {
                     outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
                 )
                 return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            throw failure
+        }
+    }
+
+    mutating func constructWithRecovery(
+        type: ParsedExpression, input: ParsedExpression, start: Int
+    ) throws(LanguageError) {
+        pendingRecoveryStack = stack.values
+        pendingRecoveryOutputs = .fixed(1)
+        do {
+            let value = try evaluateExpression(.structConstruction(type, input, start))
+            if position < characters.count, characters[position] == "$" {
+                _ = try errorRecoveryClause()
+            }
+            stack.append(value)
+        } catch let failure {
+            if failure.recoverable, position < characters.count, characters[position] == "$" {
+                let recovery = try errorRecoveryClause()
+                var output = pendingOutput
+                pendingOutput = ""
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: .fixed(1), output: &output
+                )
+                pendingOutput = output
+                return
+            }
+            if failure.recoverable,
+               let handler = exactErrorHandler(for: failure.identifier, in: scopeID) {
+                var output = pendingOutput
+                pendingOutput = ""
+                try recover(
+                    from: failure, using: .callable(handler),
+                    outputs: .fixed(1), output: &output
+                )
+                pendingOutput = output
+                return
             }
             throw failure
         }

@@ -192,6 +192,25 @@ A successful handler satisfies the failed call's output contract. The failed
 call does not resume inside its function; execution continues after the call at
 which the error was handled.
 
+The same suffix applies directly to named struct construction:
+
+```sigils
+Order#match.named$.null
+```
+
+If record validation or the struct seed fails, the constructor produces `.null`
+instead. A callable constructor recovery works the same way:
+
+```sigils
+Order#match.named$!{<1
+  ->error
+  error.type
+}>1
+```
+
+Keep `$` attached to the construction expression. Whitespace starts a new
+instruction, so `Order#record $ .null` is not constructor recovery.
+
 Custom errors declare the shape of their writable context:
 
 ```sigils

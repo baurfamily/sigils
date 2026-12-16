@@ -1,16 +1,30 @@
 import Foundation
 
+public enum LanguageCapability: Hashable, Sendable {
+    case readable
+
+    public var name: String {
+        switch self {
+        case .readable: "readable"
+        }
+    }
+}
+
 public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
     case any
     case string
     case integer
     case boolean
+    case resource
+    case capability(LanguageCapability)
     case structure(StructDefinition)
 
     public static let primitiveBindings: [String: Value] = [
         "string": .type(.string),
         "integer": .type(.integer),
         "boolean": .type(.boolean),
+        "resource": .type(.resource),
+        "readable": .type(.capability(.readable)),
     ]
 
     func accepts(_ value: Value) -> Bool {
@@ -19,6 +33,10 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case (.string, .string), (.boolean, .boolean): return true
         case (.integer, .number(let number)):
             return number.isFinite && number.rounded(.towardZero) == number
+        case (.resource, .resource): return true
+        case (.capability(.readable), .fileHandle(let handle)):
+            return handle.mode == .read && !handle.closed
+        case (.capability(.readable), .stdioHandle(.input)): return true
         case (.structure(let expected), .structure(let actual)):
             return expected == actual.definition
         case (.structure, .record):
@@ -33,6 +51,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case .string: return "string"
         case .integer: return "integer"
         case .boolean: return "boolean"
+        case .resource: return "resource"
+        case .capability(let capability): return capability.name
         case .structure(let definition): return definition.name
         }
     }

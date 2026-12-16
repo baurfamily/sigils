@@ -28,6 +28,17 @@ Result: `7`.
 - imported modules are opaque namespaced values
 - `|` is structural stack data, not a storable language value
 
+Field contracts can type local resource locations as `resource`. Open read-mode
+files and `stdio://in` satisfy the `readable` capability:
+
+```sigils
+#<(menu_file:resource) ->MenuFields
+#<(input:readable) ->InputFields
+```
+
+`readable` is a capability check, not a file class: additional value kinds can
+satisfy it later without changing field contracts.
+
 Strings are opaque scalar values until sequence access with `^`. `^` decomposes
 a string into extended-grapheme-cluster strings; there is no separate character
 type.

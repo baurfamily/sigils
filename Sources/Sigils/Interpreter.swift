@@ -2696,67 +2696,13 @@ fileprivate struct Parser: Sendable {
             throw error("A shape requires an attached #<(")
         }
         position += 3
-        skipWhitespace()
-        var fields: [ShapeField] = []
-        while position < characters.count, characters[position] != ")" {
-            var optional = false
-            if characters[position] == "~" {
-                optional = true
-                position += 1
-                guard position < characters.count, isIdentifierStart(characters[position]) else {
-                    throw error("Attach an optional marker to a shape field")
-                }
-            }
-            guard position < characters.count, isIdentifierStart(characters[position]) else {
-                throw error("A shape field requires a name")
-            }
-            let name = identifier()
-            guard !fields.contains(where: { $0.name == name }) else {
-                throw error("Duplicate shape field \(name)")
-            }
-            skipWhitespace()
-            guard position < characters.count, characters[position] == ":" else {
-                throw error("A shape field requires an attached type")
-            }
-            position += 1
-            skipWhitespace()
-            let type: LanguageType
-            if position < characters.count,
-               characters[position] == "," || characters[position] == ")" {
-                type = .any
-            } else if position < characters.count, isIdentifierStart(characters[position]) {
-                type = try parseTypeReference().type
-            } else {
-                throw error("A shape field requires a type value")
-            }
-            skipWhitespace()
-            let policies = try parseHydrationPolicies()
-            if policies.defaultValue != nil || policies.literalDefault != nil {
-                optional = true
-            }
-            fields.append(ShapeField(
-                name: name, type: type, optional: optional,
-                defaultValue: policies.defaultValue,
-                literalDefault: policies.literalDefault,
-                converter: policies.converter
-            ))
-            skipWhitespace()
-            guard position < characters.count,
-                  characters[position] == "," || characters[position] == ")" else {
-                throw error("A shape field type requires one type expression")
-            }
-            if position < characters.count, characters[position] == ")" { break }
-            position += 1
-            skipWhitespace()
-            guard position < characters.count, characters[position] != ")" else {
-                throw error("A trailing shape comma requires a field")
-            }
-        }
-        guard position < characters.count, characters[position] == ")" else {
-            throw error("Unterminated shape")
-        }
-        position += 1
-        return ShapeValue(fields: fields)
+        return ShapeValue(fields: try contractFields(strictTypes: true).map {
+            ShapeField(
+                name: $0.name, type: $0.type ?? .any, optional: $0.optional,
+                defaultValue: $0.defaultValue, literalDefault: $0.literalDefault,
+                converter: $0.converter
+            )
+        })
     }
 
     mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -3477,6 +3423,12 @@ fileprivate struct Parser: Sendable {
 
     mutating func inlineOptionContract() throws(LanguageError) -> [StructOption] {
         position += 1
+        return try contractFields(strictTypes: false)
+    }
+
+    private mutating func contractFields(
+        strictTypes: Bool
+    ) throws(LanguageError) -> [StructOption] {
         skipWhitespace()
         var fields: [StructOption] = []
         while position < characters.count, characters[position] != ")" {
@@ -3493,15 +3445,29 @@ fileprivate struct Parser: Sendable {
                 throw error("Duplicate struct field \(fieldName)")
             }
             guard position < characters.count, characters[position] == ":" else {
-                throw error("A struct field requires an attached type")
+                throw error("A contract field requires an attached type")
             }
             position += 1
-            guard position < characters.count, isIdentifierStart(characters[position]) else {
-                throw error("A field requires a type")
+            skipWhitespace()
+            let typeName: String
+            let type: LanguageType?
+            if position < characters.count,
+               characters[position] == "," || characters[position] == ")" {
+                typeName = "any"
+                type = .any
+            } else if position < characters.count, isIdentifierStart(characters[position]) {
+                if strictTypes {
+                    let parsed = try parseTypeReference()
+                    typeName = parsed.name
+                    type = parsed.type
+                } else {
+                    let parsed = try parseOptionalTypeReference()
+                    typeName = parsed.name
+                    type = parsed.type
+                }
+            } else {
+                throw error("A contract field requires a type value")
             }
-            let resolvedType = try parseOptionalTypeReference()
-            let typeName = resolvedType.name
-            let type: LanguageType? = resolvedType.type
             skipWhitespace()
             let policies = try parseHydrationPolicies()
             if policies.defaultValue != nil || policies.literalDefault != nil {
@@ -3515,16 +3481,16 @@ fileprivate struct Parser: Sendable {
             skipWhitespace()
             if position < characters.count, characters[position] == ")" { break }
             guard position < characters.count, characters[position] == "," else {
-                throw error("Struct fields must be separated by commas")
+                throw error("Contract fields must be separated by commas")
             }
             position += 1
             skipWhitespace()
             guard position < characters.count, characters[position] != ")" else {
-                throw error("A trailing struct comma requires a field")
+                throw error("A trailing contract comma requires a field")
             }
         }
         guard position < characters.count, characters[position] == ")" else {
-            throw error("Unterminated struct contract")
+            throw error("Unterminated contract")
         }
         position += 1
         return fields

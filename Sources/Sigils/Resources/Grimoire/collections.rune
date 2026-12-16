@@ -94,6 +94,22 @@ usage:
   )>|
 }>1
 
+{:first<| %predicate<1>1
+  .false ->matched
+  .null ->result
+  |< (
+    ->element
+    (? [matched == .false]
+      element !predicate ->keep
+      (? keep
+        element ->result
+        .true ->matched
+      )
+    )
+  )>0
+  result
+}>1
+
 {:all<| %predicate<1>1
   |< (
     .true;

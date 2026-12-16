@@ -5,8 +5,9 @@ public actor StudioRuntime {
     private var interpreter = Interpreter()
     private let allowsFrontmatter: Bool
 
-    public init(importRoot: URL, allowsFrontmatter: Bool = false) {
+    public init(importRoot: URL, sourceURL: URL? = nil, allowsFrontmatter: Bool = false) {
         interpreter.importRoot = importRoot
+        interpreter.sourceURL = sourceURL
         interpreter.allowsFrontmatter = allowsFrontmatter
         self.allowsFrontmatter = allowsFrontmatter
     }
@@ -16,6 +17,7 @@ public actor StudioRuntime {
     ) -> ScriptRun {
         var freshInterpreter = Interpreter()
         freshInterpreter.importRoot = interpreter.importRoot
+        freshInterpreter.sourceURL = interpreter.sourceURL
         freshInterpreter.allowsFrontmatter = allowsFrontmatter
         freshInterpreter.standardInput = standardInput
         freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }
@@ -29,7 +31,10 @@ public actor StudioRuntime {
             standardError: result.standardError, diagnostic: result.error?.description,
             notices: result.diagnostics,
             completeOutput: io?.flushedOutput ?? "",
-            completeStandardError: io?.flushedStandardError ?? ""
+            completeStandardError: io?.flushedStandardError ?? "",
+            diagnosticURL: result.error?.sourceURL,
+            diagnosticLine: result.error?.line,
+            diagnosticColumn: result.error?.column
         )
     }
 
@@ -38,7 +43,8 @@ public actor StudioRuntime {
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             standardError: result.standardError, diagnostic: result.error?.description,
-            notices: result.diagnostics
+            notices: result.diagnostics, diagnosticURL: result.error?.sourceURL,
+            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column
         )
     }
 }

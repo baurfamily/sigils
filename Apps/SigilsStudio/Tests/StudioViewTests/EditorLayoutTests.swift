@@ -226,4 +226,11 @@ private func descendants(of view: NSView) -> [NSView] {
     textView.submitOnReturn = false
     textView.keyDown(with: returnEvent([.shift, .command]))
     #expect(submissions == 2)
+
+    textView.submitOnReturn = true
+    textView.string = "first"
+    textView.setSelectedRange(NSRange(location: 5, length: 0))
+    textView.keyDown(with: returnEvent(.shift))
+    #expect(submissions == 2)
+    #expect(textView.string == "first\n")
 }

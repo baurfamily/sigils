@@ -80,12 +80,14 @@ public struct FunctionValue: Hashable, Sendable {
     public var displayName: String? { name }
 }
 
-internal struct FunctionBody: Sendable {
+internal struct FunctionBody: Hashable, Sendable {
     let characters: [Character]
     let locations: [SourceLocation]
     /// Directory of the defining source file; relative imports in the body
     /// resolve against it.
     var base: URL? = nil
+    /// File that supplied this body, for runtime diagnostics.
+    var sourceURL: URL? = nil
 }
 
 /// A library's opaque export table, bound under the library name or an alias.

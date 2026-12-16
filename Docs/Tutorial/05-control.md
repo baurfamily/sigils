@@ -64,7 +64,12 @@ A single operand explicitly coerces:
 [0]       // false
 [7]       // true
 ["text"]  // true
+[.null]   // false
 ```
+
+Only boolean, number, string, and null values have specialized scalar truth
+rules. Every other existing value—including empty arrays, empty tuples, and
+empty records—coerces true. Use emptiness helpers when cardinality matters.
 
 Nested brackets replace precedence. They are not general instruction blocks,
 and calls are not yet allowed inside them.

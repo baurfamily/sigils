@@ -28,6 +28,17 @@ Result: `7`.
 - imported modules are opaque namespaced values
 - `|` is structural stack data, not a storable language value
 
+Field contracts can type local resource locations as `resource`. Open read-mode
+files and `stdio://in` satisfy the `readable` capability:
+
+```sigils
+#<(menu_file:resource) ->MenuFields
+#<(input:readable) ->InputFields
+```
+
+`readable` is a capability check, not a file class: additional value kinds can
+satisfy it later without changing field contracts.
+
 Strings are opaque scalar values until sequence access with `^`. `^` decomposes
 a string into extended-grapheme-cluster strings; there is no separate character
 type.
@@ -66,7 +77,7 @@ consumes null without emitting bytes, including a newline.
 | `< <= > >= == <>` | numeric ordering or same-type scalar equality |
 | `&& \|\|` | strict boolean operators |
 | `[left op right]` | isolated infix expression |
-| `[value]` | explicit boolean coercion |
+| `[value]` | existence-oriented boolean coercion |
 | `#` / `#name` | count the active stack segment or a named composite/string |
 | `->name` | consume/store |
 | `?->name` | copy/store |
@@ -96,9 +107,10 @@ entries. Nested arrays are explicit. Array values cannot be passed to `!print`;
 indexing a sequence first still produces an ordinary printable scalar.
 
 Tuples preserve fixed ordered snapshots and can be constructed inline or with
-postfix comma. `^` and `^@` treat them as sequences. Equal-arity tuples add
-elementwise, scalar multiplication scales recursively, and tuple multiplication
-computes a flat numeric dot product.
+postfix comma. Their elements may include anonymous function values, such as
+`(1, {<1 2 * }>1)`. `^` and `^@` treat them as sequences. Equal-arity tuples
+add elementwise, scalar multiplication scales recursively, and tuple
+multiplication computes a flat numeric dot product.
 
 Records are immutable keyed snapshots. Bare identifier keys are strings;
 `#(name)` reads the matching binding. Duplicate keys are errors. Record equality

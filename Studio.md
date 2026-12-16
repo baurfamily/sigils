@@ -29,17 +29,22 @@ swift test --package-path Apps/SigilsStudio --build-system native
 Studio provides:
 
 - a project navigator and document tabs for `.sigils` and `.rune` files;
+- Command-Shift-`[`/`]` document-tab switching and Command-`[`/`]` indentation;
 - UTF-8 editing and saving, dirty indicators, and external-change protection;
 - a native CodeEditorView editor with lexical and semantic highlighting;
 - diagnostics, completion, symbol navigation, and a project symbol browser;
+- a module browser for available system and project imports and their exports;
 - a light or dark interface matching macOS;
-- Run, output, stack, binding, and definition views;
+- Run, project-entry-point, output, stack, binding, and definition views;
 - a debug console connected to the latest run state;
 - resumable instruction stepping and source-aware call stacks.
 
 Run uses the active editor text, including unsaved edits. Imports still resolve
 against files on disk, so save imported libraries before testing changes to
 them.
+
+Run Project executes `invoke.sigils` at the project root, using its unsaved editor
+text when that file is open. The active document and tab remain unchanged.
 
 The debug console shares the completed Run interpreter. It can inspect and
 manipulate the active execution state, including its stack and methods. It

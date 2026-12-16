@@ -26,10 +26,20 @@ files:
     hello
     world
 code: |
-  file://input.txt !open#(mode: "read") ->input
+  file://input.txt !open ->input
   input !read
 output:
 stack: ["hello\nworld"]
+---
+name: open defaults to read mode
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  file://input.txt !open ->input
+  input !read
+output:
+stack: ["hello"]
 ---
 name: file URIs do not begin a line comment at double slash
 confidence: low
@@ -41,6 +51,42 @@ code: |
     !read
 output:
 stack: ["hello"]
+---
+name: file URI values can appear directly in record fields
+confidence: low
+code: |
+  #(source: file://input.txt, label: "input")
+output:
+stack:
+  - record:
+      source: {resource: "file://input.txt"}
+      label: "input"
+---
+name: file URI values can appear directly in tuple elements
+confidence: low
+code: |
+  (file://input.txt, file://output.txt)
+output:
+stack:
+  - tuple:
+      - {resource: "file://input.txt"}
+      - {resource: "file://output.txt"}
+---
+name: a relative resource retains its declaration base across imports
+confidence: low
+files:
+  libs/library.rune: |
+    {:open<1
+      ->path
+      path !open !read
+    }>1
+  libs/data.txt: "declaration base"
+  data.txt: "execution base"
+code: |
+  &libs/library
+  file://data.txt !library:open
+output:
+stack: ["execution base"]
 ---
 name: file URI interpolation resolves bindings
 confidence: low

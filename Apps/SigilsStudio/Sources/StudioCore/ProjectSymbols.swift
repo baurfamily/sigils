@@ -8,10 +8,13 @@ public struct StudioSymbol: Identifiable, Hashable, Sendable {
     public let line: Int
     public let column: Int
     public let range: NSRange
+    public let isExported: Bool
+    public let isTopLevel: Bool
 
     public init(
         name: String, kind: StudioCompletionKind, url: URL,
-        line: Int, column: Int, range: NSRange
+        line: Int, column: Int, range: NSRange,
+        isExported: Bool = false, isTopLevel: Bool = false
     ) {
         self.id = "\(url.standardizedFileURL.path):\(line):\(column):\(kind.rawValue):\(name)"
         self.name = name
@@ -20,6 +23,8 @@ public struct StudioSymbol: Identifiable, Hashable, Sendable {
         self.line = line
         self.column = column
         self.range = range
+        self.isExported = isExported
+        self.isTopLevel = isTopLevel
     }
 
     public func completionCandidate(relativeTo root: URL) -> StudioCompletionCandidate {
@@ -94,7 +99,9 @@ public enum ProjectSymbolIndex {
                     characterOffset: 0,
                     characters: characters,
                     utf16Offsets: utf16Offsets,
-                    url: url
+                    url: url,
+                    isExported: false,
+                    isTopLevel: true
                 )
             )
         }
@@ -152,6 +159,8 @@ public enum ProjectSymbolIndex {
 
             var kind: StudioCompletionKind?
             var nameStart = cursor
+            var isExported = false
+            let isTopLevel = !braceContexts.contains { $0 == .function || $0 == .struct }
             if characters[cursor] == "{",
                cursor + 2 < characters.count,
                characters[cursor + 1] == ":" {
@@ -161,16 +170,25 @@ public enum ProjectSymbolIndex {
                 kind = enclosing == .struct ? .method : .function
                 braceContexts.append(.function)
                 nameStart = cursor + 2
+                isExported = true
             } else if characters[cursor] == "{",
                       cursor + 2 < characters.count,
                       characters[cursor + 1] == "#" {
                 kind = .struct
                 braceContexts.append(.struct)
                 nameStart = cursor + 2
+                if nameStart < characters.count, characters[nameStart] == ":" {
+                    isExported = true
+                    nameStart += 1
+                }
             } else if characters[cursor] == "-", cursor + 1 < characters.count,
                       characters[cursor + 1] == ">" {
                 kind = .variable
                 nameStart = cursor + 2
+                if nameStart < characters.count, characters[nameStart] == ":" {
+                    isExported = true
+                    nameStart += 1
+                }
                 if nameStart < characters.count,
                    (characters[nameStart] == "?" || characters[nameStart] == "!") {
                     nameStart += 1
@@ -196,7 +214,9 @@ public enum ProjectSymbolIndex {
                     characterOffset: nameStart,
                     characters: characters,
                     utf16Offsets: utf16Offsets,
-                    url: url
+                    url: url,
+                    isExported: isExported,
+                    isTopLevel: isTopLevel
                 )
             )
             cursor = end
@@ -217,7 +237,9 @@ public enum ProjectSymbolIndex {
         characterOffset: Int,
         characters: [Character],
         utf16Offsets: [Int],
-        url: URL
+        url: URL,
+        isExported: Bool,
+        isTopLevel: Bool
     ) -> StudioSymbol {
         let prefix = String(characters[..<characterOffset])
         let line = prefix.reduce(into: 1) { line, character in
@@ -232,7 +254,9 @@ public enum ProjectSymbolIndex {
             url: url,
             line: line,
             column: column,
-            range: NSRange(location: utf16Location, length: name.utf16.count)
+            range: NSRange(location: utf16Location, length: name.utf16.count),
+            isExported: isExported,
+            isTopLevel: isTopLevel
         )
     }
 }

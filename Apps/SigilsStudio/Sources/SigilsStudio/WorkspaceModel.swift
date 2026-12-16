@@ -159,6 +159,93 @@ enum WorkspaceDataGroups {
     }
 }
 
+enum StudioIndentation {
+    static func indentation(in source: String, at utf16Offset: Int) -> String {
+        let prefix = (source as NSString).substring(
+            to: min(max(0, utf16Offset), (source as NSString).length)
+        )
+        let lineStart = (prefix as NSString).range(of: "\n", options: .backwards).location
+        let currentLine = lineStart == NSNotFound
+            ? prefix
+            : (prefix as NSString).substring(from: lineStart + 1)
+        let currentIndent = currentLine.prefix { $0 == " " || $0 == "\t" }.count
+        var pending: [SigilsTokenKind] = []
+        for token in SigilsTokenization.tokens(in: prefix)
+            where NSMaxRange(token.range) <= (prefix as NSString).length {
+            switch token.kind {
+            case .roundBracketOpen, .squareBracketOpen, .curlyBracketOpen:
+                pending.append(token.kind)
+            case .roundBracketClose:
+                close(.roundBracketOpen, in: &pending)
+            case .squareBracketClose:
+                close(.squareBracketOpen, in: &pending)
+            case .curlyBracketClose:
+                close(.curlyBracketOpen, in: &pending)
+            default:
+                break
+            }
+        }
+        let structuralIndent = pending.count * 2
+        let last = currentLine.last(where: { !$0.isWhitespace })
+        let target = if last == ")" || last == "]" || last == "}" {
+            structuralIndent
+        } else {
+            max(currentIndent, structuralIndent)
+        }
+        return String(repeating: " ", count: target)
+    }
+
+    private static func close(
+        _ opening: SigilsTokenKind, in pending: inout [SigilsTokenKind]
+    ) {
+        if let index = pending.lastIndex(of: opening) {
+            pending.removeSubrange(index...)
+        }
+    }
+
+    static func backspaceRange(in source: String, at utf16Offset: Int) -> NSRange? {
+        let length = (source as NSString).length
+        let location = min(max(0, utf16Offset), length)
+        guard location > 0 else { return nil }
+        let lineStart = (source as NSString).range(
+            of: "\n",
+            options: .backwards,
+            range: NSRange(location: 0, length: location)
+        ).location
+        let start = lineStart == NSNotFound ? 0 : lineStart + 1
+        let prefix = (source as NSString).substring(
+            with: NSRange(location: start, length: location - start)
+        )
+        guard !prefix.isEmpty, prefix.allSatisfy({ $0 == " " || $0 == "\t" }) else {
+            return nil
+        }
+
+        var column = 0
+        var characterStarts: [(location: Int, width: Int)] = []
+        var cursor = start
+        for character in prefix {
+            let width = character == "\t" ? 2 - (column % 2) : 1
+            characterStarts.append((cursor, width))
+            column += width
+            cursor += character.utf16.count
+        }
+        let target = max(0, ((column - 1) / 2) * 2)
+        var removeFrom = start
+        var traversed = 0
+        for entry in characterStarts {
+            if traversed + entry.width > target {
+                removeFrom = entry.location
+                break
+            }
+            traversed += entry.width
+            removeFrom = entry.location + (source as NSString).substring(
+                with: NSRange(location: entry.location, length: 1)
+            ).utf16.count
+        }
+        return NSRange(location: removeFrom, length: location - removeFrom)
+    }
+}
+
 @MainActor
 final class OpenDocument: ObservableObject, Identifiable {
     let id: URL
@@ -312,9 +399,13 @@ final class WorkspaceModel: ObservableObject {
     private var debugTask: Task<Void, Never>?
     private var debugHighlightURL: URL?
     @Published private(set) var projectSymbols: [StudioSymbol] = []
+    @Published private(set) var modules: [StudioModule] = []
+    @Published private(set) var importedModules: Set<String> = []
+    @Published private(set) var moduleErrors: [String] = []
     @Published private(set) var indexErrors: [String] = []
     @Published private(set) var isIndexing = false
     private var indexTask: Task<Void, Never>?
+    private var moduleIndexTask: Task<Void, Never>?
     private var projectModificationDates: [URL: Date] = [:]
     private var documentSubscriptions: [URL: AnyCancellable] = [:]
 
@@ -333,11 +424,29 @@ final class WorkspaceModel: ObservableObject {
         guard let document = activeDocument else { return false }
         return !isRunning && !isTesting && [.sigils, .rune].contains(document.format)
     }
+    var projectEntryPointURL: URL? {
+        root?.appendingPathComponent("invoke.sigils")
+    }
+    var canRunProject: Bool {
+        guard let projectEntryPointURL else { return false }
+        return !isRunning && !isTesting
+            && FileManager.default.fileExists(atPath: projectEntryPointURL.path)
+    }
     var canStartDebug: Bool {
         canRun && !isDebugRunning
     }
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var canStopRun: Bool { isRunning }
+    var canSubmitConsole: Bool {
+        guard consoleMode != .tests, !isTesting, !isConsoleRunning, !isRunning else {
+            return false
+        }
+        if isAwaitingRunInput { return true }
+        if debugSession != nil {
+            return debugSnapshot != nil && !isDebugRunning
+        }
+        return activeDocument != nil || runtime != nil
+    }
     var canRunProjectTests: Bool {
         root != nil && !isTesting && !isRunning && debugSession == nil
     }
@@ -639,6 +748,7 @@ final class WorkspaceModel: ObservableObject {
             guard resolveUnsavedDocuments() else { return }
             root = url
             entries = newEntries
+            moduleIndexTask?.cancel()
             documents = []
             activeID = nil
             navigatorSelection = nil
@@ -659,6 +769,9 @@ final class WorkspaceModel: ObservableObject {
             isConsoleRunning = false
             isRunning = false
             projectSymbols = []
+            modules = []
+            importedModules = []
+            moduleErrors = []
             indexErrors = []
             projectModificationDates = [:]
             error = nil
@@ -717,6 +830,8 @@ final class WorkspaceModel: ObservableObject {
             activeID = document.id
             persistWorkspace()
             applyProjectSymbols()
+            refreshModuleCatalog()
+            refreshImportedModules()
             error = nil
         } catch {
             self.error = "Unable to open \(url.lastPathComponent): \(error.localizedDescription)"
@@ -730,11 +845,158 @@ final class WorkspaceModel: ObservableObject {
     func activate(_ url: URL) {
         activeID = url
         persistWorkspace()
+        refreshModuleCatalog()
+        refreshImportedModules()
+    }
+
+    func activatePreviousDocument() {
+        cycleDocument(by: -1)
+    }
+
+    func activateNextDocument() {
+        cycleDocument(by: 1)
+    }
+
+    func indentActiveDocument() {
+        updateActiveSelection(indenting: true)
+    }
+
+    func outdentActiveDocument() {
+        updateActiveSelection(indenting: false)
+    }
+
+    func insertIndentedNewlineInActiveDocument() {
+        guard let document = activeDocument else { return }
+        let source = document.text
+        let selection = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        let sourceLength = (source as NSString).length
+        let location = min(max(selection.location, 0), sourceLength)
+        let range = NSRange(
+            location: location,
+            length: min(max(selection.length, 0), sourceLength - location)
+        )
+        let insertion = "\n" + StudioIndentation.indentation(
+            in: source, at: range.location
+        )
+        let replacement = NSMutableString(string: source)
+        replacement.replaceCharacters(in: range, with: insertion)
+        document.text = replacement as String
+        document.position.selections = [
+            NSRange(location: range.location + (insertion as NSString).length, length: 0),
+        ]
+    }
+
+    func smartBackspaceInActiveDocument() -> Bool {
+        guard let document = activeDocument else { return false }
+        let range = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        guard range.length == 0, let deletion = StudioIndentation.backspaceRange(
+            in: document.text, at: range.location
+        ) else { return false }
+        let text = NSMutableString(string: document.text)
+        text.replaceCharacters(in: deletion, with: "")
+        document.text = text as String
+        document.position.selections = [
+            NSRange(location: deletion.location, length: 0),
+        ]
+        return true
+    }
+
+    func moveToBeginningOfLineTextInActiveDocument() -> Bool {
+        guard let document = activeDocument,
+              let selection = document.position.selections.first,
+              selection.length == 0 else { return false }
+        let location = min(max(0, selection.location), (document.text as NSString).length)
+        let text = document.text as NSString
+        let lineBreak = text.range(
+            of: "\n",
+            options: .backwards,
+            range: NSRange(location: 0, length: location)
+        ).location
+        let lineStart = lineBreak == NSNotFound ? 0 : lineBreak + 1
+        let linePrefix = text.substring(
+            with: NSRange(location: lineStart, length: location - lineStart)
+        )
+        let indentation = linePrefix.prefix { $0 == " " || $0 == "\t" }.utf16.count
+        let textStart = lineStart + indentation
+        let destination = location == textStart ? lineStart : textStart
+        document.position.selections = [NSRange(location: destination, length: 0)]
+        return true
     }
 
     private func pin(documentAt url: URL) {
         documents.first(where: { $0.id == url })?.isPreview = false
         persistWorkspace()
+    }
+
+    private func cycleDocument(by offset: Int) {
+        guard !documents.isEmpty else { return }
+        let current = documents.firstIndex { $0.id == activeID } ?? 0
+        let next = (current + offset + documents.count) % documents.count
+        activate(documents[next].id)
+    }
+
+    private func updateActiveSelection(indenting: Bool) {
+        guard let document = activeDocument else { return }
+        let text = document.text as NSString
+        let selection = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        let start = min(max(0, selection.location), text.length)
+        let end = min(start + max(0, selection.length), text.length)
+        let lineStart = text.lineRange(for: NSRange(location: start, length: 0)).location
+        let includesFollowingLine = selection.length > 0
+            && end > start
+            && end == text.lineRange(for: NSRange(location: end, length: 0)).location
+        let rangeEnd = includesFollowingLine ? end : text.lineRange(
+            for: NSRange(location: end, length: 0)
+        ).upperBound
+        let range = NSRange(location: lineStart, length: rangeEnd - lineStart)
+        let lines = (text.substring(with: range) as NSString)
+            .components(separatedBy: "\n")
+        let trailingNewline = range.length > 0
+            && (text.substring(with: NSRange(location: range.upperBound - 1, length: 1))
+                == "\n")
+        let lineCount = lines.count - (trailingNewline ? 1 : 0)
+        var deltas: [Int] = []
+        var replacementLines: [String] = []
+        for (index, line) in lines.enumerated() {
+            if index >= lineCount {
+                replacementLines.append(line)
+                continue
+            }
+            let replacement: String
+            let delta: Int
+            if indenting {
+                replacement = "  " + line
+                delta = 2
+            } else if line.hasPrefix("\t") {
+                replacement = String(line.dropFirst())
+                delta = -1
+            } else if line.hasPrefix("  ") {
+                replacement = String(line.dropFirst(2))
+                delta = -2
+            } else if line.hasPrefix(" ") {
+                replacement = String(line.dropFirst())
+                delta = -1
+            } else {
+                replacement = line
+                delta = 0
+            }
+            replacementLines.append(replacement)
+            deltas.append(delta)
+        }
+        let replacement = replacementLines.joined(separator: "\n")
+        let mutable = NSMutableString(string: text as String)
+        mutable.replaceCharacters(in: range, with: replacement)
+        document.text = mutable as String
+
+        let firstDelta = deltas.first ?? 0
+        let changedSelectionStart = max(lineStart, start + firstDelta)
+        let newSelectionLength = max(0, selection.length + deltas.reduce(0, +) - firstDelta)
+        document.position.selections = [
+            NSRange(location: changedSelectionStart, length: newSelectionLength),
+        ]
     }
 
     private func persistWorkspace() {
@@ -776,6 +1038,7 @@ final class WorkspaceModel: ObservableObject {
                     self?.navigate(to: symbol)
                 }
             }
+
             reindexProject()
         } catch {
             self.error = "Unable to restore the previous workspace: \(error.localizedDescription)"
@@ -787,6 +1050,7 @@ final class WorkspaceModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in
                 self?.pin(documentAt: document.id)
+                self?.refreshImportedModules()
             }
     }
 
@@ -872,7 +1136,9 @@ final class WorkspaceModel: ObservableObject {
             }
             document.acceptSaved(data, at: url)
             updateProjectSymbols(for: document)
+            refreshModuleCatalog()
             refresh()
+            refreshImportedModules()
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -916,16 +1182,44 @@ final class WorkspaceModel: ObservableObject {
         documents.removeAll { $0.id == document.id }
         if activeID == document.id { activeID = documents.last?.id }
         persistWorkspace()
+        refreshModuleCatalog()
+        refreshImportedModules()
     }
 
     func runActive() {
         guard canRun, let document = activeDocument else { return }
+        run(
+            source: document.text,
+            url: document.url ?? document.id,
+            documentID: document.id,
+            allowsFrontmatter: document.format == .rune
+        )
+    }
+
+    func runProject() {
+        guard canRunProject, let url = projectEntryPointURL else { return }
+        do {
+            let decoded = try ProjectFiles.decode(Data(contentsOf: url), from: url)
+            run(
+                source: documents.first(where: { $0.url == url })?.text ?? decoded.text,
+                url: url,
+                documentID: documents.first(where: { $0.url == url })?.id ?? url,
+                allowsFrontmatter: false
+            )
+        } catch let failure {
+            error = "Unable to run \(url.lastPathComponent): \(failure.localizedDescription)"
+        }
+    }
+
+    private func run(
+        source: String, url: URL, documentID: URL, allowsFrontmatter: Bool
+    ) {
         discardDebug()
-        let url = document.url ?? document.id
-        let source = document.text
-        let importRoot = url.deletingLastPathComponent()
-        let allowsFrontmatter = document.format == .rune
-        let runtime = StudioRuntime(importRoot: importRoot, allowsFrontmatter: allowsFrontmatter)
+        let runtime = StudioRuntime(
+            importRoot: url.deletingLastPathComponent(),
+            sourceURL: url,
+            allowsFrontmatter: allowsFrontmatter
+        )
         let io = StudioRunIO(
             output: { [weak self] output in
                 Task { @MainActor in self?.appendRunOutput(output) }
@@ -951,7 +1245,7 @@ final class WorkspaceModel: ObservableObject {
             let result = await runtime.run(source, io: io)
             guard self.runtime === runtime else { return }
             lastRun = RunSnapshot(
-                documentID: document.id, url: url, source: source,
+                documentID: documentID, url: url, source: source,
                 result: result, standardInput: activeRunInput
             )
             consoleResult = result
@@ -1009,6 +1303,7 @@ final class WorkspaceModel: ObservableObject {
         runIO.cancel()
         runTask?.cancel()
         isAwaitingRunInput = false
+        isRunning = false
     }
 
     func startDebug() {
@@ -1080,6 +1375,42 @@ final class WorkspaceModel: ObservableObject {
         persistWorkspace()
     }
 
+    func navigateToDiagnostic(_ result: ScriptRun) {
+        guard let url = result.diagnosticURL,
+              let line = result.diagnosticLine,
+              let column = result.diagnosticColumn else { return }
+        open(url)
+        guard let document = documents.first(where: { $0.id == url }) else { return }
+        let location = locationOffset(
+            line: line, column: column, in: document.text
+        )
+        document.position = CodeEditor.Position(
+            selections: [NSRange(location: location, length: 0)],
+            verticalScrollPosition: diagnosticScrollOffset(for: line)
+        )
+        activeID = document.id
+        persistWorkspace()
+    }
+
+    func diagnosticScrollOffset(for line: Int) -> Double {
+        let lineHeight = editorFontSize * 1.35
+        return max(0, (Double(line - 1) * lineHeight) - (lineHeight * 3))
+    }
+
+    private func locationOffset(line: Int, column: Int, in text: String) -> Int {
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard line > 0, line <= lines.count else { return (text as NSString).length }
+        let prefix = lines.prefix(line - 1).reduce(0) {
+            $0 + ($1 as NSString).length + 1
+        }
+        let current = lines[line - 1]
+        let columnEnd = current.index(
+            current.startIndex,
+            offsetBy: min(max(0, column - 1), current.count)
+        )
+        return prefix + String(current[..<columnEnd]).utf16.count
+    }
+
     private func reindexProject() {
         guard let root else { return }
         indexTask?.cancel()
@@ -1094,7 +1425,35 @@ final class WorkspaceModel: ObservableObject {
             applyProjectSymbols()
             indexErrors = result.errors
             isIndexing = false
+            refreshModuleCatalog()
         }
+    }
+
+    private func refreshModuleCatalog() {
+        guard let root else {
+            modules = []
+            moduleErrors = []
+            return
+        }
+        let importRoot = activeDocument?.url?.deletingLastPathComponent() ?? root
+        moduleIndexTask?.cancel()
+        moduleIndexTask = Task {
+            let result = await Task.detached {
+                ProjectModuleIndex.build(at: importRoot)
+            }.value
+            let currentImportRoot =
+                self.activeDocument?.url?.deletingLastPathComponent() ?? root
+            guard !Task.isCancelled, self.root == root,
+                  currentImportRoot == importRoot else { return }
+            modules = result.modules
+            moduleErrors = result.errors
+        }
+    }
+
+    private func refreshImportedModules() {
+        importedModules = activeDocument.map {
+            ProjectModuleIndex.imports(in: $0.text)
+        } ?? []
     }
 
     private func updateProjectSymbols(for document: OpenDocument) {
@@ -1160,6 +1519,8 @@ final class WorkspaceModel: ObservableObject {
     ) {
         guard self.debugSession === session else { return }
         debugSnapshot = snapshot
+        consoleMode = .run
+        consoleResult = nil
         isDebugRunning = false
         guard let debugURL else { return }
         let sourceURL = snapshot.sourceURL ?? debugURL
@@ -1183,8 +1544,7 @@ final class WorkspaceModel: ObservableObject {
             submitRunInput()
             return
         }
-        guard consoleMode != .tests, debugSession == nil, let runtime,
-              !isConsoleRunning, !isRunning,
+        guard canSubmitConsole,
               !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
@@ -1194,14 +1554,31 @@ final class WorkspaceModel: ObservableObject {
         consoleTranscript += "> \(source)\n"
         isConsoleRunning = true
         Task {
-            let result = await runtime.evaluate(source)
-            guard self.runtime === runtime else { return }
+            let result: ScriptRun
+            if let session = debugSession {
+                result = await session.evaluate(source)
+            } else {
+                let runtime = runtime ?? makeConsoleRuntime()
+                self.runtime = runtime
+                result = await runtime.evaluate(source)
+                guard self.runtime === runtime else { return }
+            }
             consoleTranscript += result.output
             consoleTranscript += result.notices
             if let diagnostic = result.diagnostic { consoleTranscript += "\(diagnostic)\n" }
             consoleResult = result
             isConsoleRunning = false
         }
+    }
+
+    private func makeConsoleRuntime() -> StudioRuntime {
+        let document = activeDocument
+        return StudioRuntime(
+            importRoot: document?.url?.deletingLastPathComponent() ?? root
+                ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
+            sourceURL: document?.url,
+            allowsFrontmatter: document?.format == .rune
+        )
     }
 
     func runProjectTests() {
@@ -1312,6 +1689,7 @@ final class WorkspaceModel: ObservableObject {
         guard consoleMode != .tests, let lastRun, !isConsoleRunning, !isRunning else { return }
         let runtime = StudioRuntime(
             importRoot: lastRun.url.deletingLastPathComponent(),
+            sourceURL: lastRun.url,
             allowsFrontmatter: lastRun.url.pathExtension.lowercased() == "rune"
         )
         self.runtime = runtime

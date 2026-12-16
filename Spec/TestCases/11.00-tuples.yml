@@ -36,13 +36,51 @@ name: tuple elements may be existing expression values
 confidence: high
 commentary: |
   Tuple elements use ordinary value expressions: scalar literals, variable
-  reads, bracketed expressions, and nested tuple literals. They do not execute
-  arbitrary stack instructions as part of construction.
+  reads, bracketed expressions, anonymous functions, and nested tuple literals.
+  They do not execute arbitrary stack instructions as part of construction.
 code: |
   2 ->item
   (item, [1 < 2], (item))
 output:
 stack: [{tuple: [2, true, {tuple: [2]}]}]
+---
+name: tuple elements may be anonymous functions with snapshot captures
+commentary: |
+  Anonymous functions are values like other tuple elements. Their bodies are
+  captured at tuple construction and execute only when the stored callable is
+  invoked.
+code: |
+  10 ->offset
+  (1, {<1 offset + }>1) ->entry
+  20 ->offset
+  entry^@1 ->callback
+  5 !callback
+output:
+stack: [15]
+---
+name: tuple function elements may read live parent bindings
+code: |
+  10 ->offset
+  (1, {<1 :offset + }>1) ->entry
+  20 ->offset
+  entry^@1 ->callback
+  5 !callback
+output:
+stack: [25]
+---
+name: tuple elements may refer to named functions
+code: |
+  {:name<0 "foo" }>1
+  (1, name) ->entry
+  entry^@1 !
+output:
+stack: ["foo"]
+---
+name: tuple expression functions reject names and exports
+code: |
+  (1, {:named<0 2 }>1)
+error: syntax-error
+stack: []
 ---
 name: a stored tuple is an immutable value snapshot
 confidence: high

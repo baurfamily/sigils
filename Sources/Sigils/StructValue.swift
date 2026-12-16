@@ -1,16 +1,30 @@
 import Foundation
 
+public enum LanguageCapability: Hashable, Sendable {
+    case readable
+
+    public var name: String {
+        switch self {
+        case .readable: "readable"
+        }
+    }
+}
+
 public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
     case any
     case string
     case integer
     case boolean
+    case resource
+    case capability(LanguageCapability)
     case structure(StructDefinition)
 
     public static let primitiveBindings: [String: Value] = [
         "string": .type(.string),
         "integer": .type(.integer),
         "boolean": .type(.boolean),
+        "resource": .type(.resource),
+        "readable": .type(.capability(.readable)),
     ]
 
     func accepts(_ value: Value) -> Bool {
@@ -19,6 +33,10 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case (.string, .string), (.boolean, .boolean): return true
         case (.integer, .number(let number)):
             return number.isFinite && number.rounded(.towardZero) == number
+        case (.resource, .resource): return true
+        case (.capability(.readable), .fileHandle(let handle)):
+            return handle.mode == .read && !handle.closed
+        case (.capability(.readable), .stdioHandle(.input)): return true
         case (.structure(let expected), .structure(let actual)):
             return expected == actual.definition
         case (.structure, .record):
@@ -33,6 +51,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case .string: return "string"
         case .integer: return "integer"
         case .boolean: return "boolean"
+        case .resource: return "resource"
+        case .capability(let capability): return capability.name
         case .structure(let definition): return definition.name
         }
     }
@@ -59,6 +79,9 @@ internal struct ShapeField: Hashable, Sendable {
     let name: String
     let type: LanguageType
     let optional: Bool
+    let defaultValue: FunctionBody?
+    let literalDefault: Value?
+    let converter: FunctionBody?
 }
 
 internal struct StructField: Sendable {
@@ -67,6 +90,7 @@ internal struct StructField: Sendable {
     let optional: Bool
     let defaultValue: FunctionBody?
     let literalDefault: Value?
+    let converter: FunctionBody?
 }
 
 internal struct StructOption: Sendable {
@@ -76,11 +100,13 @@ internal struct StructOption: Sendable {
     let optional: Bool
     let defaultValue: FunctionBody?
     let literalDefault: Value?
+    let converter: FunctionBody?
 }
 
 internal struct StructMethod: Sendable {
     let function: FunctionValue
     let options: [StructOption]?
+    var isPublic: Bool { function.exported }
 }
 
 public struct StructDefinition: Hashable, Sendable {
@@ -92,7 +118,9 @@ public struct StructDefinition: Hashable, Sendable {
     internal let captured: [String: Value]
     internal let parentScope: Int
 
-    public var methodNames: [String] { methods.keys.sorted() }
+    public var methodNames: [String] {
+        methods.values.filter(\.isPublic).compactMap(\.function.name).sorted()
+    }
 
     public static func == (lhs: StructDefinition, rhs: StructDefinition) -> Bool {
         lhs.identity == rhs.identity

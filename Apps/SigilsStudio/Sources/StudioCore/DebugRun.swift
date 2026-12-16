@@ -53,6 +53,7 @@ public struct StudioDebugSnapshot: Sendable {
 
 public actor StudioDebugSession {
     private var run: ExecutionSession.ResumableExecutionSession
+    private var consoleInterpreter: Interpreter?
 
     public init(
         source: String, importRoot: URL?, sourceURL: URL? = nil,
@@ -83,27 +84,51 @@ public actor StudioDebugSession {
     }
 
     public func step() -> StudioDebugSnapshot {
+        consoleInterpreter = nil
         run.stepOver()
         return snapshot()
     }
 
     public func stepInto() -> StudioDebugSnapshot {
+        consoleInterpreter = nil
         run.stepInto()
         return snapshot()
     }
 
     public func stepOut() -> StudioDebugSnapshot {
+        consoleInterpreter = nil
         run.stepOut()
         return snapshot()
     }
 
     public func continueExecution() -> StudioDebugSnapshot {
+        consoleInterpreter = nil
         run.continueExecution()
         return snapshot()
     }
 
     public func runToLine(_ line: Int) -> StudioDebugSnapshot {
+        consoleInterpreter = nil
         run.runToLine(line)
         return snapshot()
+    }
+
+    public func evaluate(_ source: String) -> ScriptRun {
+        var interpreter = consoleInterpreter ?? Interpreter(
+            stack: run.snapshot.stack,
+            variables: run.snapshot.variables
+        )
+        interpreter.importRoot = run.snapshot.sourceURL?.deletingLastPathComponent()
+        interpreter.sourceURL = run.snapshot.sourceURL
+        let result = interpreter.executeInteractive(source)
+        consoleInterpreter = interpreter
+        return ScriptRun.snapshot(
+            stack: interpreter.stack,
+            bindings: interpreter.variables,
+            output: result.output,
+            standardError: result.standardError,
+            diagnostic: result.error?.description,
+            notices: result.diagnostics
+        )
     }
 }

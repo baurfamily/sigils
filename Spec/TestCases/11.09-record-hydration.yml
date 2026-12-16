@@ -1,0 +1,273 @@
+# Proposed record hydration and typed record preparation, for designer review.
+#
+# A struct constructor accepts a general record expression after #. In addition
+# to inline records and one-segment bindings, a selected nested record is valid:
+#
+#   Order#match.named
+#
+# The selected value must resolve to a record or struct-like keyed value.
+# Fields are matched by name against the destination struct contract.
+#
+# Shape and inline field contracts may declare hydration policies:
+#
+#   field:type~value       use value when the source field is absent or null
+#   field:type~{...}      evaluate a zero-input thunk when absent or null
+#   field:type%converter  convert a present value whose type is wrong
+#   field:type~x%converter define both missing/null and conversion behavior
+#
+# `%converter` may name a function or contain an anonymous function with one
+# input and one output. A conversion result is checked against field:type.
+# A `~` default is checked as a completed value too. Defaults run lazily;
+# converters run only for present, non-null values of the wrong type.
+#
+# These cases are low confidence because field conversion policy, thunk scope,
+# and constructor-expression grammar are new.
+---
+name: named construction accepts a nested record expression
+confidence: low
+code: |
+  #(named: #(name: "Ada")) ->match
+  {#Person<#(name:string)}
+  Person#match.named
+output:
+stack: [{"struct:Person": {name: "Ada"}}]
+---
+name: a shape supplies a literal for a missing field
+confidence: low
+code: |
+  #<(name:string~"anonymous") ->PersonFields
+  {#Person<PersonFields}
+  Person#()
+output:
+stack: [{"struct:Person": {name: "anonymous"}}]
+---
+name: a shape supplies a literal for an explicitly null field
+confidence: low
+commentary: |
+  Null and absent values take the same hydration fallback path. Present
+  non-null values continue to use ordinary type validation.
+code: |
+  #<(name:string~"anonymous") ->PersonFields
+  {#Person<PersonFields}
+  Person#(name: .null)
+output:
+stack: [{"struct:Person": {name: "anonymous"}}]
+---
+name: a shape fallback thunk runs only for a missing field
+confidence: low
+code: |
+  0 ->calls
+  #<(number:integer~{
+    :calls 1 + ->:calls
+    :calls
+  }) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: 42)
+  NumberValue#()
+  calls
+output:
+stack:
+  - "struct:NumberValue": {number: 42}
+  - "struct:NumberValue": {number: 1}
+  - 1
+---
+name: declarations using one shape share its fallback thunk capture
+confidence: low
+commentary: |
+  The thunk is owned by the shape's defining scope, not copied and reset for
+  each declaration that consumes the shape. Constructing through either type
+  advances the same captured state.
+code: |
+  0 ->nextID
+  #<(id:integer~{
+    :nextID 1 + ->:nextID
+    :nextID
+  }) ->Identified
+  {#First<Identified}
+  {#Second<Identified}
+  First#()
+  Second#()
+  First#()
+  nextID
+output:
+stack:
+  - "struct:First": {id: 1}
+  - "struct:Second": {id: 2}
+  - "struct:First": {id: 3}
+  - 3
+---
+name: a named converter hydrates a wrong-type field
+confidence: low
+commentary: |
+  The converter receives one source value and returns one completed value.
+  The result is then checked against integer.
+files:
+  conversions.rune: |
+    &:numbers
+    {:parseInteger<1 !numbers:parse }>1
+code: |
+  &conversions
+  #<(number:integer%conversions:parseInteger) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: an anonymous converter hydrates a wrong-type field
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer%{<1
+    !numbers:parse
+  }>1) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: a converter is not called for an already-correct value
+confidence: low
+code: |
+  &:numbers
+  0 ->calls
+  {convert<1
+    :calls 1 + ->:calls
+    !numbers:parse
+  }>1
+  #<(number:integer%convert) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: 42)
+  calls
+output:
+stack:
+  - "struct:NumberValue": {number: 42}
+  - 0
+---
+name: function options use the same hydration policies
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer~0%numbers:parse) ->NumberOptions
+  {show#NumberOptions<0 number }>1
+  !show
+  !show#(number: "42")
+output:
+stack: [0, 42]
+---
+name: a conversion result must satisfy the destination type
+confidence: low
+files:
+  conversions.rune: |
+    {:stillString<1 "not an integer" }>1
+code: |
+  &conversions
+  #<(number:integer%conversions:stillString) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+error: argument-error
+stack:
+---
+name: a missing-field fallback can be combined with a converter
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer~0%numbers:parse) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+  NumberValue#(number: "42")
+output:
+stack:
+  - "struct:NumberValue": {number: 0}
+  - "struct:NumberValue": {number: 42}
+---
+name: whitespace does not distinguish hydration policy syntax
+confidence: low
+commentary: |
+  Spaces and newlines between a field type and its `~` and `%` policies do not
+  change meaning. Prefix `~field` remains the separate optional-field marker.
+code: |
+  &:numbers
+  #<(
+    number: integer
+      ~0
+      %numbers:parse
+  ) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+  NumberValue#(number: "42")
+output:
+stack:
+  - "struct:NumberValue": {number: 0}
+  - "struct:NumberValue": {number: 42}
+---
+name: null uses the fallback rather than the converter
+confidence: low
+commentary: |
+  The source is classified before conversion. A null value with `~0` is
+  missing-like and does not enter the `%` callback.
+code: |
+  &:numbers
+  #<(number:integer~0%numbers:parse) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: .null)
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: a wrong type without a converter remains a type error
+confidence: low
+code: |
+  #<(number:integer) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+error: argument-error
+stack:
+---
+name: a fallback captures its defining scope
+confidence: low
+code: |
+  "initial" ->fallback
+  #<(name:string~fallback) ->PersonFields
+  {#Person<PersonFields}
+  "changed" ->fallback
+  Person#()
+output:
+stack: [{"struct:Person": {name: "initial"}}]
+---
+name: a converter failure reports its source without exposing hidden input
+confidence: low
+commentary: |
+  The field value belongs to the record expression and was not already present
+  on the caller's stack. Conversion failure is surfaced with the converter's
+  source, but it does not add that internal field value to the stack.
+files:
+  conversions.rune: |
+    {:parse<1
+      !missing
+    }>1
+code: |
+  &conversions
+  #<(number:integer%conversions:parse) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+error: unknown-function
+error-source: conversions.rune
+stack:
+---
+name: a default result must satisfy the field type
+confidence: low
+code: |
+  #<(number:integer~"wrong") ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+output:
+error: type-error
+---
+name: a converter requires one input and one output
+confidence: low
+code: |
+  {convert<0 42 }>1
+  #<(number:integer%convert) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+error: type-error

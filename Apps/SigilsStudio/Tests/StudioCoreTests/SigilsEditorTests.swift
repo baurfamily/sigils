@@ -162,6 +162,20 @@ import Testing
     ])
 }
 
+@Test func tokenizationKeepsMultilineExtendedRegexesTogether() {
+    let source = #"""
+    "Order 42" /
+      ^ Order     # label
+      \s+ (\d+)
+    /x
+    """#
+
+    let lexemes = lexemes(in: source)
+    #expect(lexemes.map(\.kind) == [.string, .string])
+    #expect(lexemes.last?.text.contains("# label") == true)
+    #expect(lexemes.last?.text.hasSuffix("/x") == true)
+}
+
 @Test func completionProviderReplacesUnicodeIdentifierPrefixes() {
     let provider = SigilsCompletionProvider(candidates: [
         .init(id: "variable:sigils", label: "ålesund", kind: .variable),

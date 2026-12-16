@@ -158,11 +158,13 @@ internal func characterStartsWithQuote(_ character: Character) -> Bool {
 }
 
 internal func startsRegexLiteral(in characters: [Character], at position: Int) -> Bool {
-    guard position + 1 < characters.count,
-          characters[position] == "/",
-          !characters[position + 1].isWhitespace,
-          characters[position + 1] != "/",
-          characters[position + 1] != "*" else {
+    guard position + 1 < characters.count, characters[position] == "/" else {
+        return false
+    }
+    let next = characters[position + 1]
+    if next.isNewline {
+        guard regexLiteralEnd(in: characters, from: position) != nil else { return false }
+    } else if next.isWhitespace || next == "/" || next == "*" {
         return false
     }
     guard position == 0 else {
@@ -177,7 +179,49 @@ internal func regexLiteralEnd(in characters: [Character], from start: Int) -> In
     var cursor = start + 1
     var escaped = false
     var inCharacterClass = false
-    while cursor < characters.count, !characters[cursor].isNewline {
+    var crossedLine = false
+    let extended = hasExtendedRegexClosing(in: characters, from: start)
+    while cursor < characters.count {
+        let character = characters[cursor]
+        if character.isNewline {
+            crossedLine = true
+            escaped = false
+        } else if extended, character == "#", !escaped, !inCharacterClass {
+            while cursor < characters.count, !characters[cursor].isNewline {
+                cursor += 1
+            }
+            continue
+        } else if escaped {
+            escaped = false
+        } else if character == "\\" {
+            escaped = true
+        } else if character == "[", !inCharacterClass {
+            inCharacterClass = true
+        } else if character == "]", inCharacterClass {
+            inCharacterClass = false
+        } else if character == "/", !inCharacterClass {
+            let flagsStart = cursor + 1
+            var flagsEnd = flagsStart
+            while flagsEnd < characters.count,
+                  characters[flagsEnd].isLetter || characters[flagsEnd].isNumber
+                    || characters[flagsEnd] == "_" {
+                flagsEnd += 1
+            }
+            let flags = String(characters[flagsStart..<flagsEnd])
+            if !crossedLine || flags.contains("x") {
+                return cursor
+            }
+        }
+        cursor += 1
+    }
+    return nil
+}
+
+private func hasExtendedRegexClosing(in characters: [Character], from start: Int) -> Bool {
+    var cursor = start + 1
+    var escaped = false
+    var inCharacterClass = false
+    while cursor < characters.count {
         let character = characters[cursor]
         if escaped {
             escaped = false
@@ -188,11 +232,19 @@ internal func regexLiteralEnd(in characters: [Character], from start: Int) -> In
         } else if character == "]", inCharacterClass {
             inCharacterClass = false
         } else if character == "/", !inCharacterClass {
-            return cursor
+            var flagsEnd = cursor + 1
+            while flagsEnd < characters.count,
+                  characters[flagsEnd].isLetter || characters[flagsEnd].isNumber
+                    || characters[flagsEnd] == "_" {
+                flagsEnd += 1
+            }
+            if characters[(cursor + 1)..<flagsEnd].contains("x") {
+                return true
+            }
         }
         cursor += 1
     }
-    return nil
+    return false
 }
 
 internal func startsWithTripleQuote(_ characters: [Character], at position: Int) -> Bool {

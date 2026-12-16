@@ -63,13 +63,25 @@ code: |
 output:
 stack: [1, 2, 3]
 ---
-name: coercing a function value is a type error
-confidence: high
+name: non-null composite and opaque values coerce to true
+confidence: medium
 code: |
+  | |< ->emptyArray
+  | 1 |< ->array
+  () ->emptyTuple
+  (.null) ->tuple
+  #() ->record
   { } ->callable
-  99 [callable]
-error: type-error
-stack: [99]
+  file://input.txt ->location
+  [emptyArray]
+  [array]
+  [emptyTuple]
+  [tuple]
+  [record]
+  [callable]
+  [location]
+output:
+stack: [true, true, true, true, true, true, true]
 ---
 name: postfix comparisons consume operands in existing stack order
 confidence: high
@@ -102,7 +114,27 @@ code: |
 output:
 stack: [1, 2, 3, 4]
 ---
-name: mismatched equality types report a type error
+name: null safely compares unequal to any non-null value
+confidence: high
+code: |
+  [.null == 0]
+  [0 == .null]
+  [.null == "null"]
+  [.null == (1, 2)]
+  [.null == { }]
+output:
+stack: [false, false, false, false, false]
+---
+name: null inequality is the inverse for any non-null value
+confidence: high
+code: |
+  [.null <> 0]
+  ["text" <> .null]
+  [(1, 2) <> .null]
+output:
+stack: [true, true, true]
+---
+name: mismatched non-null equality types report a type error
 confidence: high
 code: |
   99 1 "1" ==
@@ -147,13 +179,6 @@ code: |
   99 1 "1" <>
 error: type-error
 stack: [99, 1, "1"]
----
-name: bracketed inequality does not treat mismatched null as unequal
-confidence: high
-code: |
-  99 [.null <> 0]
-error: type-error
-stack: [99]
 ---
 name: inequality underflow preserves its available operand
 confidence: high

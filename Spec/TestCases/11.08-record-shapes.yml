@@ -24,10 +24,13 @@
 #
 # Shapes describe structure, requiredness, and types only. Initialization
 # defaults and seeds remain specific to function/struct declarations. A bound
-# shape can be followed by an attached ~#(...) default record:
+# shape can be followed by an attached `~` record expression. The record may be
+# literal or bound:
 #
 #   #<(prefix:string) ->ReportOptions
 #   {report#ReportOptions~#(prefix: "info")<1 ...}>1
+#   #(prefix: "info") ->defaults
+#   {report#ReportOptions~defaults<1 ...}>1
 #
 # The default record is evaluated in the declaration's defining scope. Every
 # default name must exist in the shape, must satisfy its field type, and makes
@@ -67,6 +70,74 @@ code: |
     ~note:
   ) ->PersonShape
 output:
+stack: []
+---
+name: resource type accepts URI locations
+confidence: low
+code: |
+  #<(source:resource) ->Input
+  {#Document<Input}
+  file://input.txt ->source
+  Document#(source: source)
+output:
+stack:
+  - "struct:Document":
+      source: {resource: "file://input.txt"}
+---
+name: resource type rejects strings
+confidence: low
+code: |
+  #<(source:resource) ->Input
+  {#Document<Input}
+  Document#(source: "input.txt")
+error: argument-error
+stack: []
+---
+name: readable type accepts read-mode files and standard input
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://input.txt !open#(mode: "read") ->file
+  Reader#(source: file)
+  stdio://in ->input
+  Reader#(source: input)
+output:
+stack:
+  - "struct:Reader":
+      source:
+        file-handle:
+          location: file://input.txt
+          mode: read
+          closed: false
+  - "struct:Reader":
+      source: {stdio-handle: in}
+---
+name: readable type rejects write-mode and append-mode files
+confidence: low
+files:
+  output.txt: ""
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://output.txt !open#(mode: "write") ->output
+  Reader#(source: output)
+error: argument-error
+stack: []
+---
+name: readable type rejects closed read handles
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  #<(source:readable) ->Input
+  {#Reader<Input}
+  file://input.txt !open#(mode: "read") ->input
+  input !close
+  Reader#(source: input)
+error: argument-error
 stack: []
 ---
 name: whitespace does not distinguish shape syntax
@@ -146,6 +217,31 @@ code: |
 output:
 stack: ["captured: "]
 ---
+name: a bound function option shape accepts a bound default record
+confidence: low
+commentary: |
+  `~defaults` is equivalent to spelling the record after `~`; the record is
+  resolved in the function declaration's defining scope and captured as the
+  declaration default.
+code: |
+  "captured: " ->fallback
+  #(prefix: fallback) ->defaults
+  #<(prefix:string) ->ReportOptions
+  {report#ReportOptions~defaults<0 prefix }>1
+  "later: " ->fallback
+  !report
+output:
+stack: ["captured: "]
+---
+name: a bound default record must contain a record
+confidence: low
+code: |
+  42 ->defaults
+  #<(prefix:string) ->ReportOptions
+  {report#ReportOptions~defaults<0 prefix }>1
+output:
+error: argument-error
+---
 name: a function declaration default must name a shape field
 confidence: low
 commentary: |
@@ -166,7 +262,7 @@ code: |
   #<(prefix:string) ->ReportOptions
   {report#ReportOptions~#(prefix: 4)<0 "body" !print }>0
 output:
-error: type-error
+error: argument-error
 ---
 name: a bound shape can declare a struct contract
 confidence: low
@@ -189,6 +285,29 @@ commentary: |
 code: |
   #<(sound:string, legs:integer) ->MammalFields
   {#Mammal<MammalFields~#(legs: 4)}
+  Mammal#(sound: "Bark")
+output:
+stack:
+  - "struct:Mammal": {sound: "Bark", legs: 4}
+---
+name: a bound struct shape accepts a bound default record
+confidence: low
+code: |
+  #(legs: 4) ->defaults
+  #<(sound:string, legs:integer) ->MammalFields
+  {#Mammal<MammalFields~defaults}
+  Mammal#(sound: "Bark")
+output:
+stack:
+  - "struct:Mammal": {sound: "Bark", legs: 4}
+---
+name: a bound struct default record is captured before later rebinding
+confidence: low
+code: |
+  #(legs: 4) ->defaults
+  #<(sound:string, legs:integer) ->MammalFields
+  {#Mammal<MammalFields~defaults}
+  #(legs: 8) ->defaults
   Mammal#(sound: "Bark")
 output:
 stack:
@@ -242,6 +361,24 @@ code: |
 output:
 stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
+---
+name: inline contracts accept unconstrained fields like shapes
+confidence: low
+code: |
+  {#Menu<#(menuFile:, choices:)}
+  Menu#(menuFile: 42, choices: .null)
+output:
+stack:
+  - "struct:Menu": {menuFile: 42, choices: null}
+---
+name: inline function option contracts accept unconstrained fields like shapes
+confidence: low
+code: |
+  {read#(source:)<0 source }>1
+  !read#(source: 42)
+  !read#(source: .null)
+output:
+stack: [42, null]
 ---
 name: a primitive type can be aliased into a shape type expression
 confidence: low
@@ -312,13 +449,6 @@ code: |
 output:
 stack:
   - record: {order: 42, city: "Seattle", express: false}
----
-name: shape literals do not contain initialization defaults
-confidence: low
-code: |
-  #<(prefix:string~"info")
-output:
-error: syntax-error
 ---
 name: shape field types must resolve to type values
 confidence: low

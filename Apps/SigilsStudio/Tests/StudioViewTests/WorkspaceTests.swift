@@ -262,6 +262,26 @@ import Testing
     #expect(workspace.consoleMode == .run)
 }
 
+@Test @MainActor func workspaceConsoleAcceptsStandaloneCommandsBeforeRun() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+
+    #expect(workspace.lastRun == nil)
+    #expect(workspace.canSubmitConsole)
+    workspace.consoleInput = "20 22 +"
+    workspace.submitConsole()
+    while workspace.isConsoleRunning { await Task.yield() }
+
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["42"])
+    #expect(workspace.consoleTranscript.contains("> 20 22 +"))
+}
+
 @Test @MainActor func workspaceEnablesStepOutOnlyInsideCalls() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

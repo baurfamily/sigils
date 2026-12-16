@@ -350,7 +350,7 @@ final class WorkspaceModel: ObservableObject {
         if debugSession != nil {
             return debugSnapshot != nil && !isDebugRunning
         }
-        return runtime != nil && lastRun != nil
+        return activeDocument != nil || runtime != nil
     }
     var canRunProjectTests: Bool {
         root != nil && !isTesting && !isRunning && debugSession == nil
@@ -1379,7 +1379,8 @@ final class WorkspaceModel: ObservableObject {
             if let session = debugSession {
                 result = await session.evaluate(source)
             } else {
-                guard let runtime else { return }
+                let runtime = runtime ?? makeConsoleRuntime()
+                self.runtime = runtime
                 result = await runtime.evaluate(source)
                 guard self.runtime === runtime else { return }
             }
@@ -1389,6 +1390,16 @@ final class WorkspaceModel: ObservableObject {
             consoleResult = result
             isConsoleRunning = false
         }
+    }
+
+    private func makeConsoleRuntime() -> StudioRuntime {
+        let document = activeDocument
+        return StudioRuntime(
+            importRoot: document?.url?.deletingLastPathComponent() ?? root
+                ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
+            sourceURL: document?.url,
+            allowsFrontmatter: document?.format == .rune
+        )
     }
 
     func runProjectTests() {

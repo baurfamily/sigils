@@ -518,9 +518,10 @@ struct WorkspaceView: View {
                             } else if workspace.isConsoleRunning {
                                 Text("Running...")
                                     .foregroundStyle(.secondary)
-                            } else if workspace.lastRun == nil &&
-                                        workspace.consoleMode != .tests {
-                                Text("Run a file to attach the console to its execution state.")
+                            } else if workspace.lastRun == nil,
+                                      workspace.debugSnapshot == nil,
+                                      workspace.consoleMode != .tests {
+                                Text("Run a file, start debugging, or enter a standalone command.")
                                     .foregroundStyle(.secondary)
                             }
                             Color.clear.frame(height: 1).id("console-end")

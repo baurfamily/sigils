@@ -294,6 +294,24 @@ output:
 stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
+name: inline contracts accept unconstrained fields like shapes
+confidence: low
+code: |
+  {#Menu<#(menuFile:, choices:)}
+  Menu#(menuFile: 42, choices: .null)
+output:
+stack:
+  - "struct:Menu": {menuFile: 42, choices: null}
+---
+name: inline function option contracts accept unconstrained fields like shapes
+confidence: low
+code: |
+  {read#(source:)<0 source }>1
+  !read#(source: 42)
+  !read#(source: .null)
+output:
+stack: [42, null]
+---
 name: a primitive type can be aliased into a shape type expression
 confidence: low
 code: |

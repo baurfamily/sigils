@@ -297,6 +297,31 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     #expect(report.passed > 0)
 }
 
+@Test func specCaseCanUseNeighboringProjectFiles() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-spec-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try "{:double<1 2 * }>1".write(
+        to: root.appendingPathComponent("mathy.rune"), atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("project.spec.yml")
+    try """
+    name: imports the neighboring rune
+    project: true
+    code: |
+      &mathy
+      21 !mathy:double
+    output:
+    stack: [42]
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.passed == 1, "\(report.results)")
+    #expect(report.failed == 0, "\(report.results)")
+}
+
 @Test(arguments: ["low", "medium", "high"])
 func confidenceControlsExecution(confidence: String) throws {
     let report = try SpecRunner.evaluate(yaml: """

@@ -975,6 +975,36 @@ Empty arrays, tuples, and records are still existing values and therefore true.
 `collections:first` describes optional lookup. A missing result is expected
 control flow, which lets the menu display its invalid-choice branch.
 
+## Testing the sample without copying its implementation
+
+Place a spec beside the project files and enable project fixtures:
+
+```yaml
+name: ordering queries use the real modules
+confidence: medium
+project: true
+code: |
+  &ordering
+  file://orders.txt !open !readLines
+    !ordering:Orders:parseOrders ->orders
+  orders !fromState#(state_code: "OR") !printOrders
+output: |
+  Matched 2 order(s):
+  #1019 | Alan Turing | $8.75 | Portland, OR 97205
+  #1031 | Annie Easley | $15.75 | Portland, OR 97214
+stack: []
+```
+
+`project: true` copies the non-spec files beside the spec into the temporary
+test fixture. Imports therefore execute the real runes, not copies of their
+code in YAML. Use `files:` overlays only to vary data or isolate an edge case.
+
+Run the sample's complete project spec with:
+
+```sh
+bin/sigils spec Samples/OrderingSystem/order-system.spec.yml
+```
+
 ## Next experiments
 
 After completing the walkthrough:

@@ -143,6 +143,17 @@ stack:
   - "struct:NumberValue": {number: 42}
   - 0
 ---
+name: function options use the same hydration policies
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer~0%numbers:parse) ->NumberOptions
+  {show#NumberOptions<0 number }>1
+  !show
+  !show#(number: "42")
+output:
+stack: [0, 42]
+---
 name: a conversion result must satisfy the destination type
 confidence: low
 files:
@@ -153,7 +164,7 @@ code: |
   #<(number:integer%conversions:stillString) ->NumberFields
   {#NumberValue<NumberFields}
   NumberValue#(number: "42")
-error: type-error
+error: argument-error
 stack:
 ---
 name: a missing-field fallback can be combined with a converter
@@ -208,7 +219,7 @@ code: |
   #<(number:integer) ->NumberFields
   {#NumberValue<NumberFields}
   NumberValue#(number: "42")
-error: type-error
+error: argument-error
 stack:
 ---
 name: a fallback captures its defining scope
@@ -231,14 +242,14 @@ commentary: |
 files:
   conversions.rune: |
     {:parse<1
-      1 0 /
+      !missing
     }>1
 code: |
   &conversions
   #<(number:integer%conversions:parse) ->NumberFields
   {#NumberValue<NumberFields}
   NumberValue#(number: "bad")
-error: numeric-overflow
+error: unknown-function
 error-source: conversions.rune
 stack:
 ---
@@ -247,6 +258,7 @@ confidence: low
 code: |
   #<(number:integer~"wrong") ->NumberFields
   {#NumberValue<NumberFields}
+  NumberValue#()
 output:
 error: type-error
 ---
@@ -255,5 +267,7 @@ confidence: low
 code: |
   {convert<0 42 }>1
   #<(number:integer%convert) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
 output:
 error: type-error

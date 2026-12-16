@@ -364,13 +364,6 @@ output:
 stack:
   - record: {order: 42, city: "Seattle", express: false}
 ---
-name: shape literals do not contain initialization defaults
-confidence: low
-code: |
-  #<(prefix:string~"info")
-output:
-error: syntax-error
----
 name: shape field types must resolve to type values
 confidence: low
 code: |

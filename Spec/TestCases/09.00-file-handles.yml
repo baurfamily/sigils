@@ -42,6 +42,26 @@ code: |
 output:
 stack: ["hello"]
 ---
+name: file URI values can appear directly in record fields
+confidence: low
+code: |
+  #(source: file://input.txt, label: "input")
+output:
+stack:
+  - record:
+      source: {resource: "file://input.txt"}
+      label: "input"
+---
+name: file URI values can appear directly in tuple elements
+confidence: low
+code: |
+  (file://input.txt, file://output.txt)
+output:
+stack:
+  - tuple:
+      - {resource: "file://input.txt"}
+      - {resource: "file://output.txt"}
+---
 name: file URI interpolation resolves bindings
 confidence: low
 files:

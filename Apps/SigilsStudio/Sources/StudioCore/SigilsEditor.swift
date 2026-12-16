@@ -587,6 +587,7 @@ public enum StudioCompletionKind: String, Equatable, Sendable {
     case `struct`
     case method
     case module
+    case error
 }
 
 public struct StudioCompletionCandidate: Equatable, Identifiable, Sendable {

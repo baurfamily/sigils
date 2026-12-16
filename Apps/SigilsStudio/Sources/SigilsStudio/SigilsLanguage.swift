@@ -310,6 +310,7 @@ private extension StudioCompletionKind {
         case .struct: "shippingbox"
         case .method: "m.circle"
         case .module: "folder"
+        case .error: "exclamationmark.triangle"
         }
     }
 
@@ -320,6 +321,7 @@ private extension StudioCompletionKind {
         case .struct: .identifier(.type(.struct))
         case .method: .identifier(.method)
         case .module: .identifier(.module)
+        case .error: .identifier(.type(.enum))
         case .keyword: .keyword
         case .operator: .operator(nil)
         }

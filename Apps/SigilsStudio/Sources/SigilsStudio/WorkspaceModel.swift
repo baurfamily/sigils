@@ -413,7 +413,7 @@ final class WorkspaceModel: ObservableObject {
     var definitionSymbols: [StudioSymbol] {
         projectSymbols.filter { symbol in
             switch symbol.kind {
-            case .function, .struct, .method, .module:
+            case .function, .struct, .method, .module, .error:
                 return true
             case .keyword, .operator, .variable:
                 return false

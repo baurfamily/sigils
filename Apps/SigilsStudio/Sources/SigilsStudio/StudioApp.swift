@@ -924,7 +924,65 @@ struct WorkspaceView: View {
                 } label: {
                     Label("Modules (\(workspace.modules.count))", systemImage: "shippingbox")
                 }
+
+                PersistentDisclosure(id: "errors", state: $state) {
+                    if errorSymbols.isEmpty, errorProducers.isEmpty {
+                        Text("No error declarations or raises").foregroundStyle(.secondary)
+                    } else {
+                        if !errorSymbols.isEmpty {
+                            PersistentDisclosure(id: "errors:declared", state: $state) {
+                                ForEach(errorSymbols) { symbol in
+                                    RuntimeDataRow(
+                                        name: symbol.name,
+                                        detail: "Line \(symbol.line), column \(symbol.column)",
+                                        kind: symbol.kind.rawValue
+                                    )
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        workspace.navigate(to: symbol)
+                                    }
+                                }
+                            } label: {
+                                Label("Declared (\(errorSymbols.count))",
+                                      systemImage: "exclamationmark.triangle")
+                            }
+                        }
+                        if !errorProducers.isEmpty {
+                            PersistentDisclosure(id: "errors:raised", state: $state) {
+                                ForEach(errorProducers) { symbol in
+                                    RuntimeDataRow(
+                                        name: symbol.name,
+                                        detail: "Raises " + symbol.thrownErrors.joined(separator: ", "),
+                                        kind: symbol.kind.rawValue
+                                    )
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        workspace.navigate(to: symbol)
+                                    }
+                                }
+                            } label: {
+                                Label("Raised by functions (\(errorProducers.count))",
+                                      systemImage: "function")
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Errors (\(errorSymbols.count + errorProducers.count))",
+                          systemImage: "exclamationmark.triangle")
+                }
             }
+        }
+
+        private var errorSymbols: [StudioSymbol] {
+            workspace.projectSymbols
+                .filter { $0.kind == .error }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+
+        private var errorProducers: [StudioSymbol] {
+            workspace.projectSymbols
+                .filter { !$0.thrownErrors.isEmpty }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
 
         private func moduleDisclosure(_ module: StudioModule) -> some View {

@@ -2631,6 +2631,12 @@ fileprivate struct Parser: Sendable {
             expression = position + 1 < characters.count && characters[position + 1] == "<"
                 ? .literal(.shape(try shapeLiteral(depth: depth)), start)
                 : try recordExpression(depth: depth)
+        } else if characters[position] == "{" {
+            let function = try functionDefinition()
+            guard function.name == nil else {
+                throw error("Tuple expressions require an anonymous function")
+            }
+            expression = .literal(.function(function), start)
         } else if characters[position] == "." {
             let name = try dotName()
             let type = ParsedExpression.dot(name, start)

@@ -96,9 +96,10 @@ entries. Nested arrays are explicit. Array values cannot be passed to `!print`;
 indexing a sequence first still produces an ordinary printable scalar.
 
 Tuples preserve fixed ordered snapshots and can be constructed inline or with
-postfix comma. `^` and `^@` treat them as sequences. Equal-arity tuples add
-elementwise, scalar multiplication scales recursively, and tuple multiplication
-computes a flat numeric dot product.
+postfix comma. Their elements may include anonymous function values, such as
+`(1, {<1 2 * }>1)`. `^` and `^@` treat them as sequences. Equal-arity tuples
+add elementwise, scalar multiplication scales recursively, and tuple
+multiplication computes a flat numeric dot product.
 
 Records are immutable keyed snapshots. Bare identifier keys are strings;
 `#(name)` reads the matching binding. Duplicate keys are errors. Record equality

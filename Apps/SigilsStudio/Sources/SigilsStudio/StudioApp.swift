@@ -549,23 +549,12 @@ struct WorkspaceView: View {
                     )
                         .focused($inputFocused)
                         .frame(minHeight: 40, maxHeight: 80)
-                            .disabled(
-                                workspace.consoleMode == .tests || workspace.isTesting ||
-                                (!workspace.isAwaitingRunInput &&
-                                (workspace.lastRun == nil || workspace.debugURL != nil ||
-                                 workspace.isConsoleRunning || workspace.isRunning))
-                            )
+                            .disabled(!workspace.canSubmitConsole)
                     if workspace.isAwaitingRunInput {
                         Button("EOF", action: workspace.endRunInput)
                     }
                     Button("Send", action: workspace.submitConsole)
-                        .disabled(
-                            workspace.consoleMode == .tests || workspace.isTesting ||
-                            (workspace.isAwaitingRunInput
-                                ? false
-                                : workspace.lastRun == nil || workspace.debugURL != nil ||
-                                  workspace.isConsoleRunning || workspace.isRunning)
-                        )
+                        .disabled(!workspace.canSubmitConsole)
                 }
                 .padding(8)
             }
@@ -583,7 +572,10 @@ struct WorkspaceView: View {
         @State private var dataExplorerState = RuntimeDataExplorerState()
 
         private var result: ScriptRun? {
-            if workspace.debugSnapshot != nil { return workspace.debugSnapshot?.result }
+            if workspace.debugSnapshot != nil {
+                if workspace.consoleMode == .console { return workspace.consoleResult }
+                return workspace.debugSnapshot?.result
+            }
             return workspace.consoleResult ?? workspace.lastRun?.result
         }
 

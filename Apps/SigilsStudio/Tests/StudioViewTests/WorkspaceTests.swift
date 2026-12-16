@@ -233,6 +233,35 @@ import Testing
     #expect(!workspace.canStepDebug)
 }
 
+@Test @MainActor func workspaceDebugConsoleEvaluatesACopyOfPausedState() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1\n2\n+".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+
+    workspace.startDebug()
+    while workspace.debugSnapshot == nil { await Task.yield() }
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.result.stack.map(\.text) == ["1"])
+    #expect(workspace.canSubmitConsole)
+
+    workspace.consoleInput = "10 +"
+    workspace.submitConsole()
+    while workspace.isConsoleRunning { await Task.yield() }
+    #expect(workspace.consoleResult?.stack.map(\.text) == ["11"])
+    #expect(workspace.debugSnapshot?.result.stack.map(\.text) == ["1"])
+
+    workspace.stepDebug()
+    while workspace.isDebugRunning { await Task.yield() }
+    #expect(workspace.debugSnapshot?.result.stack.map(\.text) == ["2", "1"])
+    #expect(workspace.consoleMode == .run)
+}
+
 @Test @MainActor func workspaceEnablesStepOutOnlyInsideCalls() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

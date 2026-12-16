@@ -342,6 +342,16 @@ final class WorkspaceModel: ObservableObject {
     }
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var canStopRun: Bool { isRunning }
+    var canSubmitConsole: Bool {
+        guard consoleMode != .tests, !isTesting, !isConsoleRunning, !isRunning else {
+            return false
+        }
+        if isAwaitingRunInput { return true }
+        if debugSession != nil {
+            return debugSnapshot != nil && !isDebugRunning
+        }
+        return runtime != nil && lastRun != nil
+    }
     var canRunProjectTests: Bool {
         root != nil && !isTesting && !isRunning && debugSession == nil
     }
@@ -1330,6 +1340,8 @@ final class WorkspaceModel: ObservableObject {
     ) {
         guard self.debugSession === session else { return }
         debugSnapshot = snapshot
+        consoleMode = .run
+        consoleResult = nil
         isDebugRunning = false
         guard let debugURL else { return }
         let sourceURL = snapshot.sourceURL ?? debugURL
@@ -1353,8 +1365,7 @@ final class WorkspaceModel: ObservableObject {
             submitRunInput()
             return
         }
-        guard consoleMode != .tests, debugSession == nil, let runtime,
-              !isConsoleRunning, !isRunning,
+        guard canSubmitConsole,
               !consoleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
@@ -1364,8 +1375,14 @@ final class WorkspaceModel: ObservableObject {
         consoleTranscript += "> \(source)\n"
         isConsoleRunning = true
         Task {
-            let result = await runtime.evaluate(source)
-            guard self.runtime === runtime else { return }
+            let result: ScriptRun
+            if let session = debugSession {
+                result = await session.evaluate(source)
+            } else {
+                guard let runtime else { return }
+                result = await runtime.evaluate(source)
+                guard self.runtime === runtime else { return }
+            }
             consoleTranscript += result.output
             consoleTranscript += result.notices
             if let diagnostic = result.diagnostic { consoleTranscript += "\(diagnostic)\n" }

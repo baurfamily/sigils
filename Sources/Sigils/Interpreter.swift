@@ -197,6 +197,12 @@ public struct Interpreter {
 
     public init() {}
 
+    public init(stack: [Value], variables: [String: Value]) {
+        self.stack = stack
+        self.variables = variables
+        context = FunctionContext(scopes: [0: LexicalScope(bindings: variables, parent: nil)])
+    }
+
     public mutating func execute(_ source: String) throws -> String {
         let result = evaluate(source)
         if let error = result.error { throw error }

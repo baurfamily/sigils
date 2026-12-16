@@ -903,6 +903,28 @@ final class WorkspaceModel: ObservableObject {
         return true
     }
 
+    func moveToBeginningOfLineTextInActiveDocument() -> Bool {
+        guard let document = activeDocument,
+              let selection = document.position.selections.first,
+              selection.length == 0 else { return false }
+        let location = min(max(0, selection.location), (document.text as NSString).length)
+        let text = document.text as NSString
+        let lineBreak = text.range(
+            of: "\n",
+            options: .backwards,
+            range: NSRange(location: 0, length: location)
+        ).location
+        let lineStart = lineBreak == NSNotFound ? 0 : lineBreak + 1
+        let linePrefix = text.substring(
+            with: NSRange(location: lineStart, length: location - lineStart)
+        )
+        let indentation = linePrefix.prefix { $0 == " " || $0 == "\t" }.utf16.count
+        let textStart = lineStart + indentation
+        let destination = location == textStart ? lineStart : textStart
+        document.position.selections = [NSRange(location: destination, length: 0)]
+        return true
+    }
+
     private func pin(documentAt url: URL) {
         documents.first(where: { $0.id == url })?.isPreview = false
         persistWorkspace()

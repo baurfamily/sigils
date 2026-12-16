@@ -553,6 +553,24 @@ import Testing
     #expect(document.position.selections.first == NSRange(location: 9, length: 0))
 }
 
+@Test @MainActor func commandLeftMovesBetweenLineTextAndLineStart() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("one\n    value".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    let document = try #require(workspace.activeDocument)
+    document.position.selections = [NSRange(location: 13, length: 0)]
+
+    #expect(workspace.moveToBeginningOfLineTextInActiveDocument())
+    #expect(document.position.selections.first == NSRange(location: 8, length: 0))
+    #expect(workspace.moveToBeginningOfLineTextInActiveDocument())
+    #expect(document.position.selections.first == NSRange(location: 4, length: 0))
+}
+
 @Test @MainActor func workspaceCyclesDocumentTabsAndWraps() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

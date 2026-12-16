@@ -198,6 +198,13 @@ struct WorkspaceView: View {
                workspace.smartBackspaceInActiveDocument() {
                 return nil
             }
+            if event.keyCode == 123,
+               event.modifierFlags.intersection([.shift, .control, .option]).isEmpty,
+               event.modifierFlags.contains(.command),
+               isCodeEditorFocused(),
+               workspace.moveToBeginningOfLineTextInActiveDocument() {
+                return nil
+            }
             guard event.keyCode == 48,
                   event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
                   focusedCodeEditorHasSelection() else {

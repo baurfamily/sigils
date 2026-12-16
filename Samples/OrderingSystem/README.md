@@ -40,5 +40,5 @@ The input format is one order per line in [orders.txt](orders.txt).
 Run the real-sample integration specs with:
 
 ```sh
-swift test --filter OrderingSystem
+bin/sigils spec Samples/OrderingSystem
 ```

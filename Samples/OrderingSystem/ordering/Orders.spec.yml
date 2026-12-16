@@ -1,0 +1,56 @@
+name: Orders filters and sorts state matches through real runes
+confidence: medium
+project: true
+code: |
+  &Orders
+
+  |
+    "ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101"
+    "ORD-1007 | Grace Hopper | 3250 | Arlington | VA | 22201"
+    "ORD-1019 | Alan Turing | 875 | Portland | OR | 97205"
+    "ORD-1031 | Annie Easley | 1575 | Portland | OR | 97214"
+  |< !Orders:parseOrders ->orders
+  orders !fromState#(state_code: "OR") !printOrders
+output: |
+  Matched 2 order(s):
+  #1019 | Alan Turing | $8.75 | Portland, OR 97205
+  #1031 | Annie Easley | $15.75 | Portland, OR 97214
+stack: []
+---
+name: Orders filters and sorts destination matches through real runes
+confidence: medium
+project: true
+code: |
+  &Orders
+
+  |
+    "ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101"
+    "ORD-1007 | Grace Hopper | 3250 | Arlington | VA | 22201"
+    "ORD-1023 | Hedy Lamarr | 1325 | Seattle | WA | 98109"
+  |< !Orders:parseOrders ->orders
+  orders !fromDestination#(city_name: "Seattle") !printOrders
+output: |
+  Matched 2 order(s):
+  #1023 | Hedy Lamarr | $13.25 | Seattle, WA 98109
+  #1042 | Ada Lovelace | $18.47 | Seattle, WA 98101
+stack: []
+---
+name: Orders reports aggregate statistics through real runes
+confidence: medium
+project: true
+code: |
+  &Orders
+
+  |
+    "ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101"
+    "ORD-1007 | Grace Hopper | 3250 | Arlington | VA | 22201"
+  |< !Orders:parseOrders ->orders
+  orders !stats ->summary
+  summary.count !print
+  summary.total_cents !print
+  summary.average_cents !print
+output: |
+  2
+  5097
+  2548.5
+stack: []

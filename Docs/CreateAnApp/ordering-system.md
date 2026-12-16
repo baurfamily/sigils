@@ -999,10 +999,24 @@ stack: []
 test fixture. Imports therefore execute the real runes, not copies of their
 code in YAML. Use `files:` overlays only to vary data or isolate an edge case.
 
-Run the sample's complete project spec with:
+Run the sample's complete project spec set with:
 
 ```sh
-bin/sigils spec Samples/OrderingSystem/order-system.spec.yml
+bin/sigils spec Samples/OrderingSystem
+```
+
+The specs stay beside the modules they exercise:
+
+```text
+ordering/
+├── Order.rune
+├── Order.spec.yml
+├── Orders.rune
+└── Orders.spec.yml
+
+menu/
+├── Menu.rune
+└── Menu.spec.yml
 ```
 
 ## Next experiments

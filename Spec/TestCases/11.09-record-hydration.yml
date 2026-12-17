@@ -271,3 +271,88 @@ code: |
   NumberValue#(number: "42")
 output:
 error: type-error
+---
+name: converter error recovery replaces a thrown conversion failure
+confidence: low
+commentary: |
+  Proposed syntax: `$` attaches to the named or anonymous converter invocation
+  after `%`. It recovers only thrown failures, not ordinary null results.
+code: |
+  {$invalid-number<#()}
+  {parseInteger<1
+    !$invalid-number#()
+  }>1
+  #<(number:integer%parseInteger$0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter error recovery is lazy after successful conversion
+confidence: low
+code: |
+  {parseInteger<1 42 }>1
+  #<(number:integer%parseInteger$!missingHandler) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: converter null recovery handles a null conversion result
+confidence: low
+commentary: |
+  `~` remains null-oriented. A successful converter returning .null is
+  replaced before the destination type check.
+code: |
+  {parseInteger<1 .null }>1
+  #<(number:integer%parseInteger~0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter null and error recoveries can be combined
+confidence: low
+commentary: |
+  Read left to right: the converter runs, `~0` handles a null result, and `$7`
+  handles a thrown converter failure. Both produce a completed integer.
+code: |
+  {$invalid-number<#()}
+  {parseNull<1 .null }>1
+  {parseFailure<1 !$invalid-number#() }>1
+  #<(number:integer%parseNull~0$7) ->NullFields
+  #<(number:integer%parseFailure~0$7) ->FailureFields
+  {#NullValue<NullFields}
+  {#FailureValue<FailureFields}
+  NullValue#(number: "bad")
+  FailureValue#(number: "bad")
+output:
+stack:
+  - "struct:NullValue": {number: 0}
+  - "struct:FailureValue": {number: 7}
+---
+name: anonymous converter supports attached error recovery
+confidence: low
+code: |
+  {$invalid-number<#()}
+  #<(number:integer%{<1
+    !$invalid-number#()
+  }>1$0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter recovery must satisfy the field type
+confidence: low
+commentary: |
+  Recovery completes the converter invocation, but does not bypass the
+  destination contract. The fallback still has to be an integer.
+code: |
+  {$invalid-number<#()}
+  {parseInteger<1 !$invalid-number#() }>1
+  #<(number:integer%parseInteger$"invalid") ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+error: argument-error
+stack:

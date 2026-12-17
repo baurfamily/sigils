@@ -10,15 +10,17 @@
 #
 # Shape and inline field contracts may declare hydration policies:
 #
-#   field:type~value       use value when the source field is absent or null
-#   field:type~{...}      evaluate a zero-input thunk when absent or null
+#   field:type~value       use value when absent/null; invoke once if callable
+#   field:type~{...}       invoke an anonymous thunk when absent/null
 #   field:type%converter  convert a present value whose type is wrong
 #   field:type~x%converter define both missing/null and conversion behavior
 #
 # `%converter` may name a function or contain an anonymous function with one
 # input and one output. A conversion result is checked against field:type.
-# A `~` default is checked as a completed value too. Defaults run lazily;
-# converters run only for present, non-null values of the wrong type.
+# A `~` default is checked as a completed value too. Defaults run lazily and
+# invoke one callable result without recursively invoking a callable returned by
+# that invocation; converters run only for present, non-null values of the wrong
+# type.
 #
 # These cases are low confidence because field conversion policy, thunk scope,
 # and constructor-expression grammar are new.
@@ -233,6 +235,16 @@ code: |
 output:
 stack: [{"struct:Person": {name: "initial"}}]
 ---
+name: a named callable shape fallback is invoked implicitly
+confidence: low
+code: |
+  {<0 42 }>1 ->fallback
+  #<(number:integer~fallback) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
 name: a converter failure reports its source without exposing hidden input
 confidence: medium
 commentary: |
@@ -292,7 +304,7 @@ name: converter error recovery is lazy after successful conversion
 confidence: medium
 code: |
   {parseInteger<1 42 }>1
-  #<(number:integer%parseInteger$!missingHandler) ->NumberFields
+  #<(number:integer%parseInteger$missingHandler) ->NumberFields
   {#NumberValue<NumberFields}
   NumberValue#(number: "42")
 output:

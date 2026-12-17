@@ -1,11 +1,17 @@
 # ~ defaults an empty current segment or replaces its top explicit null.
-# All other values remain unchanged; fallback values/calls are evaluated lazily.
+# All other values remain unchanged. The right operand is lazy: it is evaluated
+# only when needed, and if evaluation produces a callable, that callable runs once
+# on an isolated empty stack. A raw non-callable operand supplies its value.
+# A callable returned by the invocation is not recursively invoked. `~{ value }`
+# therefore supplies a callable or other value deliberately from the wrapper.
+# `~!call` is eager instead: !call runs when read, its output is attached to ~,
+# and the default operator selects that output only if the left side needs it.
 # Ordinary variable lookup is unchanged: name~fallback equals name ~fallback.
 # Bracketed fallbacks reuse ordinary expression syntax and evaluate only if needed.
-# Computed fallbacks call named/anonymous functions on an isolated empty stack.
-# Unannotated calls select the top ordinary value and discard private leftovers;
-# explicit declarations must return exactly one value. Empty results underflow.
-# Failures preserve caller values; prior output and explicit binding writes survive.
+# Unannotated invocations select the top ordinary value and discard private
+# leftovers; explicit declarations must return exactly one value. Empty results
+# underflow. Failures preserve caller values; prior output and binding writes
+# survive.
 ---
 name: an empty stack receives a literal default
 confidence: high
@@ -124,106 +130,139 @@ code: |
 error: undefined-variable
 stack: [99, null]
 ---
-name: an unused anonymous fallback has no output or body effects
+name: an unused direct anonymous fallback has no output or body effects
 confidence: high
 code: |
-  5 ~!{ "must not print" !print !missing }
+  5 ~{ "must not print" !print !missing }
 output:
 stack: [5]
 ---
-name: an unused named fallback function is not looked up
+name: an unused named fallback is not looked up or invoked
 confidence: high
 code: |
-  5 ~!missing
+  5 ~missing
 output:
 stack: [5]
 ---
-name: named fallback functions compute one replacement value
-confidence: high
+name: a needed named callable fallback is invoked implicitly
+confidence: low
+code: |
+  {makeDefault<0 7 }>1
+  99 .null ~makeDefault
+output:
+stack: [99, 7]
+---
+name: a needed direct anonymous fallback is invoked implicitly
+confidence: low
+code: |
+  99 .null ~{<0 7 }>1
+output:
+stack: [99, 7]
+---
+name: implicit fallback invocations operate on an isolated empty stack
+confidence: low
+code: |
+  99 .null ~{ 7 }
+output:
+stack: [99, 7]
+---
+name: a wrapper can deliberately return a callable without reinvoking it
+confidence: low
+code: |
+  { 7 } ->handler
+  ~{ handler } ->chosen
+  !chosen
+output:
+stack: [7]
+---
+name: a bare non-callable fallback remains a raw value
+confidence: low
+code: |
+  7 ->fallback
+  .null~fallback
+output:
+stack: [7]
+---
+name: eager fallback invocation runs even when the value is present
+confidence: low
+commentary: |
+  `!touch` executes when the instruction reaches it. Its result is attached as
+  the fallback, but ~ does not replace the present value 5. The isolated call
+  cannot consume 5, and its explicit binding side effect remains visible.
+code: |
+  0 ->calls
+  {touch<0
+    :calls 1 + ->:calls
+    9
+  }>1
+  5 ~!touch
+  calls
+output:
+stack: [5, 1]
+---
+name: eager fallback invocation still supplies a needed replacement
+confidence: low
 code: |
   {makeDefault<0 7 }>1
   99 .null ~!makeDefault
 output:
 stack: [99, 7]
 ---
-name: private anonymous functions compute defaults using ordinary annotations
-confidence: high
-code: |
-  99 .null ~!{<0 7 }>1
-output:
-stack: [99, 7]
----
-name: shared anonymous fallbacks operate on an isolated empty stack
-confidence: high
-code: |
-  99 .null ~!{ 7 }
-output:
-stack: [99, 7]
----
-name: stored functions can be chosen as values without being invoked
-confidence: high
-code: |
-  { 7 } ->handler
-  ~handler ->chosen
-  !chosen
-output:
-stack: [7]
----
 name: a computed array default is one value rather than multiple results
-confidence: high
+confidence: low
 code: |
-  .null ~!{<0 1 2 }>|
+  .null ~{<0 1 2 }>|
 output:
 stack: [[1, 2]]
 ---
 name: null results can be defaulted again
-confidence: high
+confidence: low
 code: |
-  .null ~!{<0 .null }>1 ~9
+  .null ~{<0 .null }>1 ~9
 output:
 stack: [9]
 ---
 name: fallback functions cannot consume the null or earlier caller inputs
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{<1 }>1
+  99 .null ~{<1 }>1
 error: stack-underflow
 stack: [99, null]
 ---
 name: a fallback returning no values fails without removing caller values
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{ }
+  99 .null ~{ }
 error: stack-underflow
 stack: [99, null]
 ---
 name: an unannotated fallback selects its top value and discards leftovers
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{ 7 8 }
+  99 .null ~{ 7 8 }
 output:
 stack: [99, 8]
 ---
 name: explicit multiple-result declarations still fail without partial return
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{<0 7 8 }>2
+  99 .null ~{<0 7 8 }>2
 error: type-error
 stack: [99, null]
 ---
 name: named unannotated fallbacks also select their top value
-confidence: high
+confidence: low
 code: |
   {makeDefault 7 8 }
-  99 .null ~!makeDefault
+  99 .null ~makeDefault
 output:
 stack: [99, 8]
 ---
 name: fallback body errors preserve output but return no replacement value
-confidence: high
+confidence: low
 code: |
   0 ->changed
-  99 .null ~!{<0
+  99 .null ~{<0
     1 ->:changed
     "before" !print
     !missing
@@ -233,16 +272,16 @@ output: "before"
 stack: [99, null]
 ---
 name: a structural boundary is not an ordinary default result
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{ | }
+  99 .null ~{ | }
 error: stack-underflow
 stack: [99, null]
 ---
 name: unannotated fallbacks may discard private boundaries below their top result
-confidence: high
+confidence: low
 code: |
-  99 .null ~!{ | 7 }
+  99 .null ~{ | 7 }
 output:
 stack: [99, 7]
 ---
@@ -281,8 +320,8 @@ code: |
 error: syntax-error
 stack: [5]
 ---
-name: computed defaults do not change shared function annotation syntax
-confidence: high
+name: eager default calls do not change shared function annotation syntax
+confidence: low
 code: |
   99 .null ~!{ 7 }>1
 error: syntax-error

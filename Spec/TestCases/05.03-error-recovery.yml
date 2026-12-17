@@ -4,8 +4,13 @@
 # {$error-name<#(...) } declares an error and the shape of its writable
 # context. System-supplied fields are read-only and do not belong to this
 # shape. !$error-name#(...) raises an instance. A $ attached to an invocation
-# supplies recovery; $literal uses the literal as replacement output, while
-# $!callable invokes a handler with the error as its private input.
+# supplies lazy recovery. On failure, a raw non-callable operand replaces the
+# output. A callable operand runs once with the error as its private input, and
+# a callable returned by that invocation is not recursively invoked. The
+# wrapper syntax `${ handler }` deliberately recovers with a callable value.
+# `$!call` is eager instead: !call runs immediately when read on an isolated
+# empty stack, and its output is attached as the raw recovery value. This form
+# does not receive an error and runs even when the operation succeeds.
 #
 # $error-name%handler registers a lexical handler. $*%handler registers a
 # catch-all lexical handler. The nearest explicit or lexical boundary wins.
@@ -36,19 +41,62 @@ code: |
 output:
 stack: [99, 0]
 ---
-name: successful operation does not evaluate its recovery
+name: successful operation does not evaluate its lazy recovery
 confidence: medium
 commentary: |
   Recovery is attached to failure, not ordinary result processing. Even an
   otherwise-invalid handler name is ignored after a successful call.
 code: |
   &:numbers
-  "5" !numbers:parse$!missingHandler
+  "5" !numbers:parse$missingHandler
 output:
 stack: [5]
 ---
+name: eager recovery invocation runs even after a successful operation
+confidence: low
+commentary: |
+  `$!prepare` evaluates the invocation as the instruction reaches it. The
+  resulting 7 is attached to $, but the successful parse remains 5. The call
+  is isolated from the operation's caller stack and its side effect remains.
+code: |
+  &:numbers
+  0 ->calls
+  {prepare<0
+    :calls 1 + ->:calls
+    7
+  }>1
+  "5" !numbers:parse$!prepare
+  calls
+output:
+stack: [5, 1]
+---
+name: eager recovery output replaces a later failure
+confidence: low
+code: |
+  &:numbers
+  {prepare<0 7 }>1
+  "not a number" !numbers:parse$!prepare
+output:
+stack: [7]
+---
+name: a wrapper can deliberately recover with a callable value
+confidence: low
+commentary: |
+  The outer recovery callable receives the error and is invoked once. Its
+  returned function is the replacement value and is not recursively invoked.
+code: |
+  &:numbers
+  {replacement<0 9 }>1
+  "not a number" !numbers:parse${<1
+    ->error
+    replacement
+  }>1 ->selected
+  !selected
+output:
+stack: [9]
+---
 name: explicit handler receives the structured error
-confidence: medium
+confidence: low
 commentary: |
   A callable handler receives one private input: the error value. The raised
   error's declared payload is available below error.context.
@@ -61,7 +109,7 @@ code: |
   5 !{<1
     ->id
     !$order-lookup-failure#(order_id: id)
-  }>1$!recover
+  }>1$recover
 output:
 stack: [6]
 ---
@@ -84,7 +132,7 @@ output:
 stack: [0, 8]
 ---
 name: handler output satisfies the failed call contract
-confidence: medium
+confidence: low
 commentary: |
   The handler's outputs replace the failed invocation's outputs exactly.
   Here two contracted outputs are supplied by the handler.
@@ -94,7 +142,7 @@ code: |
     ->value
     !$pair-failure#(value: value)
   }>2
-  5 !makePair$!{<1 10 20 }>2
+  5 !makePair${<1 10 20 }>2
 output:
 stack: [10, 20]
 ---
@@ -126,7 +174,7 @@ code: |
   {makePair<0
     !$pair-failure#()
   }>2
-  !makePair$!{<1 7 }>1
+  !makePair${<1 7 }>1
 error: stack-underflow
 stack: []
 ---
@@ -155,7 +203,7 @@ output:
 stack: [99, 17]
 ---
 name: attached handler is nearer than a registered handler
-confidence: medium
+confidence: low
 commentary: |
   An explicit handler attached to an invocation overrides the matching
   lexical registration.
@@ -169,7 +217,7 @@ code: |
     ->id
     !$order-lookup-failure#(order_id: id)
   }>1
-  5 !lookup$!{<1 7 }>1
+  5 !lookup${<1 7 }>1
 output:
 stack: [7]
 ---
@@ -212,10 +260,10 @@ output:
 stack: [12]
 ---
 name: direct catch all attaches an explicit generic handler
-confidence: medium
+confidence: low
 commentary: |
-  $*!function is the proposed direct catch-all form: $* selects any
-  recoverable error at this invocation and !function supplies the handler.
+  $*function is the proposed direct catch-all form: $* selects any recoverable
+  error at this invocation and function supplies a callable handler.
 code: |
   {$order-lookup-failure<#(order_id:integer)}
   {recoverAny<1
@@ -226,7 +274,7 @@ code: |
     ->id
     !$order-lookup-failure#(order_id: id)
   }>1
-  13 !lookup$*!recoverAny
+  13 !lookup$*recoverAny
 output:
 stack: [13]
 ---
@@ -295,26 +343,26 @@ code: |
 output:
 stack: [null]
 ---
-name: successful construction does not evaluate its recovery
+name: successful construction does not evaluate its lazy recovery
 confidence: medium
 commentary: |
   A constructor recovery is lazy just like a call recovery. The missing
   handler must not be resolved after successful validation.
 code: |
   {#Order<#(number:integer)}
-  Order#(number: 42)$!missingHandler
+  Order#(number: 42)$missingHandler
 output:
 stack: [{"struct:Order": {number: 42}}]
 ---
 name: constructor recovery handler receives the structured validation error
-confidence: medium
+confidence: low
 commentary: |
   Callable constructor recovery receives the ordinary language error as its
   one private input. System error metadata remains available through the same
   fields used by call handlers.
 code: |
   {#Order<#(number:integer)}
-  Order#(number: "bad")$!{<1
+  Order#(number: "bad")${<1
     ->error
     error.type
   }>1
@@ -322,7 +370,7 @@ output:
 stack: ["argument-error"]
 ---
 name: constructor recovery handler can derive a replacement from context
-confidence: medium
+confidence: low
 commentary: |
   An operation-specific error may expose no typed user context yet. A handler
   can therefore use its lexical caller state independently of the failed seed
@@ -330,7 +378,7 @@ commentary: |
 code: |
   {#Order<#(number:integer)}
   7 ->fallbackNumber
-  Order#(number: "bad")$!{<1
+  Order#(number: "bad")${<1
     ->error
     Order#(number: fallbackNumber)
   }>1
@@ -338,13 +386,13 @@ output:
 stack: [{"struct:Order": {number: 7}}]
 ---
 name: constructor recovery must produce one replacement value
-confidence: medium
+confidence: low
 commentary: |
   Construction has one result. A handler that produces too many values cannot
   silently leak them beside the constructor result.
 code: |
   {#Order<#(number:integer)}
-  Order#(number: "bad")$!{<1 1 2 }>2
+  Order#(number: "bad")${<1 1 2 }>2
 error: type-error
 stack: []
 ---

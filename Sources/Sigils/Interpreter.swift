@@ -998,6 +998,14 @@ fileprivate struct Parser: Sendable {
                 )
                 return pendingRecoveryOutputs ?? .fixed(1)
             }
+            if failure.recoverable, position < characters.count, characters[position] == "~",
+               let recovery = try deferredRecoveryAfterDefault() {
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
             if failure.recoverable,
                let handler = localErrorHandler(for: failure.identifier, in: scopeID) {
                 try recover(
@@ -1724,15 +1732,46 @@ fileprivate struct Parser: Sendable {
         let value: Value
         if characters[position] == "!" {
             let range = try defaultCallRange()
-            guard needed else { return }
+            guard needed else {
+                if position < characters.count, characters[position] == "$" {
+                    _ = try errorRecoveryClause()
+                }
+                return
+            }
             value = try evaluateDefaultCall(range, output: &output)
         } else {
             let expression = try expressionOperand(depth: 0)
-            guard needed else { return }
+            guard needed else {
+                if position < characters.count, characters[position] == "$" {
+                    _ = try errorRecoveryClause()
+                }
+                return
+            }
             value = try evaluateExpression(expression)
         }
         _ = stack.popLast()
         stack.append(value)
+        if position < characters.count, characters[position] == "$" {
+            _ = try errorRecoveryClause()
+        }
+    }
+
+    mutating func deferredRecoveryAfterDefault() throws(LanguageError) -> ErrorRecovery? {
+        var probe = self
+        probe.position += 1
+        probe.skipWhitespace()
+        guard probe.position < probe.characters.count else { return nil }
+        if probe.characters[probe.position] == "!" {
+            _ = try probe.defaultCallRange()
+        } else {
+            _ = try probe.expressionOperand(depth: 0)
+        }
+        guard probe.position < probe.characters.count,
+              probe.characters[probe.position] == "$" else {
+            return nil
+        }
+        position = probe.position
+        return try errorRecoveryClause()
     }
 
     mutating func defaultCallRange() throws(LanguageError) -> Range<Int> {
@@ -2456,12 +2495,12 @@ fileprivate struct Parser: Sendable {
                             StructOption(
                                         name: "min", typeName: "integer", type: .integer,
                                         optional: false, defaultValue: nil, literalDefault: nil,
-                                        converter: nil
+                                        converter: nil, recovery: nil
                             ),
                             StructOption(
                                         name: "max", typeName: "integer", type: .integer,
                                         optional: false, defaultValue: nil, literalDefault: nil,
-                                        converter: nil
+                                        converter: nil, recovery: nil
                             ),
                         ]
                     )),
@@ -2957,7 +2996,7 @@ fileprivate struct Parser: Sendable {
             ShapeField(
                 name: $0.name, type: $0.type ?? .any, optional: $0.optional,
                 defaultValue: $0.defaultValue, literalDefault: $0.literalDefault,
-                converter: $0.converter
+                converter: $0.converter, recovery: $0.recovery
             )
         })
     }
@@ -3550,7 +3589,7 @@ fileprivate struct Parser: Sendable {
             fields.append(StructField(name: field.name, type: type, optional: field.optional,
                                       defaultValue: field.defaultValue,
                                       literalDefault: field.literalDefault,
-                                      converter: field.converter))
+                                      converter: field.converter, recovery: field.recovery))
         }
         let seedStart = position
         while position < characters.count, characters[position] != ";", characters[position] != "}" {
@@ -3642,7 +3681,8 @@ fileprivate struct Parser: Sendable {
             StructOption(
                 name: $0.name, typeName: $0.type.description, type: $0.type,
                 optional: $0.optional, defaultValue: $0.defaultValue,
-                literalDefault: $0.literalDefault, converter: $0.converter
+                literalDefault: $0.literalDefault, converter: $0.converter,
+                recovery: $0.recovery
             )
         }
     }
@@ -3684,7 +3724,7 @@ fileprivate struct Parser: Sendable {
             prepared.append(StructOption(
                 name: option.name, typeName: option.typeName, type: option.type,
                 optional: true, defaultValue: nil, literalDefault: value,
-                converter: option.converter
+                converter: option.converter, recovery: option.recovery
             ))
         }
         return prepared
@@ -3745,7 +3785,8 @@ fileprivate struct Parser: Sendable {
             fields.append(StructOption(
                 name: fieldName, typeName: typeName, type: type,
                 optional: optional, defaultValue: policies.defaultValue,
-                literalDefault: policies.literalDefault, converter: policies.converter
+                literalDefault: policies.literalDefault, converter: policies.converter,
+                recovery: policies.recovery
             ))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" { break }
@@ -3775,10 +3816,14 @@ fileprivate struct Parser: Sendable {
 
     mutating func parseHydrationPolicies()
         throws(LanguageError)
-        -> (defaultValue: FunctionBody?, literalDefault: Value?, converter: FunctionBody?) {
+        -> (
+            defaultValue: FunctionBody?, literalDefault: Value?,
+            converter: FunctionBody?, recovery: FunctionBody?
+        ) {
         var defaultValue: FunctionBody?
         var literalDefault: Value?
         var converter: FunctionBody?
+        var recovery: FunctionBody?
         skipWhitespace()
         if position < characters.count, characters[position] == "~" {
             position += 1
@@ -3808,22 +3853,56 @@ fileprivate struct Parser: Sendable {
                     throw error("Hydration converters require one output")
                 }
                 position += 1
-                converter = bodyWithInvocationPrefix(from: start, to: position)
+                let converterEnd = position
+                if position < characters.count, characters[position] == "$" {
+                    let recoveryStart = position
+                    while position < characters.count,
+                          characters[position] != ",",
+                          characters[position] != ")" {
+                        position += 1
+                    }
+                    recovery = body(from: recoveryStart, to: position)
+                }
+                converter = bodyWithInvocationPrefix(from: start, to: converterEnd)
             } else {
+                var recoveryStart: Int?
                 while position < characters.count,
                       characters[position] != ",",
                       characters[position] != ")" {
                     if characters[position].isWhitespace { break }
+                    if characters[position] == "$" {
+                        recoveryStart = position
+                        break
+                    }
                     position += 1
                 }
+                let converterEnd = recoveryStart ?? position
                 converter = FunctionBody(
-                    characters: ["!"] + Array(characters[start..<position]),
-                    locations: [locations[start]] + Array(locations[start..<position]),
+                    characters: ["!"] + Array(characters[start..<converterEnd]),
+                    locations: [locations[start]] + Array(locations[start..<converterEnd]),
                     base: importBase, sourceURL: sourceURL
                 )
+                if let recoveryStart {
+                    position = recoveryStart
+                    while position < characters.count,
+                          characters[position] != ",",
+                          characters[position] != ")" {
+                        position += 1
+                    }
+                    recovery = body(from: recoveryStart, to: position)
+                }
             }
         }
-        return (defaultValue, literalDefault, converter)
+        if recovery == nil, position < characters.count, characters[position] == "$" {
+            let recoveryStart = position
+            while position < characters.count,
+                  characters[position] != ",",
+                  characters[position] != ")" {
+                position += 1
+            }
+            recovery = body(from: recoveryStart, to: position)
+        }
+        return (defaultValue, literalDefault, converter, recovery)
     }
 
     func body(from start: Int, to end: Int) -> FunctionBody {
@@ -4083,10 +4162,16 @@ fileprivate struct Parser: Sendable {
                     value = try parser.structDefaultValue()
                     context = parser.context
                     output += parser.pendingOutput
-                } catch {
+                } catch let failure {
                     context = parser.context
                     output += parser.pendingOutput
-                    throw error
+                    guard let recovery = option.recovery else { throw failure }
+                    value = try runHydrationRecovery(
+                        recovery, failure: failure, captured: function.captured,
+                        parentScope: function.parentScope,
+                        field: "\(owner.lowercased()) option \(option.name)",
+                        output: &output
+                    )
                 }
             } else if option.optional {
                 throw error("\(owner) option \(option.name) was not initialized",
@@ -4101,7 +4186,7 @@ fileprivate struct Parser: Sendable {
                         converter, input: value, captured: function.captured,
                         parentScope: function.parentScope,
                         field: "\(owner.lowercased()) option \(option.name)",
-                        output: &output
+                        recovery: option.recovery, output: &output
                     )
                 }
                 guard type.accepts(value) else {
@@ -4181,7 +4266,8 @@ fileprivate struct Parser: Sendable {
                     value = try runHydrationConverter(
                         converter, input: value, captured: definition.captured,
                         parentScope: definition.parentScope,
-                        field: "\(definition.name).\(field.name)", output: &output
+                        field: "\(definition.name).\(field.name)",
+                        recovery: field.recovery, output: &output
                     )
                 }
                 suppliedFields[.string(field.name)] = try prepareFieldValue(
@@ -4234,8 +4320,17 @@ fileprivate struct Parser: Sendable {
                     value, as: field.type, description: "\(definition.name).\(field.name)",
                     code: .typeError, output: &output
                 )
-            } catch {
-                throw error
+            } catch let failure {
+                guard let recovery = field.recovery else { throw failure }
+                let value = try runHydrationRecovery(
+                    recovery, failure: failure, captured: definition.captured,
+                    parentScope: definition.parentScope,
+                    field: "\(definition.name).\(field.name)", output: &output
+                )
+                seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
+                    value, as: field.type, description: "\(definition.name).\(field.name)",
+                    code: .typeError, output: &output
+                )
             }
         }
         while let next = seed.nextPosition {
@@ -4260,13 +4355,55 @@ fileprivate struct Parser: Sendable {
 
     mutating func runHydrationConverter(
         _ converter: FunctionBody, input: Value, captured: [String: Value],
+        parentScope: Int, field: String, recovery: FunctionBody? = nil,
+        output: inout String
+    ) throws(LanguageError) -> Value {
+        do {
+            return try runHydrationBody(
+                converter, initial: [input], captured: captured,
+                parentScope: parentScope,
+                field: field, output: &output
+            )
+        } catch let failure {
+            guard let recovery, failure.recoverable else { throw failure }
+            return try runHydrationRecovery(
+                recovery, failure: failure, captured: captured,
+                parentScope: parentScope, field: field, output: &output
+            )
+        }
+    }
+
+    mutating func runHydrationRecovery(
+        _ recovery: FunctionBody, failure: LanguageError, captured: [String: Value],
         parentScope: Int, field: String, output: inout String
     ) throws(LanguageError) -> Value {
-        return try runHydrationBody(
-            converter, initial: [input], captured: captured,
-            parentScope: parentScope,
-            field: field, output: &output
+        let bindings = captured.filter { _, value in
+            switch value {
+            case .module, .function, .errorType, .structType, .type, .shape:
+                return true
+            default:
+                return false
+            }
+        }
+        let local = context.makeScope(bindings: bindings, parent: parentScope)
+        var parser = Parser(
+            body: recovery, stack: EvaluationStack([]), context: context,
+            scopeID: local, debugging: debugging
         )
+        parser.pendingRecoveryStack = []
+        parser.pendingRecoveryOutputs = .fixed(1)
+        defer {
+            context = parser.context
+            output += parser.pendingOutput
+        }
+        let clause = try parser.errorRecoveryClause()
+        try parser.recover(
+            from: failure, using: clause, outputs: .fixed(1), output: &output
+        )
+        guard parser.stack.values.count == 1 else {
+            throw error("\(field) recovery must return exactly one value", code: .typeError)
+        }
+        return parser.stack.values[0]
     }
 
     mutating func runHydrationBody(
@@ -4275,7 +4412,7 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) -> Value {
         let bindings = captured.filter { _, value in
             switch value {
-            case .module, .function, .structType, .type, .shape:
+            case .module, .function, .structType, .errorType, .type, .shape:
                 return true
             default:
                 return false
@@ -4468,7 +4605,7 @@ fileprivate struct Parser: Sendable {
             context: ShapeValue(fields: contract.map {
                 ShapeField(
                     name: $0.name, type: $0.type ?? .any, optional: false,
-                    defaultValue: nil, literalDefault: nil, converter: nil
+                    defaultValue: nil, literalDefault: nil, converter: nil, recovery: nil
                 )
             })
         )

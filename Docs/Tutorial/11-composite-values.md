@@ -105,6 +105,25 @@ optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
 
+An individual shape field can compose an input fallback, converter, converter
+result fallback, and policy-wide error recovery:
+
+```sigils
+#<(
+  number:integer
+    ~0
+    %numbers:parse
+    ~-1
+    $-2
+)
+```
+
+The first `~0` supplies a missing or null input before conversion. `%`
+converts a present wrong-type value. The second `~-1` replaces a `.null`
+converter result. The terminal `$-2` recovers any thrown failure from the
+complete hydration policy, including an input fallback thunk or converter
+failure. The recovered value still has to satisfy `integer`.
+
 ## Structs
 
 A struct names a field contract and can prepare omitted inputs in a seed:

@@ -82,6 +82,7 @@ internal struct ShapeField: Hashable, Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructField: Sendable {
@@ -91,6 +92,7 @@ internal struct StructField: Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructOption: Sendable {
@@ -101,6 +103,7 @@ internal struct StructOption: Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructMethod: Sendable {

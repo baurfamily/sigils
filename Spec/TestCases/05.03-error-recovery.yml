@@ -80,7 +80,7 @@ output:
 stack: [7]
 ---
 name: a wrapper can deliberately recover with a callable value
-confidence: low
+confidence: medium
 commentary: |
   The outer recovery callable receives the error and is invoked once. Its
   returned function is the replacement value and is not recursively invoked.
@@ -96,7 +96,7 @@ output:
 stack: [9]
 ---
 name: explicit handler receives the structured error
-confidence: low
+confidence: medium
 commentary: |
   A callable handler receives one private input: the error value. The raised
   error's declared payload is available below error.context.
@@ -132,7 +132,7 @@ output:
 stack: [0, 8]
 ---
 name: handler output satisfies the failed call contract
-confidence: low
+confidence: medium
 commentary: |
   The handler's outputs replace the failed invocation's outputs exactly.
   Here two contracted outputs are supplied by the handler.
@@ -203,7 +203,7 @@ output:
 stack: [99, 17]
 ---
 name: attached handler is nearer than a registered handler
-confidence: low
+confidence: medium
 commentary: |
   An explicit handler attached to an invocation overrides the matching
   lexical registration.
@@ -260,7 +260,7 @@ output:
 stack: [12]
 ---
 name: direct catch all attaches an explicit generic handler
-confidence: low
+confidence: medium
 commentary: |
   $*function is the proposed direct catch-all form: $* selects any recoverable
   error at this invocation and function supplies a callable handler.
@@ -355,7 +355,7 @@ output:
 stack: [{"struct:Order": {number: 42}}]
 ---
 name: constructor recovery handler receives the structured validation error
-confidence: low
+confidence: medium
 commentary: |
   Callable constructor recovery receives the ordinary language error as its
   one private input. System error metadata remains available through the same
@@ -370,7 +370,7 @@ output:
 stack: ["argument-error"]
 ---
 name: constructor recovery handler can derive a replacement from context
-confidence: low
+confidence: medium
 commentary: |
   An operation-specific error may expose no typed user context yet. A handler
   can therefore use its lexical caller state independently of the failed seed
@@ -386,7 +386,7 @@ output:
 stack: [{"struct:Order": {number: 7}}]
 ---
 name: constructor recovery must produce one replacement value
-confidence: low
+confidence: medium
 commentary: |
   Construction has one result. A handler that produces too many values cannot
   silently leak them beside the constructor result.

@@ -236,7 +236,7 @@ output:
 stack: [{"struct:Person": {name: "initial"}}]
 ---
 name: a named callable shape fallback is invoked implicitly
-confidence: low
+confidence: medium
 code: |
   {<0 42 }>1 ->fallback
   #<(number:integer~fallback) ->NumberFields

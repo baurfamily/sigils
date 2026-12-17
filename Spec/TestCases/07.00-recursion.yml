@@ -1,9 +1,8 @@
 # !! invokes the innermost active function by identity with fresh locals.
 # Ordinary names retain snapshot/local and explicit live parent/root lookup.
 # Self calls reuse normal input/output contracts; |!! selects segment inputs.
-# ~!! eagerly invokes the current function when read. Wrapping as ~{ !! }
-# preserves lazy fallback evaluation; either invocation remains isolated and
-# does not inherit caller inputs.
+# ~!! eagerly invokes the current function when read. Its invocation remains
+# isolated and does not inherit caller inputs.
 # Re-entry is bounded before input transfer; existing failure ownership remains.
 ---
 name: self invocation outside a function fails without consuming values
@@ -20,21 +19,14 @@ code: |
 error: invalid-context
 stack: [99, 1, 2]
 ---
-name: a needed self fallback outside a function preserves caller values
+name: an eager self fallback outside a function preserves caller values
 confidence: low
 code: |
-  99 .null ~{ !! }
+  99 .null ~!!
 error: invalid-context
 stack: [99, null]
 ---
-name: an unused lazy self fallback needs no active function
-confidence: high
-code: |
-  5 ~{ !! }
-output:
-stack: [5]
----
-name: an eager self fallback resolves even when the value is present
+name: an unused eager self fallback still needs an active function
 confidence: low
 code: |
   5 ~!!
@@ -239,14 +231,14 @@ code: |
 error: type-error
 stack: [99]
 ---
-name: a self fallback computes lazily using the current function
+name: a self fallback can invoke the current function eagerly
 confidence: low
 code: |
   0 ->calls
   {choose<0
     :calls 1 + ->:calls
     :calls ->iteration
-    (? [iteration == 1] .null ~{ !! })
+    (? [iteration == 1] .null ~!!)
     (? [iteration > 1] 7)
   }>1
   99 .null ~choose calls
@@ -256,7 +248,7 @@ stack: [99, 7, 2]
 name: a self fallback cannot borrow required inputs from its caller
 confidence: low
 code: |
-  {needs<1 .null ~{ !! } }>1
+  {needs<1 .null ~!! }>1
   99 1 !needs
 error: stack-underflow
 stack: [99]

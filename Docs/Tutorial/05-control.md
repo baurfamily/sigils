@@ -168,6 +168,38 @@ zero, `.false`, `""`, or an empty array.
 Fallbacks are lazy:
 
 ```sigils
+{makeDefault<0 7 }>1
+.null ~makeDefault
+5 ~missing
+```
+
+The right operand is evaluated only when the left side needs a replacement.
+If it produces a callable, that callable runs once on an isolated empty stack.
+Non-callable values are used directly. A direct anonymous function uses the
+same rule:
+
+```sigils
+.null ~{ 7 }
+```
+
+To keep a callable as the replacement value, wrap it in a callable whose
+result is the desired function. The returned callable is not invoked again:
+
+```sigils
+{defaultAction<0 "ready" }>1
+.null ~{ defaultAction } ->action
+!action !print
+```
+
+Prefixing the fallback operand with `!` requests an immediate invocation:
+
+```sigils
+5 ~!prepareDefault
+```
+
+`prepareDefault` runs when the instruction reaches it, before `~` decides
+whether `5` needs replacing. Its result becomes the fallback value. This
+eager interpretation is currently experimental.
 
 ## `$` recovers from failure
 
@@ -182,7 +214,7 @@ The replacement is lazy and is used only if the call fails. A callable
 recovery receives the structured error as its one private input:
 
 ```sigils
-value !lookup$!{<1
+value !lookup${<1
   ->error
   error.context.value
 }>1
@@ -202,7 +234,7 @@ If record validation or the struct seed fails, the constructor produces `.null`
 instead. A callable constructor recovery works the same way:
 
 ```sigils
-Order#match.named$!{<1
+Order#match.named${<1
   ->error
   error.type
 }>1
@@ -240,11 +272,20 @@ registered handler. Registrations are scoped to the environment where they
 are written; an imported rune does not register its handlers in the importer
 automatically.
 
-For handler types and failure details, see
-[05.03 error recovery](../../Spec/TestCases/05.03-error-recovery.yml).sigils
-.null ~!makeDefault
-5 ~!{ "not called" !print 99 }
+As with `~`, a named callable operand is resolved and invoked only after a
+failure:
+
+```sigils
+value !lookup$recover
 ```
+
+`$!prepareRecovery` invokes eagerly when read and attaches its result as the
+raw recovery value. This differs from `$recover`, which receives the
+structured error only if the operation fails. The eager behavior remains
+experimental.
+
+For handler types and failure details, see
+[05.03 error recovery](../../Spec/TestCases/05.03-error-recovery.yml).
 
 ## Try it
 

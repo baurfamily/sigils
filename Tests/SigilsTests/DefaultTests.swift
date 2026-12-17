@@ -4,7 +4,6 @@ import Testing
 
 @Test(arguments: [
     "missing", ":missing", "::missing", ".missing",
-    "!missing", "!:missing", "!::missing", "!{ !missing }",
 ])
 func unusedDefaultsDoNotResolveNamesOrRunCalls(fallback: String) throws {
     var interpreter = Interpreter()
@@ -12,6 +11,15 @@ func unusedDefaultsDoNotResolveNamesOrRunCalls(fallback: String) throws {
     let result = interpreter.evaluate("~\(fallback)")
     #expect(result.error == nil)
     #expect(result.output.isEmpty)
+    #expect(interpreter.stack == [.number(5)])
+}
+
+@Test(arguments: ["!missing", "!:missing", "!::missing", "!{ !missing }"])
+func eagerDefaultsResolveAndRunCallsEvenWhenUnused(fallback: String) throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("5")
+    let result = interpreter.evaluate("~\(fallback)")
+    #expect(result.error != nil)
     #expect(interpreter.stack == [.number(5)])
 }
 
@@ -41,7 +49,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
     let inputs = body == "!missing" ? "" : "<0"
     let outputs = body == "!missing" ? "" : ">2"
     let result = interpreter.evaluate("""
-    ~!{\(inputs)
+    ~{\(inputs)
       1 ->:changed
       "before" !print
       \(body)
@@ -58,7 +66,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
 @Test func unannotatedDefaultsDiscardLeftoversWithoutLosingReturnedClosures() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("""
-    99 .null ~!{
+    99 .null ~{
       10 ->count
       "discarded"
       | 1 2 |<
@@ -73,7 +81,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
 @Test func computedDefaultsPreserveEmptyBoundariesAcrossSubmissions() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("99 |")
-    _ = try interpreter.execute("~!{<0 7 }>1")
+    _ = try interpreter.execute("~{<0 7 }>1")
     #expect(interpreter.stack == [.number(99), .boundary, .number(7)])
     _ = try interpreter.execute("|<")
     #expect(interpreter.stack == [.number(99), .array([.number(7)])])
@@ -89,7 +97,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
       }>1
     }>1
     10 !make ->fallback
-    .null ~!fallback ->counter
+    .null ~fallback ->counter
     """)
     _ = try interpreter.execute("!counter !counter")
     #expect(interpreter.stack == [.number(11), .number(12)])
@@ -105,7 +113,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
 
 @Test func computedDefaultsPreserveConditionalCallableProvenance() throws {
     var interpreter = Interpreter()
-    _ = try interpreter.execute("99 !(? .true .null ~!{<0 { 7 } }>1)")
+    _ = try interpreter.execute("99 !(? .true .null ~{<0 { 7 } }>1)")
     #expect(interpreter.stack == [.number(99), .number(7)])
 }
 
@@ -113,7 +121,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("{ 123 }")
     let before = interpreter.stack
-    #expect(interpreter.evaluate("!(? .true ~!missing)").error?.code == .typeError)
+    #expect(interpreter.evaluate("!(? .true ~missing)").error?.code == .typeError)
     #expect(interpreter.stack == before)
 }
 
@@ -126,7 +134,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
 @Test func steppingOverAComputedDefaultEvaluatesItOnce() {
     var session = ExecutionSession(source: """
     99 .null
-    ~!{<0 "compute" !print 7 }>1
+    ~{<0 "compute" !print 7 }>1
     10 +
     """)
     while session.nextLocation?.line == 1 { _ = session.step() }
@@ -142,7 +150,7 @@ func defaultFailuresPreserveCallerStateAndEarlierEffects(body: String) throws {
 @Test(arguments: [16, 17, 160])
 func computedDefaultNestingIsBoundedAndRecoversAfterFailure(depth: Int) {
     var interpreter = Interpreter()
-    let source = String(repeating: "~!{ ", count: depth) + "7"
+    let source = String(repeating: "~{ ", count: depth) + "7"
         + String(repeating: " }", count: depth)
     let result = interpreter.evaluate(source)
     if depth == 16 {

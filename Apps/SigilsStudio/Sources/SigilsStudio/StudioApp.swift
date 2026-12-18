@@ -1355,40 +1355,74 @@ private struct TestNavigator: View {
 private struct TestNavigatorRow: View {
     @ObservedObject var workspace: WorkspaceModel
     let test: ProjectTestCase
+    @State private var showingDetail = false
 
     var body: some View {
-        Button {
-            workspace.openProjectTest(test)
-        } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: statusSymbol)
-                    .foregroundStyle(statusColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(test.name)
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                workspace.openProjectTest(test)
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: statusSymbol)
+                        .foregroundStyle(statusColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(test.name)
+                                .lineLimit(1)
+                            if test.lowConfidence {
+                                Text("LOW")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(test.url.lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        if test.lowConfidence {
-                            Text("LOW")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                        if let detail = test.detail {
+                            Text(detail)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    Text(test.url.lastPathComponent)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if let detail = test.detail {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
+                    .layoutPriority(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            if let detail = test.detail {
+                Button {
+                    showingDetail.toggle()
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Show full test failure")
+                .popover(isPresented: $showingDetail, arrowEdge: .trailing) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(test.name)
+                            .font(.headline)
+                        Text(test.url.lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ScrollView {
+                            Text(detail)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(width: 520, height: 220)
+                    }
+                    .padding()
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var statusSymbol: String {

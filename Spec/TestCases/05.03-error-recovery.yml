@@ -55,6 +55,25 @@ code: |
 output:
 stack: [99, 0]
 ---
+name: whitespace may precede attached recovery sigil
+confidence: low
+commentary: |
+  The `$` clause is postfix metadata for the call. Its left side may be spaced,
+  but `$` remains contiguous with the recovery operand.
+code: |
+  &:numbers
+  99 "not a number" !numbers:parse $0
+output:
+stack: [99, 0]
+---
+name: recovery operand cannot be detached on the right
+confidence: low
+code: |
+  &:numbers
+  "not a number" !numbers:parse $ 0
+error: syntax-error
+stack: ["not a number"]
+---
 name: successful operation does not evaluate its lazy recovery
 confidence: medium
 commentary: |
@@ -373,6 +392,27 @@ code: |
   !needsInput
 output:
 stack: [5]
+---
+name: registration chain cannot separate error identity from percent
+confidence: low
+commentary: |
+  Handler registration is the contiguous-chain exception. Whitespace between
+  the registered identity and % breaks the registration syntax.
+code: |
+  {needsInput<1 }>1
+  $stack-underflow %5
+  !needsInput
+error: syntax-error
+stack: []
+---
+name: registration chain cannot separate percent from handler
+confidence: low
+code: |
+  {needsInput<1 }>1
+  $stack-underflow% 5
+  !needsInput
+error: syntax-error
+stack: []
 ---
 name: scoped handler recovers the failed invocation and continues the block
 confidence: medium

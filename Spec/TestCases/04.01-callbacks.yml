@@ -23,6 +23,28 @@ code: |
 output:
 stack: [99, 10]
 ---
+name: whitespace may precede an attached callback sigil
+confidence: low
+commentary: |
+  Callback attachment is postfix: whitespace may separate the completed call
+  from %, but % remains contiguous with its named or anonymous operand.
+code: |
+  {double<1 2 * }>1
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply %double
+output:
+stack: [10]
+---
+name: callback operand cannot be detached on the right
+confidence: low
+code: |
+  {double<1 2 * }>1
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply % double
+output:
+error: type-error
+stack: [5]
+---
 name: named callback may omit its contextual signature
 confidence: low
 commentary: |

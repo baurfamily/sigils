@@ -50,6 +50,13 @@ public struct TypeEntry: Sendable {
     public let members: [String]
 }
 
+public struct ScriptWarning: Sendable {
+    public let message: String
+    public let url: URL?
+    public let line: Int
+    public let column: Int
+}
+
 public struct ScriptRun: Sendable {
     public let stack: [StackEntry]
     public let bindings: [BindingEntry]
@@ -61,6 +68,8 @@ public struct ScriptRun: Sendable {
     public let diagnosticLine: Int?
     public let diagnosticColumn: Int?
     public let notices: String
+    public let warnings: String
+    public let warningEntries: [ScriptWarning]
 
     public static func execute(
         _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
@@ -79,13 +88,14 @@ public struct ScriptRun: Sendable {
         return snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             standardError: result.standardError, diagnostic: result.error?.description,
-            notices: result.diagnostics
+            notices: result.diagnostics, handledErrors: result.handledErrors
         )
     }
 
     public static func snapshot(
         stack: [Value], bindings: [String: Value] = [:],
         output: String, standardError: String = "", diagnostic: String?, notices: String = "",
+        warnings: String = "", handledErrors: [LanguageError] = [],
         completeOutput: String = "", completeStandardError: String = "",
         diagnosticURL: URL? = nil, diagnosticLine: Int? = nil, diagnosticColumn: Int? = nil
     ) -> ScriptRun {
@@ -214,7 +224,18 @@ public struct ScriptRun: Sendable {
             stack: entries, bindings: bindingEntries, types: types,
             output: completeOutput + output, standardError: completeStandardError + standardError,
             diagnostic: diagnostic, diagnosticURL: diagnosticURL,
-            diagnosticLine: diagnosticLine, diagnosticColumn: diagnosticColumn, notices: notices
+            diagnosticLine: diagnosticLine, diagnosticColumn: diagnosticColumn, notices: notices,
+            warnings: warnings.isEmpty
+                ? handledErrors.map { "warning: \($0.description)\n" }.joined()
+                : warnings,
+            warningEntries: handledErrors.map {
+                ScriptWarning(
+                    message: $0.description,
+                    url: $0.sourceURL,
+                    line: $0.line,
+                    column: $0.column
+                )
+            }
         )
     }
 

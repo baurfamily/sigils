@@ -200,4 +200,42 @@ import Foundation
     #expect(run.diagnostic == nil)
     #expect(run.output.isEmpty)
     #expect(run.notices.contains("library output"))
+    #expect(run.warnings.isEmpty)
+}
+
+@Test func handledErrorsAreReturnedAsWarnings() {
+    let run = ScriptRun.execute(
+        "&:numbers\n\"not a number\" !numbers:parse$0"
+    )
+    #expect(run.diagnostic == nil)
+    #expect(run.stack.map(\.text) == ["0"])
+    #expect(run.warnings.contains("warning: 2:16: argument-error:"))
+    #expect(run.warningEntries.count == 1)
+    #expect(run.warningEntries.first?.line == 2)
+    #expect(run.warningEntries.first?.column == 16)
+}
+
+@Test func handledWarningsRetainTheirSourceLocation() async {
+    let sourceURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("warning-source.rune")
+    let runtime = StudioRuntime(
+        importRoot: sourceURL.deletingLastPathComponent(),
+        sourceURL: sourceURL
+    )
+    let run = await runtime.run(
+        "&:numbers\n\"not a number\" !numbers:parse$0"
+    )
+    #expect(run.warningEntries.count == 1)
+    #expect(run.warningEntries.first?.url == sourceURL)
+    #expect(run.warningEntries.first?.line == 2)
+    #expect(run.warningEntries.first?.column == 16)
+}
+
+@Test func successfulOperationsDoNotProduceWarnings() {
+    let run = ScriptRun.execute(
+        "&:numbers\n\"42\" !numbers:parse$0"
+    )
+    #expect(run.diagnostic == nil)
+    #expect(run.stack.map(\.text) == ["42"])
+    #expect(run.warnings.isEmpty)
 }

@@ -13,7 +13,8 @@ public struct DebugRun: Sendable {
     public var result: ScriptRun {
         .snapshot(
             stack: session.stack, bindings: session.variables, output: session.output,
-            diagnostic: session.error?.description, notices: session.diagnostics
+            diagnostic: session.error?.description, notices: session.diagnostics,
+            warnings: session.warnings, handledErrors: session.handledErrors
         )
     }
 
@@ -72,7 +73,8 @@ public actor StudioDebugSession {
                 stack: snapshot.stack,
                 bindings: snapshot.variables,
                 output: snapshot.output,
-                diagnostic: snapshot.error?.description
+                diagnostic: snapshot.error?.description,
+                handledErrors: snapshot.handledErrors
             ),
             nextLine: snapshot.location?.line,
             failureLine: snapshot.error.map(\.line),
@@ -128,7 +130,9 @@ public actor StudioDebugSession {
             output: result.output,
             standardError: result.standardError,
             diagnostic: result.error?.description,
-            notices: result.diagnostics
+            notices: result.diagnostics,
+            warnings: result.warnings,
+            handledErrors: result.handledErrors
         )
     }
 }

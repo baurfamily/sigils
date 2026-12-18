@@ -766,6 +766,26 @@ struct WorkspaceView: View {
                                 if !result.notices.isEmpty {
                                     Text(result.notices).foregroundStyle(.secondary)
                                 }
+                                if !result.warningEntries.isEmpty {
+                                    ForEach(Array(result.warningEntries.enumerated()), id: \.offset) { _, warning in
+                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                            Text("warning: \(warning.message)")
+                                                .textSelection(.enabled)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                            if warning.url != nil {
+                                                Button {
+                                                    workspace.navigateToDiagnostic(warning)
+                                                } label: {
+                                                    Image(systemName: "arrow.up.forward.app")
+                                                }
+                                                .buttonStyle(.borderless)
+                                                .help("Open warning location")
+                                            }
+                                        }
+                                        .foregroundStyle(.orange)
+                                    }
+                                }
                                 if !result.standardError.isEmpty {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
@@ -790,6 +810,7 @@ struct WorkspaceView: View {
                                 if result.output.isEmpty,
                                    result.standardError.isEmpty,
                                    result.notices.isEmpty,
+                                   result.warnings.isEmpty,
                                    result.diagnostic == nil {
                                     EmptyInspectorText("No output")
                                 }

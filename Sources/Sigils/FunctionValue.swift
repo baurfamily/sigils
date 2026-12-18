@@ -126,6 +126,8 @@ internal struct FunctionContext: Sendable {
     var activeLoads: [String] = []
     /// Non-fatal channel: import-time library output diverts here.
     var diagnostics = ""
+    /// Recoverable errors that were successfully handled during this execution.
+    var handledErrors: [LanguageError] = []
     var standardIO = StandardIOState()
 
     mutating func makeScope(bindings: [String: Value], parent: Int?) -> Int {

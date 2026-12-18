@@ -63,8 +63,15 @@ confidence: high
 code: |
   5 ?-> x
 error: missing-attached-destination
-stack:
-  - 5
+stack: [5]
+---
+name: peek destination cannot cross a newline
+confidence: high
+code: |
+  5 ?->
+  x
+error: missing-attached-destination
+stack: [5]
 ---
 name: a peek cannot store into an attached field path
 confidence: medium

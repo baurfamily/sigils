@@ -182,6 +182,11 @@ same rule:
 .null ~{ 7 }
 ```
 
+Attachment follows the same postfix pattern as callbacks and storage:
+whitespace may appear before `~`, but not between `~` and its right operand.
+Thus `value ~fallback` is valid, while `value ~ fallback` is not. Newlines do
+not relax that RHS attachment rule.
+
 To keep a callable as the replacement value, wrap it in a callable whose
 result is the desired function. The returned callable is not invoked again:
 
@@ -240,8 +245,11 @@ Order#match.named${<1
 }>1
 ```
 
-Keep `$` attached to the construction expression. Whitespace starts a new
-instruction, so `Order#record $ .null` is not constructor recovery.
+Recovery follows the same attachment pattern. Whitespace may appear before `$`,
+but `$` must be contiguous with its recovery operand. For example,
+`!lookup $recover` is attached recovery, while `!lookup $ recover` is not.
+Keeping the full clause attached is what makes the preceding `$` a recovery
+suffix rather than a later registration.
 
 Custom errors declare the shape of their writable context:
 
@@ -268,7 +276,10 @@ $stack-underflow%5
 ```
 
 A registration accepts either a callable or one raw replacement value. Callable
-handlers receive the error; literal handlers ignore it.
+handlers receive the error; literal handlers ignore it. Registration is the
+intentional attachment exception: `$type%handler` is a single contiguous chain.
+Whitespace may occur before `$type`, but not between `$type`, `%`, and the
+handler token.
 
 Use an attached recovery boundary to make registrations temporary:
 

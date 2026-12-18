@@ -249,6 +249,16 @@ The call-site `%` stays attached:
 5 !apply%{<1 3 * }>1
 ```
 
+Callback attachment follows the language-wide postfix rule. Whitespace may
+separate the call from `%`, but `%` must be contiguous with its callable:
+
+```sigils
+5 !apply %namedCallback
+```
+
+Here `%namedCallback` attaches to the preceding call. `!apply % namedCallback`
+does not; the detached `%` is modulo syntax.
+
 Callbacks are not ordinary stack inputs at the call site. The declaration
 `%operation<1>1` says `apply` requires a callback named `operation` whose
 contract is one input and one output. Missing, extra, non-callable, or

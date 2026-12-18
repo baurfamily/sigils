@@ -1,5 +1,7 @@
 # ^ exposes a sequence value. Bare ^ materializes its components; ^@index
-# selects one component without exposing an intermediate sequence.
+# selects one component without exposing an intermediate sequence. Positive
+# whole numbers materialize 0 through N-1. Records materialize ordered
+# key/value tuples using source entry order.
 ---
 name: bare sequence access decomposes a string from left to right
 confidence: high
@@ -31,6 +33,69 @@ code: |
   99 ""^
 output:
 stack: [99, []]
+---
+name: bare sequence access materializes a positive whole number
+confidence: low
+commentary: |
+  A count is treated as a zero-based sequence of length N. This aligns generated
+  values with ^@ and all other existing sequence coordinates.
+code: |
+  5^
+output:
+stack: [[0, 1, 2, 3, 4]]
+---
+name: sequence access accepts zero as an empty count
+confidence: low
+code: |
+  0^
+output:
+stack: [[]]
+---
+name: negative sequence counts are rejected without consumption
+confidence: low
+code: |
+  99 -5^
+error: type-error
+stack: [99, -5]
+---
+name: fractional sequence count is rejected without consumption
+confidence: low
+code: |
+  99 1.5^
+error: type-error
+stack: [99, 1.5]
+---
+name: bare sequence access materializes record entries
+confidence: low
+commentary: |
+  Each record entry becomes an immutable two-element tuple. Source insertion
+  order determines array order; bare ^ does not sort by key.
+code: |
+  #(foo: 1, bar: 2)^
+output:
+stack: [[{tuple: ["foo", 1]}, {tuple: ["bar", 2]}]]
+---
+name: record sequence access preserves general key types
+confidence: low
+code: |
+  #((1, 2): "point", "name": "Ada")^
+output:
+stack: [[{tuple: [{tuple: [1, 2]}, "point"]}, {tuple: ["name", "Ada"]}]]
+---
+name: generated count supports direct indexing
+confidence: low
+code: |
+  5^@0
+  5^@4
+output:
+stack: [0, 4]
+---
+name: generated count composes with a collection loop
+confidence: low
+code: |
+  5^ (1 +)>|
+output:
+stack: [[1, 2, 3, 4, 5]]
 ---
 name: bare sequence access on an array preserves its elements
 confidence: high
@@ -167,16 +232,16 @@ code: |
 error: syntax-error
 stack: [99, "abc"]
 ---
-name: bare sequence access rejects nonsequence values without consuming them
+name: bare sequence access rejects other scalar values without consuming them
 confidence: high
 commentary: |
-  The initial operation supports strings and arrays. Numbers, booleans, null,
-  functions, modules, and other future scalar values report type-error rather
-  than silently converting to a single-element array.
+  Count numbers are sequences, but booleans, null, functions, modules, and
+  other scalar values still report type-error rather than silently converting
+  to a single-element array.
 code: |
-  99 42^
+  99 .true^
 error: type-error
-stack: [99, 42]
+stack: [99, true]
 ---
 name: indexed sequence access rejects nonsequence values without consuming them
 confidence: high

@@ -8,10 +8,13 @@
 # and the default operator selects that output only if the left side needs it.
 # Ordinary variable lookup is unchanged: name~fallback equals name ~fallback.
 # Bracketed fallbacks reuse ordinary expression syntax and evaluate only if needed.
-# Unannotated invocations select the top ordinary value and discard private
-# leftovers; explicit declarations must return exactly one value. Empty results
-# underflow. Failures preserve caller values; prior output and binding writes
-# survive.
+# Callable operands infer the default contract <0>1. Either or both signature
+# annotations may be omitted on an anonymous callable attached to ~ or ~!;
+# explicit annotations remain strict. Named callables must still be either fully
+# annotated or fully unannotated.
+# The ~ sigil attaches to its right-hand operand. Whitespace may precede ~ in
+# postfix position, but not separate ~ from the fallback token or opener.
+# Failures preserve caller values; prior output and binding writes survive.
 ---
 name: an empty stack receives a literal default
 confidence: high
@@ -33,6 +36,40 @@ code: |
   99 5 ~8
 output:
 stack: [99, 5]
+---
+name: default operand must be attached to tilde
+confidence: low
+commentary: |
+  A space after ~ does not form a fallback. The tilde is recognized without an
+  attached operand and reports syntax before reading the following value.
+code: |
+  .null ~ 8
+error: syntax-error
+stack: [null]
+---
+name: whitespace before tilde remains ordinary postfix spacing
+confidence: low
+code: |
+  99 .null
+  ~8
+output:
+stack: [99, 8]
+---
+name: default operand cannot cross a newline
+confidence: low
+code: |
+  .null ~
+  8
+error: syntax-error
+stack: [null]
+---
+name: eager fallback call must be attached to tilde
+confidence: low
+code: |
+  {makeDefault<0 7 }>1
+  .null ~ !makeDefault
+error: syntax-error
+stack: [null]
 ---
 name: zero false and empty strings or arrays are present values
 confidence: high
@@ -236,22 +273,43 @@ code: |
 error: stack-underflow
 stack: [99, null]
 ---
-name: an unannotated fallback selects its top value and discards leftovers
-confidence: medium
+name: an unannotated fallback infers zero inputs and one output
+confidence: low
+code: |
+  99 .null ~{ 7 }
+output:
+stack: [99, 7]
+---
+name: an unannotated fallback uses ordinary one-output selection
+confidence: low
 code: |
   99 .null ~{ 7 8 }
 output:
 stack: [99, 8]
 ---
+name: fallback may specify only its input signature
+confidence: low
+code: |
+  99 .null ~{<0 7 }
+output:
+stack: [99, 7]
+---
+name: fallback may specify only its output signature
+confidence: low
+code: |
+  99 .null ~{ 7 }>1
+output:
+stack: [99, 7]
+---
 name: explicit multiple-result declarations still fail without partial return
-confidence: medium
+confidence: low
 code: |
   99 .null ~{<0 7 8 }>2
 error: type-error
 stack: [99, null]
 ---
-name: named unannotated fallbacks also select their top value
-confidence: medium
+name: named unannotated fallbacks infer exactly one output
+confidence: low
 code: |
   {makeDefault 7 8 }
   99 .null ~makeDefault
@@ -320,12 +378,12 @@ code: |
 error: syntax-error
 stack: [5]
 ---
-name: eager default calls do not change shared function annotation syntax
+name: eager default calls accept a contextual output annotation
 confidence: low
 code: |
   99 .null ~!{ 7 }>1
-error: syntax-error
-stack: [99, null]
+output:
+stack: [99, 7]
 ---
 name: bracketed arithmetic fallbacks compute a starting value from bindings
 confidence: high

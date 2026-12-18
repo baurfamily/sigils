@@ -11,8 +11,7 @@
 # Callable operands infer the default contract <0>1. Either or both signature
 # annotations may be omitted on an anonymous callable attached to ~ or ~!;
 # explicit annotations remain strict. Named callables must still be either fully
-# annotated or fully unannotated. Empty or multiple results fail rather than
-# selecting an arbitrary shared-stack value.
+# annotated or fully unannotated.
 # Failures preserve caller values; prior output and binding writes survive.
 ---
 name: an empty stack receives a literal default
@@ -245,12 +244,12 @@ code: |
 output:
 stack: [99, 7]
 ---
-name: an unannotated fallback rejects multiple results
+name: an unannotated fallback uses ordinary one-output selection
 confidence: low
 code: |
   99 .null ~{ 7 8 }
-error: type-error
-stack: [99, null]
+output:
+stack: [99, 8]
 ---
 name: fallback may specify only its input signature
 confidence: low
@@ -276,10 +275,10 @@ stack: [99, null]
 name: named unannotated fallbacks infer exactly one output
 confidence: low
 code: |
-  {makeDefault 7 }
+  {makeDefault 7 8 }
   99 .null ~makeDefault
 output:
-stack: [99, 7]
+stack: [99, 8]
 ---
 name: fallback body errors preserve output but return no replacement value
 confidence: medium

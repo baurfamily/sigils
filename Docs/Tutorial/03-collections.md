@@ -66,6 +66,28 @@ It works for arrays too:
 | 10 20 30 |<^
 ```
 
+Whole nonnegative counts materialize a zero-based sequence:
+
+```sigils
+5^
+```
+
+produces `[0, 1, 2, 3, 4]`. This makes `^` a compact bridge to count-driven
+loops:
+
+```sigils
+5^ (<1 1 +)>|
+```
+
+Records materialize as an array of key/value tuples in source entry order:
+
+```sigils
+#(foo: 1, bar: 2)^
+```
+
+produces `[("foo", 1), ("bar", 2)]`. Keyed record selection continues to use
+the existing `^@key` form.
+
 ## `^@` selects within that view
 
 Sequence indexing is left-to-right:

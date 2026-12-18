@@ -2217,8 +2217,26 @@ fileprivate struct Parser: Sendable {
             elements = tuple
         case .string(let string):
             elements = string.map { .string(String($0)) }
+        case .number(let count):
+            guard count >= 0, let limit = Int(exactly: count) else {
+                throw error(
+                    "Sequence counts must be nonnegative whole numbers",
+                    code: .typeError
+                )
+            }
+            elements = (0..<limit).map { .number(Double($0)) }
+        case .record(let record):
+            guard selector == nil else {
+                throw error("Record sequence expansion does not accept an index", code: .typeError)
+            }
+            elements = record.entries.map {
+                .tuple([$0.key, $0.value])
+            }
         default:
-            throw error("Sequence access requires a string, array, or tuple", code: .typeError)
+            throw error(
+                "Sequence access requires a count, string, array, tuple, or record",
+                code: .typeError
+            )
         }
 
         let result: Value

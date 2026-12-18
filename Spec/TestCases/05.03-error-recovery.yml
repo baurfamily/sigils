@@ -74,6 +74,14 @@ code: |
 error: syntax-error
 stack: ["not a number"]
 ---
+name: catch-all recovery operand cannot be detached on the right
+confidence: low
+code: |
+  &:numbers
+  "not a number" !numbers:parse$* 0
+error: syntax-error
+stack: ["not a number"]
+---
 name: successful operation does not evaluate its lazy recovery
 confidence: medium
 commentary: |

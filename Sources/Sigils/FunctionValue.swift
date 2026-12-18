@@ -113,6 +113,12 @@ internal struct LexicalScope: Sendable {
     var bindings: [String: Value]
     let parent: Int?
     var immutableStructFields: Set<String> = []
+    var errorHandlers: [String: RegisteredErrorHandler] = [:]
+}
+
+internal enum RegisteredErrorHandler: Sendable {
+    case callable(FunctionValue)
+    case value(Value)
 }
 
 internal struct FunctionContext: Sendable {
@@ -125,6 +131,8 @@ internal struct FunctionContext: Sendable {
     var activeLoads: [String] = []
     /// Non-fatal channel: import-time library output diverts here.
     var diagnostics = ""
+    /// Recoverable errors that were successfully handled during this execution.
+    var handledErrors: [LanguageError] = []
     var standardIO = StandardIOState()
 
     mutating func makeScope(bindings: [String: Value], parent: Int?) -> Int {
@@ -144,6 +152,13 @@ internal struct FunctionContext: Sendable {
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
+                for handler in environment.errorHandlers.values {
+                    if case .callable(let function) = handler {
+                        values.append(.function(function))
+                    } else if case .value(let value) = handler {
+                        values.append(value)
+                    }
+                }
                 if let parent = environment.parent, reachable.insert(parent).inserted {
                     scopeQueue.append(parent)
                 }
@@ -155,12 +170,21 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: record.fields.keys)
                     values.append(contentsOf: record.fields.values)
                 case .shape(let shape):
+                    values.append(contentsOf: shape.captured.values)
                     values.append(contentsOf: shape.fields.compactMap { field in
                         if case .structure(let definition) = field.type {
                             return .structType(definition)
                         }
                         return nil
                     })
+                    if reachable.insert(shape.parentScope).inserted {
+                        scopeQueue.append(shape.parentScope)
+                    }
+                case .errorType:
+                    break
+                case .error(let error):
+                    values.append(contentsOf: error.context.fields.keys)
+                    values.append(contentsOf: error.context.fields.values)
                 case .structure(let instance):
                     values.append(.structType(instance.definition))
                     values.append(.record(instance.fields))

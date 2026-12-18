@@ -40,7 +40,17 @@ change meaning when separated or combined.
 | `.` | `.true`, `.null`, `record.name` | literal-value name or strict record field access |
 | `.self` | `.self.name` | current receiver in a struct seed or method |
 | `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
-| `~` | `.null ~5` | default/fill only null or an empty segment |
+| `~` | `.null ~5`, `.null ~fallback` | lazy default; invoke one callable result |
+| `~!` | `5 ~!prepare` | eagerly invoke and attach the result as a fallback |
+| `!$` | `!$lookup-failure#(id: 5)` | raise a declared structured error |
+| `$` on a call | `value !parse$0` | lazily recover from an invocation failure |
+| `$` on construction | `Order#record$.null` | replace a failed struct construction |
+| `$` with callable | `value !lookup$recover` | lazily invoke a recovery callable after failure |
+| `$!` | `value !lookup$!prepare` | eagerly invoke and attach its result as recovery |
+| `($... )` | `($argument-error%0 work)` | temporary recovery-handler boundary |
+| `($*... )` | `($*%recoverAny work)` | temporary catch-all handler boundary |
+| `$type%handler` | `$lookup-failure%recover` | register a lexical error handler |
+| `$*` on a call | `work$*recoverAny` | attach catch-all recovery to one invocation |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |

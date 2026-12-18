@@ -1,0 +1,678 @@
+# Structured error recovery. These cases define the implemented medium-
+# confidence behavior.
+#
+# {$error-name<#(...) } declares an error and the shape of its writable
+# context. System-supplied fields are read-only and do not belong to this
+# shape. !$error-name#(...) raises an instance. A $ attached to an invocation
+# supplies lazy recovery. On failure, a raw non-callable operand replaces the
+# output. A callable operand runs once with the error as its private input, and
+# a callable returned by that invocation is not recursively invoked. The
+# wrapper syntax `${ handler }` deliberately recovers with a callable value.
+# `$!call` is eager instead: !call runs immediately when read on an isolated
+# empty stack, and its output is attached as the raw recovery value. This form
+# does not receive an error and runs even when the operation succeeds.
+#
+# $error-name%handler registers a lexical handler. A registered handler accepts
+# a callable or a raw replacement value. `($ ... )` creates a recovery boundary
+# with the same variable and stack environment; registrations inside it are
+# visible throughout the entire block but not outside it. A registration may
+# appear directly after the opener: `($type-error%handler ... )` is sugar for
+# `($ $type-error%handler ... )`. The same form supports `($*%handler ... )` as
+# catch-all registration. Standalone `$*%handler` is intentionally removed as
+# an unbounded generic registration.
+# The nearest attached, scoped, or lexical handler wins. A successful handler
+# satisfies the failed invocation's output contract, execution resumes after that
+# invocation, and the failed function does not resume.
+---
+name: declared error accepts its shaped context
+confidence: medium
+commentary: |
+  The declaration constrains only user context. The runtime supplies the
+  immutable standard error fields separately.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  5 ->id
+  !$order-lookup-failure#(order_id: id)$0
+output:
+stack: [0]
+---
+name: attached literal replaces the failed operation output
+confidence: medium
+commentary: |
+  A literal recovery is lazy and substitutes directly for the failed call's
+  single output. Caller state below the call remains unchanged.
+code: |
+  &:numbers
+  99 "not a number" !numbers:parse$0 ->value
+  value
+output:
+stack: [99, 0]
+---
+name: successful operation does not evaluate its lazy recovery
+confidence: medium
+commentary: |
+  Recovery is attached to failure, not ordinary result processing. Even an
+  otherwise-invalid handler name is ignored after a successful call.
+code: |
+  &:numbers
+  "5" !numbers:parse$missingHandler
+output:
+stack: [5]
+---
+name: eager recovery invocation runs even after a successful operation
+confidence: low
+commentary: |
+  `$!prepare` evaluates the invocation as the instruction reaches it. The
+  resulting 7 is attached to $, but the successful parse remains 5. The call
+  is isolated from the operation's caller stack and its side effect remains.
+code: |
+  &:numbers
+  0 ->calls
+  {prepare<0
+    :calls 1 + ->:calls
+    7
+  }>1
+  "5" !numbers:parse$!prepare
+  calls
+output:
+stack: [5, 1]
+---
+name: eager recovery output replaces a later failure
+confidence: low
+code: |
+  &:numbers
+  {prepare<0 7 }>1
+  "not a number" !numbers:parse$!prepare
+output:
+stack: [7]
+---
+name: a wrapper can deliberately recover with a callable value
+confidence: medium
+commentary: |
+  The outer recovery callable receives the error and is invoked once. Its
+  returned function is the replacement value and is not recursively invoked.
+code: |
+  &:numbers
+  {replacement<0 9 }>1
+  "not a number" !numbers:parse${<1
+    ->error
+    replacement
+  }>1 ->selected
+  !selected
+output:
+stack: [9]
+---
+name: explicit handler receives the structured error
+confidence: medium
+commentary: |
+  A callable handler receives one private input: the error value. The raised
+  error's declared payload is available below error.context.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recover<1
+    ->error
+    error.context.order_id 1 +
+  }>1
+  5 !{<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1$recover
+output:
+stack: [6]
+---
+name: raised error unwinds the failed function before recovery
+confidence: medium
+commentary: |
+  The instructions after a raise inside the failed invocation never run.
+  Recovery completes at the caller's invocation boundary.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+    "must not print" !print
+    id
+  }>1
+  7 !lookup$0
+  8
+output:
+stack: [0, 8]
+---
+name: handler output satisfies the failed call contract
+confidence: medium
+commentary: |
+  The handler's outputs replace the failed invocation's outputs exactly.
+  Here two contracted outputs are supplied by the handler.
+code: |
+  {$pair-failure<#(value:integer)}
+  {makePair<1
+    ->value
+    !$pair-failure#(value: value)
+  }>2
+  5 !makePair${<1 10 20 }>2
+output:
+stack: [10, 20]
+---
+name: undeclared custom error is rejected
+confidence: medium
+commentary: |
+  Custom errors must be declared before use. This catches misspelled error
+  names rather than creating a new category accidentally.
+code: |
+  99 !$order-lookup-failure$0
+error: undefined-variable
+stack: [99]
+---
+name: raised custom context must satisfy its declaration
+confidence: medium
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  !$order-lookup-failure#(order_id: "not an integer")$0
+error: argument-error
+stack: []
+---
+name: handler must satisfy the failed invocation output contract
+confidence: medium
+commentary: |
+  Recovery can avoid the original failure only by supplying the outputs that
+  downstream code was promised. A shortfall remains an ordinary error.
+code: |
+  {$pair-failure<#()}
+  {makePair<0
+    !$pair-failure#()
+  }>2
+  !makePair${<1 7 }>1
+error: stack-underflow
+stack: []
+---
+name: exact lexical handler catches propagated custom error
+confidence: medium
+commentary: |
+  A lexical registration is visible to calls below it. The handler is
+  selected at the first invocation boundary in the registering scope.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverOrder<1
+    ->error
+    error.context.order_id 10 +
+  }>1
+  $order-lookup-failure%recoverOrder
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  {outer<1
+    !lookup
+  }>1
+  99 5 !outer
+  2 +
+output:
+stack: [99, 17]
+---
+name: attached handler is nearer than a registered handler
+confidence: medium
+commentary: |
+  An explicit handler attached to an invocation overrides the matching
+  lexical registration.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {registered<1
+    40
+  }>1
+  $order-lookup-failure%registered
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  5 !lookup${<1 7 }>1
+output:
+stack: [7]
+---
+name: lexical handler remains scoped to the registering environment
+confidence: medium
+commentary: |
+  A registration inside a private callable does not leak into its caller.
+  Returning from that callable removes its handler from consideration.
+code: |
+  {needsInput<1 }>1
+  {inner<0
+    {localRecover<1 9 }>1
+    $stack-underflow%localRecover
+    !needsInput
+  }>1
+  !inner ->result
+  !needsInput
+error: stack-underflow
+stack:
+---
+name: standalone catch all registration is not a global handler
+confidence: medium
+commentary: |
+  A generic handler must belong to an explicit recovery boundary. Bare
+  `$*%handler` is rejected so it cannot remain active for unrelated later work.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverAny<1 0 }>1
+  $*%recoverAny
+  5
+output:
+error: syntax-error
+stack: []
+---
+name: invocation-attached catch all handles that call
+confidence: medium
+commentary: |
+  `$*function` is not a handler registration. It is catch-all recovery attached
+  to `!lookup`: only that invocation's recoverable failure reaches `function`.
+  This is distinct from the disallowed standalone `$*%function` registration.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  {recoverAny<1
+    ->error
+    error.context.order_id
+  }>1
+  {lookup<1
+    ->id
+    !$order-lookup-failure#(order_id: id)
+  }>1
+  13 !lookup$*recoverAny
+output:
+stack: [13]
+---
+name: lexical handler registration accepts a literal replacement
+confidence: medium
+commentary: |
+  In a handler-registration context, `%` accepts either a callable or a raw
+  value. Iterator callbacks remain callable-only because they must accept each
+  supplied element.
+code: |
+  {needsInput<1 }>1
+  $stack-underflow%5
+  !needsInput
+output:
+stack: [5]
+---
+name: scoped handler recovers the failed invocation and continues the block
+confidence: medium
+commentary: |
+  A scoped handler replaces only the failed call's result. The boundary is not
+  transactional: the recovered output and later block instructions remain in
+  the ordinary stack.
+code: |
+  &:numbers
+  ($
+    $argument-error%{<1 0 }>1
+    99 "bad" !numbers:parse
+    7
+  )
+output:
+stack: [99, 0, 7]
+---
+name: scoped handler accepts a literal replacement
+confidence: medium
+commentary: |
+  Error-handler attachment accepts a raw non-callable value. It is shorthand
+  for a handler that ignores the structured error and supplies that value.
+code: |
+  &:numbers
+  ($argument-error%5
+    "bad" !numbers:parse
+  )
+output:
+stack: [5]
+---
+name: opener registration sugar is equivalent to an inside registration
+confidence: medium
+commentary: |
+  A handler directly after the block opener is ordinary block metadata. It is
+  visible throughout the block exactly as if written inside the body.
+code: |
+  &:numbers
+  ($argument-error%5
+    "bad" !numbers:parse
+  )
+output:
+stack: [5]
+---
+name: an opener can declare multiple handler registrations
+confidence: medium
+commentary: |
+  Consecutive leading registrations all belong to the block. A boundary may
+  therefore use the compact opener form without moving into a special
+  statement namespace.
+code: |
+  &:numbers
+  ($argument-error%5 $type-error%7
+    "bad" !numbers:parse
+  )
+output:
+stack: [5]
+---
+name: separated dollar-paren text remains an ordinary loop
+confidence: medium
+commentary: |
+  `($` is an attached recovery-boundary opener. `( $...` is not equivalent:
+  the parenthesis is already an ordinary collection-loop opener, and the `$`
+  registration follows ordinary loop-body rules. It is not promoted into
+  block-wide metadata. Because ordinary loops do not introduce a lexical scope,
+  the registration executes in the surrounding environment and remains active
+  after the loop.
+code: |
+  {needsInput<1 }>1
+  7 ( $stack-underflow%5 )>0
+  !needsInput
+output:
+stack: [5]
+---
+name: scoped catch all sugar accepts a named handler
+confidence: medium
+code: |
+  {recoverAny<1
+    ->error
+    error.type
+  }>1
+  ($*%recoverAny
+    {needsInput<1 }>1
+    !needsInput
+  )
+output:
+stack: ["stack-underflow"]
+---
+name: scoped catch all sugar accepts a literal replacement
+confidence: medium
+code: |
+  {needsInput<1 }>1
+  ($*%5
+    !needsInput
+    7
+  )
+output:
+stack: [5, 7]
+---
+name: handler registrations apply throughout their entire block
+confidence: medium
+commentary: |
+  Registrations are block metadata rather than sequential instructions. A
+  registration after a failing call still governs that earlier call. This is
+  also why a catch-all may be written at the opener or inside the block.
+code: |
+  &:numbers
+  ($
+    "bad" !numbers:parse
+    $argument-error%5
+  )
+output:
+stack: [5]
+---
+name: scoped handlers expire at the closing boundary
+confidence: medium
+code: |
+  {needsInput<1 }>1
+  ($
+    $stack-underflow%5
+    !needsInput
+  ) ->handled
+  !needsInput
+error: stack-underflow
+stack: []
+---
+name: a handler block does not introduce a variable or stack scope
+confidence: medium
+code: |
+  2 ->outside
+  ($
+    outside 1 + ->inside
+    inside
+  )
+  inside outside +
+output:
+stack: [3, 5]
+---
+name: nested handler blocks use the nearest matching registration
+confidence: medium
+code: |
+  {needsInput<1 }>1
+  {outer<1 1 }>1
+  {inner<1 2 }>1
+  ($*%outer
+    ($*%inner
+      !needsInput
+    )
+  )
+output:
+stack: [2]
+---
+name: a nested block falls through to an outer handler
+confidence: medium
+code: |
+  {needsInput<1 }>1
+  ($*%7
+    ($
+      $argument-error%3
+      !needsInput
+    )
+  )
+output:
+stack: [7]
+---
+name: attached recovery is nearer than a scoped handler
+confidence: medium
+code: |
+  {needsInput<1 }>1
+  ($*%7
+    !needsInput$3
+  )
+output:
+stack: [3]
+---
+name: a scalar literal handler cannot satisfy a multi-output contract
+confidence: medium
+commentary: |
+  A registered raw value is one completed replacement value. It can recover a
+  one-output call directly, but it cannot expand itself to satisfy multiple
+  outputs. A callable handler is required when the replacement needs several
+  values.
+code: |
+  {$pair-failure<#()}
+  {makePair<0
+    !$pair-failure#()
+  }>2
+  ($
+    $pair-failure%7
+    !makePair
+  )
+error: stack-underflow
+stack: []
+---
+name: a bound collection counts as one replacement value
+confidence: medium
+commentary: |
+  If the failed call expects one value, an array is valid replacement data
+  without being expanded into its elements. "One replacement" refers to stack
+  values, not collection cardinality.
+code: |
+  {$list-failure<#()}
+  {makeList<0
+    !$list-failure#()
+  }>1
+  | 1 2 |< ->replacement
+  ($
+    $list-failure%replacement
+    !makeList
+  )
+output:
+stack: [[1, 2]]
+---
+name: a scoped literal handler can satisfy a one-output contract
+confidence: medium
+code: |
+  {$value-failure<#()}
+  {makeValue<0
+    !$value-failure#()
+  }>1
+  ($
+    $value-failure%7
+    !makeValue
+  )
+output:
+stack: [7]
+---
+name: a scoped callable can supply a multi-output recovery
+confidence: medium
+code: |
+  {$pair-failure<#()}
+  {makePair<0
+    !$pair-failure#()
+  }>2
+  ($
+    $pair-failure%{<1 7 8 }>2
+    !makePair
+  )
+output:
+stack: [7, 8]
+---
+name: catch all block does not roll back prior side effects or bindings
+confidence: medium
+code: |
+  {fail<0 !missing }>1
+  0 ->calls
+  ($*%{<1 5 }>1
+    calls 1 + ->calls
+    "started" !print
+    !fail
+    calls
+  )
+output: started
+stack: [5, 1]
+---
+name: external output before failure is not rolled back
+confidence: medium
+commentary: |
+  Recovery restores control and the failed invocation's stack result, but not
+  external side effects that completed before the raise.
+code: |
+  {$report-failure<#()}
+  {report<0
+    "started" !print
+    !$report-failure#()
+  }>1
+  !report$"finished"
+output: started
+stack: ["finished"]
+---
+name: caller prefix survives recovery at the invocation boundary
+confidence: medium
+commentary: |
+  Inputs declared by a failed function transfer into its private frame and do
+  not return. Existing caller values below those inputs remain in place.
+code: |
+  {$request-failure<#()}
+  {consume<2
+    !$request-failure#()
+  }>1
+  99 10 20 !consume$7
+output:
+stack: [99, 7]
+---
+name: unhandled custom error retains its declared identity
+confidence: medium
+commentary: |
+  The spec runner compares the structured error identity, including names
+  introduced by an executed custom declaration.
+code: |
+  {$order-lookup-failure<#(order_id:integer)}
+  5 ->id
+  !$order-lookup-failure#(order_id: id)
+error: order-lookup-failure
+stack:
+---
+name: constructor failure accepts an attached literal recovery
+confidence: medium
+commentary: |
+  Proposed syntax: $ attaches directly to named struct construction. A failed
+  validation or seed is replaced by the lazy fallback value. This is the
+  construction counterpart to value !function$fallback.
+code: |
+  {#Order<#(number:integer, city:string)}
+  Order#(number: "not a number", city: "Seattle")$.null
+output:
+stack: [null]
+---
+name: constructor recovery supports a bound record expression
+confidence: medium
+commentary: |
+  The attachment belongs to the complete construction expression, including a
+  dotted bound-record source.
+code: |
+  {#Order<#(number:integer)}
+  #(named: #(number: "bad")) ->match
+  Order#match.named$.null
+output:
+stack: [null]
+---
+name: successful construction does not evaluate its lazy recovery
+confidence: medium
+commentary: |
+  A constructor recovery is lazy just like a call recovery. The missing
+  handler must not be resolved after successful validation.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: 42)$missingHandler
+output:
+stack: [{"struct:Order": {number: 42}}]
+---
+name: constructor recovery handler receives the structured validation error
+confidence: medium
+commentary: |
+  Callable constructor recovery receives the ordinary language error as its
+  one private input. System error metadata remains available through the same
+  fields used by call handlers.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: "bad")${<1
+    ->error
+    error.type
+  }>1
+output:
+stack: ["argument-error"]
+---
+name: constructor recovery handler can derive a replacement from context
+confidence: medium
+commentary: |
+  An operation-specific error may expose no typed user context yet. A handler
+  can therefore use its lexical caller state independently of the failed seed
+  or validation frame.
+code: |
+  {#Order<#(number:integer)}
+  7 ->fallbackNumber
+  Order#(number: "bad")${<1
+    ->error
+    Order#(number: fallbackNumber)
+  }>1
+output:
+stack: [{"struct:Order": {number: 7}}]
+---
+name: constructor recovery must produce one replacement value
+confidence: medium
+commentary: |
+  Construction has one result. A handler that produces too many values cannot
+  silently leak them beside the constructor result.
+code: |
+  {#Order<#(number:integer)}
+  Order#(number: "bad")${<1 1 2 }>2
+error: type-error
+stack: []
+---
+name: constructor attached recovery precedes a registered handler
+confidence: medium
+commentary: |
+  Explicit constructor recovery is the nearest boundary, matching attached
+  function-call recovery.
+code: |
+  {recover<1 40 }>1
+  $argument-error%recover
+  {#Order<#(number:integer)}
+  Order#(number: "bad")$.null
+output:
+stack: [null]
+---

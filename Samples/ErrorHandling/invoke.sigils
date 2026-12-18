@@ -1,0 +1,16 @@
+&:console
+&:numbers
+&reservations
+
+"Oak" 3 !schedule !console:print
+"Pine" 2 !schedule !console:print
+"Oak" 10 !schedule !console:print
+
+"Oak" 12 !reserve$#(
+  room: "Oak",
+  requested: 12,
+  status: "manual-review"
+) !console:print
+
+"not a number" !numbers:parse$0 ->recovered_count
+"Recovered request count: {{recovered_count}}" !console:print

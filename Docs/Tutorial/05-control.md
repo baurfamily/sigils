@@ -168,9 +168,150 @@ zero, `.false`, `""`, or an empty array.
 Fallbacks are lazy:
 
 ```sigils
-.null ~!makeDefault
-5 ~!{ "not called" !print 99 }
+{makeDefault<0 7 }>1
+.null ~makeDefault
+5 ~missing
 ```
+
+The right operand is evaluated only when the left side needs a replacement.
+If it produces a callable, that callable runs once on an isolated empty stack.
+Non-callable values are used directly. A direct anonymous function uses the
+same rule:
+
+```sigils
+.null ~{ 7 }
+```
+
+To keep a callable as the replacement value, wrap it in a callable whose
+result is the desired function. The returned callable is not invoked again:
+
+```sigils
+{defaultAction<0 "ready" }>1
+.null ~{ defaultAction } ->action
+!action !print
+```
+
+Prefixing the fallback operand with `!` requests an immediate invocation:
+
+```sigils
+5 ~!prepareDefault
+```
+
+`prepareDefault` runs when the instruction reaches it, before `~` decides
+whether `5` needs replacing. Its result becomes the fallback value. This
+eager interpretation is currently experimental.
+
+## `$` recovers from failure
+
+Unlike `~`, `$` handles an operation failure rather than null or an empty
+segment. Attach a literal replacement directly to a call:
+
+```sigils
+"not a number" !numbers:parse$0
+```
+
+The replacement is lazy and is used only if the call fails. A callable
+recovery receives the structured error as its one private input:
+
+```sigils
+value !lookup${<1
+  ->error
+  error.context.value
+}>1
+```
+
+A successful handler satisfies the failed call's output contract. The failed
+call does not resume inside its function; execution continues after the call at
+which the error was handled.
+
+The same suffix applies directly to named struct construction:
+
+```sigils
+Order#match.named$.null
+```
+
+If record validation or the struct seed fails, the constructor produces `.null`
+instead. A callable constructor recovery works the same way:
+
+```sigils
+Order#match.named${<1
+  ->error
+  error.type
+}>1
+```
+
+Keep `$` attached to the construction expression. Whitespace starts a new
+instruction, so `Order#record $ .null` is not constructor recovery.
+
+Custom errors declare the shape of their writable context:
+
+```sigils
+{$order-lookup-failure<#(order_id:integer)}
+
+!$order-lookup-failure#(order_id: id)
+```
+
+The runtime supplies read-only `type`, `message`, `source`, `line`, and `column`
+fields. User data belongs in the typed `context` record:
+
+```sigils
+error.type
+error.message
+error.context.order_id
+```
+
+A handler can be registered lexically with `%`:
+
+```sigils
+$order-lookup-failure%recoverOrder
+$stack-underflow%5
+```
+
+A registration accepts either a callable or one raw replacement value. Callable
+handlers receive the error; literal handlers ignore it.
+
+Use an attached recovery boundary to make registrations temporary:
+
+```sigils
+($argument-error%recoverArgument $type-error%7
+  "bad" !numbers:parse
+  otherWork
+)
+```
+
+`($` is an attached opener. Registrations are collected for the whole boundary,
+including registrations later in the body, then expire at `)`. The boundary
+does not create a variable scope or roll back the stack. Recovery replaces only
+the failed invocation's result, and execution continues after that invocation.
+
+The compact catch-all form is:
+
+```sigils
+($*%recoverAny
+  riskyWork
+)
+```
+
+Stand-alone `$*%recoverAny` is intentionally invalid because it would create an
+unbounded generic registration. `$type%handler` at an ordinary lexical scope is
+still valid, and imported runes do not register their handlers in the importer
+automatically. A recovery directly attached to an invocation is nearer than a
+scoped or lexical registration.
+
+As with `~`, a named callable operand is resolved and invoked only after a
+failure:
+
+```sigils
+value !lookup$recover
+```
+
+`$!prepareRecovery` invokes eagerly when read and attaches its result as the
+raw recovery value. This differs from `$recover`, which receives the
+structured error only if the operation fails. The eager behavior remains
+experimental.
+
+For handler types and failure details, see
+[05.03 error recovery](../../Spec/TestCases/05.03-error-recovery.yml).
 
 ## Try it
 

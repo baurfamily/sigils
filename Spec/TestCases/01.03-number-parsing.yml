@@ -11,7 +11,7 @@
 # grammar but returns .null rather than failing on malformed/out-of-range text.
 ---
 name: parse accepts signed integers and decimals
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "42" !numbers:parse
@@ -21,7 +21,7 @@ output:
 stack: [42, -12.5, 0.25]
 ---
 name: parse accepts decimal scientific notation
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "1e3" !numbers:parse
@@ -31,7 +31,7 @@ output:
 stack: [1000, 0.025, -40]
 ---
 name: parse trims surrounding ASCII whitespace
-confidence: low
+confidence: medium
 code: |
   &:numbers
   " 12.5 " !numbers:parse
@@ -39,7 +39,7 @@ output:
 stack: [12.5]
 ---
 name: parse rejects a nonnumeric suffix rather than parsing a prefix
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "12px" !numbers:parse
@@ -48,7 +48,7 @@ error: argument-error
 stack: ["12px"]
 ---
 name: parse rejects empty and whitespace-only text
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "   " !numbers:parse
@@ -57,7 +57,7 @@ error: argument-error
 stack: ["   "]
 ---
 name: parse rejects multiple decimal points and invalid exponent forms
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "1.2.3" !numbers:parse
@@ -66,7 +66,7 @@ error: argument-error
 stack: ["1.2.3"]
 ---
 name: parse rejects platform special values
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "NaN" !numbers:parse
@@ -75,7 +75,7 @@ error: argument-error
 stack: ["NaN"]
 ---
 name: parse rejects infinity
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "Infinity" !numbers:parse
@@ -84,7 +84,7 @@ error: argument-error
 stack: ["Infinity"]
 ---
 name: parse rejects values outside the finite Double range
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "1e309" !numbers:parse
@@ -93,7 +93,7 @@ error: argument-error
 stack: ["1e309"]
 ---
 name: parse requires a string input
-confidence: low
+confidence: medium
 code: |
   &:numbers
   42 !numbers:parse
@@ -102,7 +102,7 @@ error: type-error
 stack: [42]
 ---
 name: parse preserves earlier caller values on failure
-confidence: low
+confidence: medium
 code: |
   &:numbers
   99 "bad" !numbers:parse
@@ -111,7 +111,7 @@ error: argument-error
 stack: [99, "bad"]
 ---
 name: tryParse returns the parsed number
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "-7.5e1" !numbers:tryParse
@@ -119,7 +119,7 @@ output:
 stack: [-75]
 ---
 name: tryParse returns null for malformed text
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "12px" !numbers:tryParse
@@ -127,7 +127,7 @@ output:
 stack: [null]
 ---
 name: tryParse returns null for out-of-range text
-confidence: low
+confidence: medium
 code: |
   &:numbers
   "1e309" !numbers:tryParse
@@ -135,7 +135,7 @@ output:
 stack: [null]
 ---
 name: tryParse still requires a string input
-confidence: low
+confidence: medium
 code: |
   &:numbers
   42 !numbers:tryParse

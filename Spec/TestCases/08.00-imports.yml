@@ -109,7 +109,7 @@ output:
 stack: [10]
 ---
 name: a unique exported function is callable without a module prefix
-confidence: low
+confidence: medium
 commentary: |
   Imported exports are fallback candidates rather than spilled bindings.
   With no lexical double binding and one imported match, !double resolves the
@@ -124,7 +124,7 @@ output:
 stack: [10]
 ---
 name: a local function binding wins over an imported export
-confidence: low
+confidence: medium
 commentary: |
   Lexical resolution takes precedence. The imported export remains available
   through its module qualifier.
@@ -140,7 +140,7 @@ output:
 stack: [15, 10]
 ---
 name: two imported exports make an unqualified function call ambiguous
-confidence: low
+confidence: medium
 commentary: |
   Import order does not choose a winner. Ambiguity is a name lookup failure
   and preserves the function input on the stack.
@@ -157,7 +157,7 @@ error: name-lookup-error
 stack: [5]
 ---
 name: qualified calls disambiguate conflicting imported functions
-confidence: low
+confidence: medium
 files:
   first.rune: |
     {:double<1 2 * }>1
@@ -172,7 +172,7 @@ output:
 stack: [10, 15]
 ---
 name: a same-named module export supplies a bare call
-confidence: low
+confidence: medium
 commentary: |
   In callable context, a module is not itself a valid target. If a module
   contains an exported function with the same name, that function is selected.
@@ -186,7 +186,7 @@ output:
 stack: [10]
 ---
 name: a same-named nested module export supplies a bare call
-confidence: low
+confidence: medium
 files:
   utilities/double.rune: |
     {:double<1 2 * }>1
@@ -197,7 +197,7 @@ output:
 stack: [10]
 ---
 name: a same-named module export supplies a callback
-confidence: low
+confidence: medium
 files:
   double.rune: |
     {:double<1 2 * }>1
@@ -209,7 +209,7 @@ output:
 stack: [10]
 ---
 name: a local callable still wins over a same-named module export
-confidence: low
+confidence: medium
 files:
   double.rune: |
     {:double<1 2 * }>1
@@ -221,7 +221,7 @@ output:
 stack: [15]
 ---
 name: same-named callable exports remain ambiguous without qualification
-confidence: low
+confidence: medium
 files:
   first/double.rune: |
     {:double<1 2 * }>1
@@ -264,7 +264,7 @@ files:
     {:bump_twice<1 !helper !helper }>1
 ---
 name: imported function errors identify the defining rune
-confidence: low
+confidence: medium
 commentary: |
   A runtime error raised while invoking an imported function reports the
   defining rune path with its line and column. The main program location is

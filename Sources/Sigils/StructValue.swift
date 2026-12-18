@@ -60,6 +60,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
 
 public struct ShapeValue: Hashable, Sendable {
     internal let fields: [ShapeField]
+    internal let captured: [String: Value]
+    internal let parentScope: Int
 
     public static func == (lhs: ShapeValue, rhs: ShapeValue) -> Bool {
         guard lhs.fields.count == rhs.fields.count else { return false }
@@ -82,6 +84,7 @@ internal struct ShapeField: Hashable, Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructField: Sendable {
@@ -91,6 +94,7 @@ internal struct StructField: Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructOption: Sendable {
@@ -101,6 +105,7 @@ internal struct StructOption: Sendable {
     let defaultValue: FunctionBody?
     let literalDefault: Value?
     let converter: FunctionBody?
+    let recovery: FunctionBody?
 }
 
 internal struct StructMethod: Sendable {
@@ -136,4 +141,18 @@ public struct StructValue: Hashable, Sendable {
     public let fields: RecordValue
 
     public var name: String { definition.name }
+}
+
+public struct ErrorDefinition: Hashable, Sendable {
+    internal let identity: UUID
+    public let name: String
+    internal let context: ShapeValue
+
+    public static func == (lhs: ErrorDefinition, rhs: ErrorDefinition) -> Bool {
+        lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
+    }
 }

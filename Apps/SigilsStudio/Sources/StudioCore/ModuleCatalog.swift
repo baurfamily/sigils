@@ -292,7 +292,7 @@ public enum ProjectModuleIndex {
                         id: "\(importName):\(symbol.id)",
                         name: symbol.name,
                         kind: symbol.kind,
-                        detail: "Line \(symbol.line), column \(symbol.column)",
+                        detail: moduleExportDetail(for: symbol),
                         url: symbol.url,
                         line: symbol.line,
                         column: symbol.column
@@ -339,6 +339,14 @@ public enum ProjectModuleIndex {
             kind: .function,
             detail: detail
         )
+    }
+
+    private static func moduleExportDetail(for symbol: StudioSymbol) -> String {
+        var detail = "Line \(symbol.line), column \(symbol.column)"
+        if !symbol.thrownErrors.isEmpty {
+            detail += " · Raises \(symbol.thrownErrors.joined(separator: ", "))"
+        }
+        return detail
     }
 
     private static func consumeIdentifier(_ characters: [Character], at cursor: inout Int) -> String {

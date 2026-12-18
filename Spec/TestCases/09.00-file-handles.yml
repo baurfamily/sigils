@@ -20,7 +20,7 @@
 # reads at EOF return "". Methods are validated before ordinary inputs transfer.
 ---
 name: a relative file URI opens a fixture and reads its UTF-8 text
-confidence: low
+confidence: medium
 files:
   input.txt: |-
     hello
@@ -32,7 +32,7 @@ output:
 stack: ["hello\nworld"]
 ---
 name: open defaults to read mode
-confidence: low
+confidence: medium
 files:
   input.txt: "hello"
 code: |
@@ -42,7 +42,7 @@ output:
 stack: ["hello"]
 ---
 name: file URIs do not begin a line comment at double slash
-confidence: low
+confidence: medium
 files:
   greeting.txt: "hello"
 code: |
@@ -53,7 +53,7 @@ output:
 stack: ["hello"]
 ---
 name: file URI values can appear directly in record fields
-confidence: low
+confidence: medium
 code: |
   #(source: file://input.txt, label: "input")
 output:
@@ -63,7 +63,7 @@ stack:
       label: "input"
 ---
 name: file URI values can appear directly in tuple elements
-confidence: low
+confidence: medium
 code: |
   (file://input.txt, file://output.txt)
 output:
@@ -73,7 +73,7 @@ stack:
       - {resource: "file://output.txt"}
 ---
 name: a relative resource retains its declaration base across imports
-confidence: low
+confidence: medium
 files:
   libs/library.rune: |
     {:open<1
@@ -89,7 +89,7 @@ output:
 stack: ["execution base"]
 ---
 name: file URI interpolation resolves bindings
-confidence: low
+confidence: medium
 files:
   reports/today.txt: "current"
 code: |
@@ -99,7 +99,7 @@ output:
 stack: ["current"]
 ---
 name: reopening the same file URI starts from the beginning
-confidence: low
+confidence: medium
 files:
   input.txt: "first"
 code: |
@@ -113,7 +113,7 @@ output:
 stack: ["first", "first"]
 ---
 name: aliases of an open handle share their read position
-confidence: low
+confidence: medium
 commentary: |
   The read operation itself may be made incremental later. This case only
   requires aliases to target the same resource state rather than cloned state.
@@ -129,7 +129,7 @@ output:
 stack: ["abc", ""]
 ---
 name: readLine returns successive lines without line endings
-confidence: low
+confidence: medium
 files:
   input.txt: |-
     one
@@ -143,7 +143,7 @@ output:
 stack: ["one", "two", null]
 ---
 name: readLine preserves blank lines
-confidence: low
+confidence: medium
 files:
   input.txt: "one\n\nthree"
 code: |
@@ -155,7 +155,7 @@ output:
 stack: ["one", "", "three"]
 ---
 name: readLines returns all remaining lines as one array
-confidence: low
+confidence: medium
 files:
   input.txt: |-
     one
@@ -169,7 +169,7 @@ output:
 stack: [["", "three"]]
 ---
 name: a terminal newline does not add a synthetic final readLine
-confidence: low
+confidence: medium
 files:
   input.txt: "one\n"
 code: |
@@ -180,7 +180,7 @@ output:
 stack: [["one"], null]
 ---
 name: writing and reopening a relative file preserves exact text
-confidence: low
+confidence: medium
 commentary: |
   The final string on the stack comes from the explicit readback. !write itself
   consumes its ordinary input and returns no value.
@@ -194,7 +194,7 @@ output:
 stack: ["hello"]
 ---
 name: write produces no stack result
-confidence: low
+confidence: medium
 code: |
   99
   file://output.txt !open#(mode: "write") ->output
@@ -204,7 +204,7 @@ output:
 stack: [99]
 ---
 name: append mode preserves existing text
-confidence: low
+confidence: medium
 commentary: |
   "hello world" is produced by the final readback, not by the append write.
 files:
@@ -219,7 +219,7 @@ output:
 stack: ["hello world"]
 ---
 name: writeLines consumes a marked segment beneath its receiver
-confidence: low
+confidence: medium
 commentary: |
   The handle is the top value and therefore the receiver. |! selects the
   values beneath it from the nearest structural boundary. writeLines returns
@@ -234,7 +234,7 @@ output:
 stack: ["one\ntwo\nthree\n"]
 ---
 name: an ordinary handle method can return a value while retaining the prefix stack
-confidence: low
+confidence: medium
 files:
   input.txt: "hello"
 code: |
@@ -245,7 +245,7 @@ output:
 stack: [99, "hello"]
 ---
 name: close consumes no caller payload
-confidence: low
+confidence: medium
 code: |
   99
   file://output.txt !open#(mode: "write") ->output
@@ -254,7 +254,7 @@ output:
 stack: [99, 99]
 ---
 name: a closed alias cannot be read
-confidence: low
+confidence: medium
 files:
   input.txt: "hello"
 code: |
@@ -271,7 +271,7 @@ stack:
       closed: true
 ---
 name: invalid open mode fails before the handle opens
-confidence: low
+confidence: medium
 code: |
   file://output.txt !open#(mode: "unknown")
 output:
@@ -280,7 +280,7 @@ stack:
   - {resource: "file://output.txt"}
 ---
 name: write on a read-only handle fails before consuming its payload
-confidence: low
+confidence: medium
 commentary: |
   Failed instructions retain both the ordinary payload and handle receiver.
 files:
@@ -300,7 +300,7 @@ stack:
       closed: false
 ---
 name: read on a write-only handle is invalid
-confidence: low
+confidence: medium
 code: |
   file://output.txt !open#(mode: "write") ->output
   output !read
@@ -313,7 +313,7 @@ stack:
       closed: false
 ---
 name: missing relative file is a name lookup failure
-confidence: low
+confidence: medium
 code: |
   file://does-not-exist.txt !open#(mode: "read")
 output:
@@ -322,7 +322,7 @@ stack:
   - {resource: "file://does-not-exist.txt"}
 ---
 name: a closed handle cannot be closed twice
-confidence: low
+confidence: medium
 code: |
   file://output.txt !open#(mode: "write") ->output
   output !close

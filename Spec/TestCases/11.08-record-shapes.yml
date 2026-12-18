@@ -22,10 +22,10 @@
 # field name. Whitespace around field colons, commas, and parentheses does not
 # change meaning.
 #
-# Shapes describe structure, requiredness, and types only. Initialization
-# defaults and seeds remain specific to function/struct declarations. A bound
-# shape can be followed by an attached `~` record expression. The record may be
-# literal or bound:
+# Shapes describe structure, requiredness, types, and reusable field hydration
+# policies. A shape may own defaults and converters in the same forms used by
+# struct and inline option contracts. A bound shape can also be followed by an
+# attached `~` declaration-default record. The record may be literal or bound:
 #
 #   #<(prefix:string) ->ReportOptions
 #   {report#ReportOptions~#(prefix: "info")<1 ...}>1
@@ -34,12 +34,12 @@
 #
 # The default record is evaluated in the declaration's defining scope. Every
 # default name must exist in the shape, must satisfy its field type, and makes
-# that otherwise-required field omittable for this declaration. A shape itself
-# cannot contain defaults: #<(prefix:string~"info") is invalid. Existing inline
-# declarations such as {report#(prefix:string~"info")...} remain sugar for the
-# same shape-plus-default contract.
+# that otherwise-required field omittable for this declaration. Shape-owned
+# defaults remain part of the shape; declaration overlays do not mutate it.
 #
-# A declaration therefore has two related contracts:
+# A shape's own policies form its completed record hydration contract. A
+# declaration may add another default overlay, so there are two related
+# contracts:
 #
 #   - the completed shape, which describes prepared function options or a
 #     completed struct value;
@@ -56,7 +56,7 @@
 # .true, .false, .null, member access, or lexical scope notation.
 ---
 name: a shape literal is a first class value
-confidence: low
+confidence: medium
 commentary: |
   Binding the shape consumes the literal and leaves no output. The shape itself
   is intentionally not given a YAML fixture encoding until its runtime
@@ -73,7 +73,7 @@ output:
 stack: []
 ---
 name: resource type accepts URI locations
-confidence: low
+confidence: medium
 code: |
   #<(source:resource) ->Input
   {#Document<Input}
@@ -85,7 +85,7 @@ stack:
       source: {resource: "file://input.txt"}
 ---
 name: resource type rejects strings
-confidence: low
+confidence: medium
 code: |
   #<(source:resource) ->Input
   {#Document<Input}
@@ -94,7 +94,7 @@ error: argument-error
 stack: []
 ---
 name: readable type accepts read-mode files and standard input
-confidence: low
+confidence: medium
 files:
   input.txt: "hello"
 code: |
@@ -116,7 +116,7 @@ stack:
       source: {stdio-handle: in}
 ---
 name: readable type rejects write-mode and append-mode files
-confidence: low
+confidence: medium
 files:
   output.txt: ""
 code: |
@@ -128,7 +128,7 @@ error: argument-error
 stack: []
 ---
 name: readable type rejects closed read handles
-confidence: low
+confidence: medium
 files:
   input.txt: "hello"
 code: |
@@ -141,14 +141,14 @@ error: argument-error
 stack: []
 ---
 name: whitespace does not distinguish shape syntax
-confidence: low
+confidence: medium
 code: |
   #<( name: string, ~nickname:integer ) ->SpacedShape
 output:
 stack: []
 ---
 name: a bound shape can declare a function option contract
-confidence: low
+confidence: medium
 code: |
   #<(prefix:string) ->ReportOptions
   {report#ReportOptions<1 ->message prefix message + }>1
@@ -157,7 +157,7 @@ output:
 stack: ["notice: hello"]
 ---
 name: a bound function option shape rejects a missing required field
-confidence: low
+confidence: medium
 code: |
   #<(prefix:string) ->ReportOptions
   {report#ReportOptions<0 "body" !print }>0
@@ -166,7 +166,7 @@ output:
 error: argument-error
 ---
 name: a bound function option shape rejects unknown fields
-confidence: low
+confidence: medium
 code: |
   #<(prefix:string) ->ReportOptions
   {report#ReportOptions<0 "body" !print }>0
@@ -175,7 +175,7 @@ output:
 error: argument-error
 ---
 name: an inline function option contract remains declaration syntax
-confidence: low
+confidence: medium
 code: |
   {report#(prefix:string~"info: ")<1
     ->message
@@ -187,7 +187,7 @@ output:
 stack: ["info: hello", "warn: world"]
 ---
 name: a bound function option shape accepts a declaration default record
-confidence: low
+confidence: medium
 commentary: |
   #ReportOptions reuses the pure shape, while the attached ~#(...) overlay
   adds declaration-specific defaults. Omitting the call's option record uses
@@ -204,7 +204,7 @@ output:
 stack: ["info: hello", "warn: world"]
 ---
 name: bound function defaults are captured in the defining scope
-confidence: low
+confidence: medium
 commentary: |
   The fallback expression is stored with the function declaration, so later
   rebinding of fallback cannot change this function's default.
@@ -218,7 +218,7 @@ output:
 stack: ["captured: "]
 ---
 name: a bound function option shape accepts a bound default record
-confidence: low
+confidence: medium
 commentary: |
   `~defaults` is equivalent to spelling the record after `~`; the record is
   resolved in the function declaration's defining scope and captured as the
@@ -234,7 +234,7 @@ output:
 stack: ["captured: "]
 ---
 name: a bound default record must contain a record
-confidence: low
+confidence: medium
 code: |
   42 ->defaults
   #<(prefix:string) ->ReportOptions
@@ -243,7 +243,7 @@ output:
 error: argument-error
 ---
 name: a function declaration default must name a shape field
-confidence: low
+confidence: medium
 commentary: |
   The default overlay may only initialize fields declared by the attached
   shape. It cannot extend the option contract.
@@ -254,7 +254,7 @@ output:
 error: argument-error
 ---
 name: a function declaration default must satisfy its shape field type
-confidence: low
+confidence: medium
 commentary: |
   A default participates in the same type contract as a caller-supplied
   option. This is a declaration-time type error, before the function runs.
@@ -262,10 +262,10 @@ code: |
   #<(prefix:string) ->ReportOptions
   {report#ReportOptions~#(prefix: 4)<0 "body" !print }>0
 output:
-error: argument-error
+error: type-error
 ---
 name: a bound shape can declare a struct contract
-confidence: low
+confidence: medium
 code: |
   #<(sound:string, legs:integer) ->MammalFields
   {#Mammal<MammalFields}
@@ -275,7 +275,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
 name: a bound struct shape accepts a declaration default record
-confidence: low
+confidence: medium
 commentary: |
   <MammalFields attaches the reusable contract. The following ~#(...) record
   supplies construction defaults for that declaration; it does not alter the
@@ -291,7 +291,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
 name: a bound struct shape accepts a bound default record
-confidence: low
+confidence: medium
 code: |
   #(legs: 4) ->defaults
   #<(sound:string, legs:integer) ->MammalFields
@@ -302,7 +302,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
 name: a bound struct default record is captured before later rebinding
-confidence: low
+confidence: medium
 code: |
   #(legs: 4) ->defaults
   #<(sound:string, legs:integer) ->MammalFields
@@ -314,7 +314,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
 name: a struct declaration default is used before its seed
-confidence: low
+confidence: medium
 commentary: |
   Defaults prepare the concrete receiver before the seed runs, so seed code
   observes legs as 4 and may use it to initialize another field. Completed
@@ -331,7 +331,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4, total: 8}
 ---
 name: a struct declaration default must name a shape field
-confidence: low
+confidence: medium
 commentary: |
   The default overlay is a partial record over the attached shape. It cannot
   add legs to a shape that only declares sound, and therefore cannot silently
@@ -343,7 +343,7 @@ output:
 error: argument-error
 ---
 name: a struct declaration default must satisfy its shape field type
-confidence: low
+confidence: medium
 commentary: |
   A default and an explicitly supplied construction value obey the same field
   type. The string "four" therefore cannot initialize legs:integer.
@@ -354,7 +354,7 @@ output:
 error: type-error
 ---
 name: inline struct contracts remain valid sugar
-confidence: low
+confidence: medium
 code: |
   {#Mammal<#(sound:string, legs:integer)}
   Mammal#(sound: "Bark", legs: 4)
@@ -363,7 +363,7 @@ stack:
   - "struct:Mammal": {sound: "Bark", legs: 4}
 ---
 name: inline contracts accept unconstrained fields like shapes
-confidence: low
+confidence: medium
 code: |
   {#Menu<#(menuFile:, choices:)}
   Menu#(menuFile: 42, choices: .null)
@@ -372,7 +372,7 @@ stack:
   - "struct:Menu": {menuFile: 42, choices: null}
 ---
 name: inline function option contracts accept unconstrained fields like shapes
-confidence: low
+confidence: medium
 code: |
   {read#(source:)<0 source }>1
   !read#(source: 42)
@@ -381,7 +381,7 @@ output:
 stack: [42, null]
 ---
 name: a primitive type can be aliased into a shape type expression
-confidence: low
+confidence: medium
 code: |
   string ->TextType
   #<(label:TextType) ->LabelShape
@@ -391,14 +391,14 @@ output:
 stack: ["example"]
 ---
 name: a primitive type binding cannot be rebound
-confidence: low
+confidence: medium
 code: |
   integer ->string
 output:
 error: syntax-error
 ---
 name: a shape captures an aliased type when the shape is constructed
-confidence: low
+confidence: medium
 code: |
   string ->FieldType
   #<(value:FieldType) ->StringField
@@ -409,7 +409,7 @@ output:
 stack: ["still a string"]
 ---
 name: a captured type alias rejects a later replacement type
-confidence: low
+confidence: medium
 code: |
   string ->FieldType
   #<(value:FieldType) ->StringField
@@ -420,7 +420,7 @@ output:
 error: argument-error
 ---
 name: a named struct type can be used in a shape
-confidence: low
+confidence: medium
 code: |
   {#Address<#(city:string)}
   #<(billing:Address) ->InvoiceShape
@@ -430,7 +430,7 @@ output:
 stack: ["Seattle"]
 ---
 name: reusable shapes support completed records with underspecified inputs
-confidence: low
+confidence: medium
 commentary: |
   AddressFields describes completed Address values, but the Address declaration
   adds a region default before its completed shape is enforced. InvoiceOptions
@@ -451,7 +451,7 @@ stack:
   - record: {order: 42, city: "Seattle", express: false}
 ---
 name: shape field types must resolve to type values
-confidence: low
+confidence: medium
 code: |
   "not a type" ->candidate
   #<(name:candidate)

@@ -413,7 +413,7 @@ final class WorkspaceModel: ObservableObject {
     var definitionSymbols: [StudioSymbol] {
         projectSymbols.filter { symbol in
             switch symbol.kind {
-            case .function, .struct, .method, .module:
+            case .function, .struct, .method, .module, .error:
                 return true
             case .keyword, .operator, .variable:
                 return false
@@ -1379,6 +1379,15 @@ final class WorkspaceModel: ObservableObject {
         guard let url = result.diagnosticURL,
               let line = result.diagnosticLine,
               let column = result.diagnosticColumn else { return }
+        navigateToDiagnostic(url: url, line: line, column: column)
+    }
+
+    func navigateToDiagnostic(_ warning: ScriptWarning) {
+        guard let url = warning.url else { return }
+        navigateToDiagnostic(url: url, line: warning.line, column: warning.column)
+    }
+
+    private func navigateToDiagnostic(url: URL, line: Int, column: Int) {
         open(url)
         guard let document = documents.first(where: { $0.id == url }) else { return }
         let location = locationOffset(

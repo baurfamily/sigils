@@ -89,9 +89,9 @@ public enum SpecRunner {
                 let execution = interpreter.evaluate(spec.code)
                 let output = execution.output
                 var differences: [String] = []
-                if execution.error?.code != spec.error {
+                if execution.error?.identifier != spec.error {
                     differences.append(
-                        "error expected \(spec.error?.rawValue ?? "none"), got \(execution.error?.description ?? "none")"
+                        "error expected \(spec.error ?? "none"), got \(execution.error?.description ?? "none")"
                     )
                 }
                 if let expectedSource = spec.errorSource {
@@ -148,7 +148,7 @@ public enum SpecRunner {
         let output: String?
         let exactOutput: Bool
         let stack: [ExpectedValue]?
-        let error: ErrorCode?
+        let error: String?
         let confidence: Confidence
         let files: [String: String]
         let project: Bool
@@ -274,13 +274,13 @@ public enum SpecRunner {
         guard let code = node["code"], code.tag == Tag(.str), let source = code.string else {
             throw invalid("code must be a string")
         }
-        let expectedError: ErrorCode?
+        let expectedError: String?
         if let error = node["error"] {
             guard error.tag == Tag(.str), let text = error.string,
-                  let code = ErrorCode(rawValue: text) else {
-                throw invalid("error must be a known language error category")
+                  isErrorIdentifier(text) else {
+                throw invalid("error must be a built-in or custom error identity")
             }
-            expectedError = code
+            expectedError = text
         } else { expectedError = nil }
         let outputText: String?
         if let output = node["output"] {
@@ -358,6 +358,15 @@ public enum SpecRunner {
               !path.contains("\\"), !path.contains(":") else { return false }
         let segments = path.split(separator: "/", omittingEmptySubsequences: false)
         return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    private static func isErrorIdentifier(_ text: String) -> Bool {
+        let segments = text.split(separator: "-", omittingEmptySubsequences: false)
+        return !segments.isEmpty && segments.allSatisfy { segment in
+            guard let first = segment.first,
+                  first == "_" || first.isLetter else { return false }
+            return segment.dropFirst().allSatisfy { $0 == "_" || $0.isLetter || $0.isNumber }
+        }
     }
 
     private static func copyProjectFiles(from source: URL, to destination: URL) throws {

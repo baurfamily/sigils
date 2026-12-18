@@ -24,7 +24,7 @@
 # `!name` call.
 ---
 name: a public method can call a private sibling method
-confidence: low
+confidence: medium
 code: |
   {#Greeting<#()
     {:message<0 !!greetingText }>1
@@ -35,7 +35,7 @@ output:
 stack: ["hello"]
 ---
 name: a private method is not callable through an instance
-confidence: low
+confidence: medium
 code: |
   {#Greeting<#()
     {greetingText<0 "hello" }>1
@@ -45,7 +45,7 @@ error: unknown-function
 stack: [{"struct:Greeting": {}}]
 ---
 name: private methods can call private siblings
-confidence: low
+confidence: medium
 code: |
   {#Greeting<#()
     {:message<0 !!prefix !!render }>1

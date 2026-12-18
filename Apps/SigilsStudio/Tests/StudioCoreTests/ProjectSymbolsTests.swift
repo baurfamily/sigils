@@ -81,15 +81,44 @@ import Testing
     #expect(symbols.first { $0.name == "method" }?.isTopLevel == false)
 }
 
+@Test func symbolScannerIndexesDeclaredAndRaisedErrors() {
+    let url = URL(fileURLWithPath: "/project/reservations.rune")
+    let symbols = ProjectSymbolIndex.scan(
+        ##"""
+        {$room-not-found<#(room:string)}
+        {$capacity-exceeded<#(room:string)}
+        {:reserve<2
+          !$room-not-found#(room: "Pine")
+          !$capacity-exceeded#(room: "Oak")
+        }>1
+        {:schedule<2 !reserve }>1
+        """##,
+        url: url
+    )
+
+    #expect(symbols.contains { $0.kind == .error && $0.name == "room-not-found" })
+    #expect(symbols.contains { $0.kind == .error && $0.name == "capacity-exceeded" })
+    #expect(
+        symbols.first { $0.name == "reserve" }?.thrownErrors
+            == ["capacity-exceeded", "room-not-found"]
+    )
+    #expect(
+        symbols.first { $0.name == "schedule" }?.thrownErrors
+            == ["capacity-exceeded", "room-not-found"]
+    )
+}
+
 @Test func moduleCatalogListsNativeBundledAndProjectExports() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try Data(
-        """
+        ##"""
+        {$unavailable<#()}
+        {:fail<0 !$unavailable#() }>1
         {:visible .null }
         {hidden .null}
-        """.utf8
+        """##.utf8
     ).write(to: root.appendingPathComponent("greeting.rune"))
 
     let result = ProjectModuleIndex.build(at: root)
@@ -97,7 +126,11 @@ import Testing
     #expect(result.modules.contains { $0.importName == "&greeting" })
     #expect(
         result.modules.first { $0.importName == "&greeting" }?.exports.map(\.name)
-            == ["visible"]
+            == ["fail", "visible"]
+    )
+    #expect(
+        result.modules.first { $0.importName == "&greeting" }?
+            .exports.first { $0.name == "fail" }?.detail.contains("Raises unavailable") == true
     )
     #expect(result.modules.contains { $0.importName == "&:numbers" })
     #expect(result.modules.contains { $0.importName == "&:regex" })

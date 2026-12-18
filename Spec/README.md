@@ -18,7 +18,8 @@ the matching chapter.
 4. **Functions and callbacks**
    - Function definition, invocation, options, and callback contracts
 5. **Decisions and defaults**
-   - Booleans, expressions, conditionals, and null/empty defaults
+   - Booleans, expressions, conditionals, null/empty defaults, and proposed
+     structured error recovery
 6. **Loops and transformations**
    - Collection loops, repetition tests, labels, initialization, and batches
 7. **Recursion and carried state**

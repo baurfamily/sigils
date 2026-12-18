@@ -4,63 +4,63 @@
 # produces .null, and null numeric propagation remains unchanged.
 ---
 name: modulo returns the floor remainder for positive operands
-confidence: low
+confidence: medium
 code: |
   17 5 %
 output:
 stack: [2]
 ---
 name: modulo follows the sign of a positive divisor
-confidence: low
+confidence: medium
 code: |
   -17 5 %
 output:
 stack: [3]
 ---
 name: modulo follows the sign of a negative divisor
-confidence: low
+confidence: medium
 code: |
   17 -5 %
 output:
 stack: [-3]
 ---
 name: modulo with two negative operands
-confidence: low
+confidence: medium
 code: |
   -17 -5 %
 output:
 stack: [-2]
 ---
 name: exact multiples produce positive or negative zero as zero
-confidence: low
+confidence: medium
 code: |
   15 -5 %
 output:
 stack: [0]
 ---
 name: modulo supports fractional finite numbers
-confidence: low
+confidence: medium
 code: |
   -5.5 2 %
 output:
 stack: [0.5]
 ---
 name: modulo by zero produces null and preserves deeper values
-confidence: low
+confidence: medium
 code: |
   99 5 0 %
 output:
 stack: [99, null]
 ---
 name: modulo by negative zero produces null
-confidence: low
+confidence: medium
 code: |
   5 -0 %
 output:
 stack: [null]
 ---
 name: null modulo propagation
-confidence: low
+confidence: medium
 code: |
   .null 3 %
   3 .null %
@@ -68,7 +68,7 @@ output:
 stack: [null, null]
 ---
 name: modulo rejects nonnumeric operands atomically
-confidence: low
+confidence: medium
 code: |
   99 "5" 3 %
 output:
@@ -76,7 +76,7 @@ error: type-error
 stack: [99, "5", 3]
 ---
 name: modulo requires two values
-confidence: low
+confidence: medium
 code: |
   5 %
 output:
@@ -84,14 +84,14 @@ error: stack-underflow
 stack: [5]
 ---
 name: modulo works as a bracketed binary expression
-confidence: low
+confidence: medium
 code: |
   [-17 % 5]
 output:
 stack: [3]
 ---
 name: attached percent callbacks retain their call-site meaning
-confidence: low
+confidence: medium
 code: |
   {apply<1 %operation<1>1 !operation }>1
   5 !apply%{<1 3 % }>1
@@ -99,7 +99,7 @@ output:
 stack: [2]
 ---
 name: detached percent is an arithmetic operator rather than a callback suffix
-confidence: low
+confidence: medium
 code: |
   {identity<1 }>1
   5 !identity % !missing

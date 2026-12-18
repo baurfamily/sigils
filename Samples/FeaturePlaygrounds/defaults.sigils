@@ -15,10 +15,10 @@
 var~otherVar !print
 
 // Callable defaults run only when the top value is null.
-"kept" ~!makeDefault !print
-.null ~!makeDefault !print
-.null ~!{<0 2 3 + }>1 !print
-.null ~!{ 7 9 } !print
+"kept" ~makeDefault !print
+.null ~makeDefault !print
+.null ~{<0 2 3 + }>1 !print
+.null ~{ 7 9 } !print
 
 // Bracketed defaults compute arithmetic only when needed.
 10 ->last

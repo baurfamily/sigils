@@ -1,5 +1,7 @@
 # Function declarations require callback signatures as %name<inputs>outputs.
 # Calls supply that callback explicitly with %name or an anonymous function.
+# % attaches a callable without invoking it; the receiving operation decides
+# whether and when to invoke the callback.
 # Signatures check callable arity; result types remain runtime checks at use.
 ---
 name: anonymous callback transforms a private input
@@ -230,12 +232,14 @@ confidence: low
 commentary: |
   Tentative design: a ? after the callback name makes the clause optional.
   When omitted, the local callback binding is .null. The callee can then select
-  a default explicitly. Signature notation remains attached to the optional
-  name and is validated if a callback is supplied.
+  a default explicitly. Because a bare callable fallback would run immediately,
+  the anonymous wrapper returns defaultCompare as the selected function; the
+  wrapper result is not recursively invoked. Signature notation remains
+  attached to the optional name and is validated if a callback is supplied.
 code: |
   {defaultCompare<0 "default comparator" }>1
   {sort<1 %compare?<0>1
-    compare ~defaultCompare ->selected
+    compare ~{ defaultCompare } ->selected
     !selected
   }>1
   "values" !sort
@@ -247,11 +251,12 @@ confidence: low
 commentary: |
   Tentative design: supplying an optional callback attaches a real function
   with the declared signature. The callee observes that value instead of
-  .null, so the ordinary ~ default does not run.
+  .null, so the wrapper fallback does not run and !selected invokes the
+  supplied callback directly.
 code: |
   {defaultCompare<0 "default comparator" }>1
   {sort<1 %compare?<0>1
-    compare ~defaultCompare ->selected
+    compare ~{ defaultCompare } ->selected
     !selected
   }>1
   "values" !sort%{<0 "custom comparator" }>1

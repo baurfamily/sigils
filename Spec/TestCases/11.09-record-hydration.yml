@@ -1,30 +1,182 @@
 # Proposed record hydration and typed record preparation, for designer review.
 #
-# A struct constructor accepts a general record expression after #. In addition
-# to inline records and one-segment bindings, a selected nested record is valid:
+# A shape or struct target accepts a general record expression after #. Shape
+# construction returns an ordinary hydrated record; struct construction adds
+# struct seed behavior, methods, and nominal identity. In addition to inline
+# records and one-segment bindings, a selected nested record is valid:
 #
 #   Order#match.named
 #
 # The selected value must resolve to a record or struct-like keyed value.
-# Fields are matched by name against the destination struct contract.
+# Fields are matched by name against the destination shape/struct contract.
+# Direct shape hydration drops source fields not declared by the shape, while a
+# prefix-optional omitted field remains absent from the resulting record.
+# `record !Shape` is the cast spelling for `Shape#record`.
 #
 # Shape and inline field contracts may declare hydration policies:
 #
-#   field:type~value       use value when the source field is absent or null
-#   field:type~{...}      evaluate a zero-input thunk when absent or null
+#   field:type~value       use value when absent/null; invoke once if callable
+#   field:type~{...}       invoke an anonymous thunk when absent/null
 #   field:type%converter  convert a present value whose type is wrong
 #   field:type~x%converter define both missing/null and conversion behavior
 #
 # `%converter` may name a function or contain an anonymous function with one
 # input and one output. A conversion result is checked against field:type.
-# A `~` default is checked as a completed value too. Defaults run lazily;
-# converters run only for present, non-null values of the wrong type.
+# A `~` default is checked as a completed value too. Defaults run lazily and
+# invoke one callable result without recursively invoking a callable returned by
+# that invocation; converters run only for present, non-null values of the wrong
+# type.
 #
 # These cases are low confidence because field conversion policy, thunk scope,
 # and constructor-expression grammar are new.
 ---
+name: direct shape construction hydrates an ordinary record
+confidence: medium
+commentary: |
+  `PersonFields#(...)` uses the same hydration machinery as a struct target
+  but produces a record rather than a nominal struct value.
+code: |
+  #<(name:string, age:integer~21) ->PersonFields
+  PersonFields#(name: "Ada")
+output:
+stack:
+  - {record: {name: "Ada", age: 21}}
+---
+name: direct shape construction drops undeclared source fields
+confidence: medium
+code: |
+  #<(name:string) ->PersonFields
+  PersonFields#(name: "Ada", ignored: 42)
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: cast spelling hydrates with a shape
+confidence: medium
+code: |
+  &:numbers
+  #<(name:string, age:integer%numbers:parse) ->PersonFields
+  #(name: "Ada", age: "42") !PersonFields
+output:
+stack:
+  - {record: {name: "Ada", age: 42}}
+---
+name: cast shape hydration accepts a bound nested record
+confidence: medium
+code: |
+  #<(name:string) ->PersonFields
+  #(named: #(name: "Ada")) ->match
+  match.named !PersonFields
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: an optional omitted shape field remains absent
+confidence: medium
+commentary: |
+  Unlike a struct seed, record hydration has no later seed that can initialize
+  an omitted optional field. A prefix-optional field therefore stays absent.
+code: |
+  #<(name:string, ~nickname:string) ->PersonFields
+  PersonFields#(name: "Ada")
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: an explicit null shape field uses its fallback
+confidence: medium
+code: |
+  #<(name:string~"anonymous") ->PersonFields
+  PersonFields#(name: .null)
+output:
+stack:
+  - {record: {name: "anonymous"}}
+---
+name: a missing required shape field fails direct hydration
+confidence: medium
+commentary: |
+  The source record is an invalid argument for the shape: required data is
+  absent and no field policy can initialize it. This is distinct from
+  initialization-error, which reports an accepted optional input that a struct
+  seed or other initialization phase failed to complete.
+code: |
+  #<(name:string) ->PersonFields
+  PersonFields#()
+error: argument-error
+stack: []
+---
+name: shape cast requires a record-like source
+confidence: medium
+code: |
+  #<(name:string) ->PersonFields
+  "Ada" !PersonFields
+error: type-error
+stack: ["Ada"]
+---
+name: shape hydration accepts converter and default policies
+confidence: medium
+code: |
+  &:numbers
+  #<(number:integer~21%numbers:parse) ->NumberFields
+  NumberFields#()
+  NumberFields#(number: "42")
+output:
+stack:
+  - {record: {number: 21}}
+  - {record: {number: 42}}
+---
+name: direct shape hydration retains the shape defining scope
+confidence: medium
+code: |
+  0 ->nextNumber
+  #<(number:integer~{
+    :nextNumber 1 + ->:nextNumber
+    :nextNumber
+  }) ->NumberFields
+  99 ->nextNumber
+  NumberFields#()
+  NumberFields#()
+  nextNumber
+output:
+stack:
+  - {record: {number: 100}}
+  - {record: {number: 101}}
+  - 101
+---
+name: shape construction can be recovered as a value
+confidence: medium
+code: |
+  &:numbers
+  #<(number:integer%numbers:parse) ->NumberFields
+  NumberFields#(number: "bad")$.null
+output:
+stack: [null]
+---
+name: a shape can construct an empty regex-style match
+confidence: medium
+commentary: |
+  A consumer can normalize a no-match null without changing firstMatch's
+  nullable result. The shape supplies a complete empty match-shaped record.
+code: |
+  &:regex
+  regex:RegexMatch#() ->empty
+  empty.named
+output:
+stack:
+  - {record: {}}
+---
+name: null regex result can be normalized with an empty shape instance
+confidence: medium
+code: |
+  &:regex
+  "hello" /\d+/ !regex:firstMatch ~regex:emptyMatch ->match
+  match.named
+output:
+stack:
+  - {record: {}}
+---
 name: named construction accepts a nested record expression
-confidence: low
+confidence: medium
 code: |
   #(named: #(name: "Ada")) ->match
   {#Person<#(name:string)}
@@ -33,7 +185,7 @@ output:
 stack: [{"struct:Person": {name: "Ada"}}]
 ---
 name: a shape supplies a literal for a missing field
-confidence: low
+confidence: medium
 code: |
   #<(name:string~"anonymous") ->PersonFields
   {#Person<PersonFields}
@@ -42,7 +194,7 @@ output:
 stack: [{"struct:Person": {name: "anonymous"}}]
 ---
 name: a shape supplies a literal for an explicitly null field
-confidence: low
+confidence: medium
 commentary: |
   Null and absent values take the same hydration fallback path. Present
   non-null values continue to use ordinary type validation.
@@ -54,7 +206,7 @@ output:
 stack: [{"struct:Person": {name: "anonymous"}}]
 ---
 name: a shape fallback thunk runs only for a missing field
-confidence: low
+confidence: medium
 code: |
   0 ->calls
   #<(number:integer~{
@@ -72,7 +224,7 @@ stack:
   - 1
 ---
 name: declarations using one shape share its fallback thunk capture
-confidence: low
+confidence: medium
 commentary: |
   The thunk is owned by the shape's defining scope, not copied and reset for
   each declaration that consumes the shape. Constructing through either type
@@ -97,7 +249,7 @@ stack:
   - 3
 ---
 name: a named converter hydrates a wrong-type field
-confidence: low
+confidence: medium
 commentary: |
   The converter receives one source value and returns one completed value.
   The result is then checked against integer.
@@ -114,7 +266,7 @@ output:
 stack: [{"struct:NumberValue": {number: 42}}]
 ---
 name: an anonymous converter hydrates a wrong-type field
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer%{<1
@@ -126,7 +278,7 @@ output:
 stack: [{"struct:NumberValue": {number: 42}}]
 ---
 name: a converter is not called for an already-correct value
-confidence: low
+confidence: medium
 code: |
   &:numbers
   0 ->calls
@@ -144,7 +296,7 @@ stack:
   - 0
 ---
 name: function options use the same hydration policies
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer~0%numbers:parse) ->NumberOptions
@@ -155,7 +307,7 @@ output:
 stack: [0, 42]
 ---
 name: a conversion result must satisfy the destination type
-confidence: low
+confidence: medium
 files:
   conversions.rune: |
     {:stillString<1 "not an integer" }>1
@@ -168,7 +320,7 @@ error: argument-error
 stack:
 ---
 name: a missing-field fallback can be combined with a converter
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer~0%numbers:parse) ->NumberFields
@@ -181,7 +333,7 @@ stack:
   - "struct:NumberValue": {number: 42}
 ---
 name: whitespace does not distinguish hydration policy syntax
-confidence: low
+confidence: medium
 commentary: |
   Spaces and newlines between a field type and its `~` and `%` policies do not
   change meaning. Prefix `~field` remains the separate optional-field marker.
@@ -201,7 +353,7 @@ stack:
   - "struct:NumberValue": {number: 42}
 ---
 name: null uses the fallback rather than the converter
-confidence: low
+confidence: medium
 commentary: |
   The source is classified before conversion. A null value with `~0` is
   missing-like and does not enter the `%` callback.
@@ -214,7 +366,7 @@ output:
 stack: [{"struct:NumberValue": {number: 0}}]
 ---
 name: a wrong type without a converter remains a type error
-confidence: low
+confidence: medium
 code: |
   #<(number:integer) ->NumberFields
   {#NumberValue<NumberFields}
@@ -223,7 +375,7 @@ error: argument-error
 stack:
 ---
 name: a fallback captures its defining scope
-confidence: low
+confidence: medium
 code: |
   "initial" ->fallback
   #<(name:string~fallback) ->PersonFields
@@ -233,8 +385,18 @@ code: |
 output:
 stack: [{"struct:Person": {name: "initial"}}]
 ---
+name: a named callable shape fallback is invoked implicitly
+confidence: medium
+code: |
+  {<0 42 }>1 ->fallback
+  #<(number:integer~fallback) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
 name: a converter failure reports its source without exposing hidden input
-confidence: low
+confidence: medium
 commentary: |
   The field value belongs to the record expression and was not already present
   on the caller's stack. Conversion failure is surfaced with the converter's
@@ -254,7 +416,7 @@ error-source: conversions.rune
 stack:
 ---
 name: a default result must satisfy the field type
-confidence: low
+confidence: medium
 code: |
   #<(number:integer~"wrong") ->NumberFields
   {#NumberValue<NumberFields}
@@ -263,7 +425,7 @@ output:
 error: type-error
 ---
 name: a converter requires one input and one output
-confidence: low
+confidence: medium
 code: |
   {convert<0 42 }>1
   #<(number:integer%convert) ->NumberFields
@@ -271,3 +433,122 @@ code: |
   NumberValue#(number: "42")
 output:
 error: type-error
+---
+name: converter error recovery replaces a thrown conversion failure
+confidence: medium
+commentary: |
+  Proposed syntax: `$` attaches to the named or anonymous converter invocation
+  after `%`. It recovers only thrown failures, not ordinary null results.
+code: |
+  {$invalid-number<#()}
+  {parseInteger<1
+    !$invalid-number#()
+  }>1
+  #<(number:integer%parseInteger$0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter error recovery is lazy after successful conversion
+confidence: medium
+code: |
+  {parseInteger<1 42 }>1
+  #<(number:integer%parseInteger$missingHandler) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: converter null recovery handles a null conversion result
+confidence: medium
+commentary: |
+  `~` remains null-oriented. A successful converter returning .null is
+  replaced before the destination type check.
+code: |
+  {parseInteger<1 .null }>1
+  #<(number:integer%parseInteger~0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter null and error recoveries can be combined
+confidence: medium
+commentary: |
+  Read left to right: the converter runs, `~0` handles a null result, and `$7`
+  handles a thrown converter failure. Both produce a completed integer.
+code: |
+  {$invalid-number<#()}
+  {parseNull<1 .null }>1
+  {parseFailure<1 !$invalid-number#() }>1
+  #<(number:integer%parseNull~0$7) ->NullFields
+  #<(number:integer%parseFailure~0$7) ->FailureFields
+  {#NullValue<NullFields}
+  {#FailureValue<FailureFields}
+  NullValue#(number: "bad")
+  FailureValue#(number: "bad")
+output:
+stack:
+  - "struct:NullValue": {number: 0}
+  - "struct:FailureValue": {number: 7}
+---
+name: anonymous converter supports attached error recovery
+confidence: medium
+code: |
+  {$invalid-number<#()}
+  #<(number:integer%{<1
+    !$invalid-number#()
+  }>1$0) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+output:
+stack: [{"struct:NumberValue": {number: 0}}]
+---
+name: converter recovery must satisfy the field type
+confidence: medium
+commentary: |
+  Recovery completes the converter invocation, but does not bypass the
+  destination contract. The fallback still has to be an integer.
+code: |
+  {$invalid-number<#()}
+  {parseInteger<1 !$invalid-number#() }>1
+  #<(number:integer%parseInteger$"invalid") ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "bad")
+error: argument-error
+stack:
+---
+name: input fallback and converter recovery phases remain distinct
+confidence: medium
+commentary: |
+  The first ~ supplies a missing input before conversion. The second ~ and
+  trailing $ attach to the hydration chain. A successful missing-input fallback
+  does not need either post-converter recovery.
+code: |
+  {$invalid-number<#()}
+  {parseInteger<1 !$invalid-number#() }>1
+  #<(number:integer~1%parseInteger~2$3) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+  NumberValue#(number: "bad")
+output:
+stack:
+  - "struct:NumberValue": {number: 1}
+  - "struct:NumberValue": {number: 3}
+---
+name: trailing recovery catches a throwing input fallback
+confidence: medium
+commentary: |
+  Although the initial ~ runs before %, the terminal $ is the recovery boundary
+  for the whole hydration policy. It catches a failure from that initial
+  fallback thunk as well as converter failures.
+code: |
+  {$default-unavailable<#()}
+  #<(number:integer~{
+    !$default-unavailable#()
+  }%{<1 2 }>1$3) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#()
+output:
+stack: [{"struct:NumberValue": {number: 3}}]

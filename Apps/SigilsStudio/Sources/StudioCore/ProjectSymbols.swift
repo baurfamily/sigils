@@ -10,11 +10,14 @@ public struct StudioSymbol: Identifiable, Hashable, Sendable {
     public let range: NSRange
     public let isExported: Bool
     public let isTopLevel: Bool
+    public let thrownErrors: [String]
+    public let calledFunctions: [String]
 
     public init(
         name: String, kind: StudioCompletionKind, url: URL,
         line: Int, column: Int, range: NSRange,
-        isExported: Bool = false, isTopLevel: Bool = false
+        isExported: Bool = false, isTopLevel: Bool = false,
+        thrownErrors: [String] = [], calledFunctions: [String] = []
     ) {
         self.id = "\(url.standardizedFileURL.path):\(line):\(column):\(kind.rawValue):\(name)"
         self.name = name
@@ -25,6 +28,8 @@ public struct StudioSymbol: Identifiable, Hashable, Sendable {
         self.range = range
         self.isExported = isExported
         self.isTopLevel = isTopLevel
+        self.thrownErrors = thrownErrors
+        self.calledFunctions = calledFunctions
     }
 
     public func completionCandidate(relativeTo root: URL) -> StudioCompletionCandidate {
@@ -85,7 +90,11 @@ public enum ProjectSymbolIndex {
         let characters = Array(source)
         let utf16Offsets = characters.utf16Offsets()
         var symbols: [StudioSymbol] = []
-        enum BraceContext { case other, function, `struct` }
+        enum BraceContext: Equatable {
+            case other
+            case function(Int)
+            case `struct`
+        }
         var braceContexts: [BraceContext] = []
         var inString = false
         var escaped = false
@@ -160,27 +169,100 @@ public enum ProjectSymbolIndex {
             var kind: StudioCompletionKind?
             var nameStart = cursor
             var isExported = false
-            let isTopLevel = !braceContexts.contains { $0 == .function || $0 == .struct }
+            var opensFunction = false
+            var opensStruct = false
+            let isTopLevel = !braceContexts.contains {
+                if case .function = $0 { return true }
+                return $0 == .struct
+            }
+            if cursor + 1 < characters.count,
+               characters[cursor] == "!", characters[cursor + 1] == "$" {
+                var end = cursor + 2
+                let nameStart = end
+                while end < characters.count,
+                      characters[end].isSigilsIdentifierPart
+                        || (characters[end] == "-" && end + 1 < characters.count
+                            && characters[end + 1].isSigilsIdentifierStart) {
+                    end += 1
+                }
+                if end > nameStart {
+                    let name = String(characters[nameStart..<end])
+                    if let functionIndex = braceContexts.reversed().compactMap({ context in
+                        if case .function(let index) = context { return index }
+                        return nil
+                    }).first {
+                        var symbol = symbols[functionIndex]
+                        if !symbol.thrownErrors.contains(name) {
+                            symbol = StudioSymbol(
+                                name: symbol.name, kind: symbol.kind, url: symbol.url,
+                                line: symbol.line, column: symbol.column, range: symbol.range,
+                                isExported: symbol.isExported, isTopLevel: symbol.isTopLevel,
+                                thrownErrors: symbol.thrownErrors + [name],
+                                calledFunctions: symbol.calledFunctions
+                            )
+                            symbols[functionIndex] = symbol
+                        }
+                    }
+                }
+                cursor = max(end, cursor + 1)
+                continue
+            }
+            if cursor + 1 < characters.count,
+               characters[cursor] == "!", characters[cursor + 1] != "!" {
+                var end = cursor + 1
+                let nameStart = end
+                while end < characters.count,
+                      characters[end].isSigilsIdentifierPart || characters[end] == ":" {
+                    end += 1
+                }
+                if end > nameStart,
+                   let functionIndex = braceContexts.reversed().compactMap({ context in
+                       if case .function(let index) = context { return index }
+                       return nil
+                   }).first {
+                    let reference = String(characters[nameStart..<end])
+                    let called = reference.split(separator: ":").last.map(String.init) ?? reference
+                    var symbol = symbols[functionIndex]
+                    if !symbol.calledFunctions.contains(called) {
+                        symbol = StudioSymbol(
+                            name: symbol.name, kind: symbol.kind, url: symbol.url,
+                            line: symbol.line, column: symbol.column, range: symbol.range,
+                            isExported: symbol.isExported, isTopLevel: symbol.isTopLevel,
+                            thrownErrors: symbol.thrownErrors,
+                            calledFunctions: symbol.calledFunctions + [called]
+                        )
+                        symbols[functionIndex] = symbol
+                    }
+                }
+                cursor = max(end, cursor + 1)
+                continue
+            }
             if characters[cursor] == "{",
                cursor + 2 < characters.count,
                characters[cursor + 1] == ":" {
                 let enclosing = braceContexts.reversed().first {
-                    $0 == .struct || $0 == .function
+                    if case .function = $0 { return true }
+                    return $0 == .struct
                 }
                 kind = enclosing == .struct ? .method : .function
-                braceContexts.append(.function)
+                opensFunction = true
                 nameStart = cursor + 2
                 isExported = true
             } else if characters[cursor] == "{",
                       cursor + 2 < characters.count,
                       characters[cursor + 1] == "#" {
                 kind = .struct
-                braceContexts.append(.struct)
+                opensStruct = true
                 nameStart = cursor + 2
                 if nameStart < characters.count, characters[nameStart] == ":" {
                     isExported = true
                     nameStart += 1
                 }
+            } else if characters[cursor] == "{",
+                      cursor + 1 < characters.count,
+                      characters[cursor + 1] == "$" {
+                kind = .error
+                nameStart = cursor + 2
             } else if characters[cursor] == "-", cursor + 1 < characters.count,
                       characters[cursor + 1] == ">" {
                 kind = .variable
@@ -197,16 +279,20 @@ public enum ProjectSymbolIndex {
                     nameStart += 1
                 }
             }
-            if characters[cursor] == "{", kind == nil {
-                braceContexts.append(.other)
-            }
             guard let kind, nameStart < characters.count,
                   characters[nameStart].isSigilsIdentifierStart else {
+                if characters[cursor] == "{" { braceContexts.append(.other) }
                 cursor += 1
                 continue
             }
             var end = nameStart + 1
-            while end < characters.count, characters[end].isSigilsIdentifierPart { end += 1 }
+            while end < characters.count,
+                  characters[end].isSigilsIdentifierPart
+                    || (kind == .error && characters[end] == "-"
+                        && end + 1 < characters.count
+                        && characters[end + 1].isSigilsIdentifierStart) {
+                end += 1
+            }
             symbols.append(
                 makeSymbol(
                     name: String(characters[nameStart..<end]),
@@ -219,7 +305,33 @@ public enum ProjectSymbolIndex {
                     isTopLevel: isTopLevel
                 )
             )
+            if opensFunction {
+                braceContexts.append(.function(symbols.count - 1))
+            } else if opensStruct {
+                braceContexts.append(.struct)
+            } else if characters[cursor] == "{" {
+                braceContexts.append(.other)
+            }
             cursor = end
+        }
+        var changed = true
+        while changed {
+            changed = false
+            for index in symbols.indices {
+                let inherited = symbols[index].calledFunctions.flatMap { called in
+                    symbols.filter { $0.name == called }.flatMap(\.thrownErrors)
+                }
+                let combined = Array(Set(symbols[index].thrownErrors + inherited)).sorted()
+                guard combined != symbols[index].thrownErrors else { continue }
+                let symbol = symbols[index]
+                symbols[index] = StudioSymbol(
+                    name: symbol.name, kind: symbol.kind, url: symbol.url,
+                    line: symbol.line, column: symbol.column, range: symbol.range,
+                    isExported: symbol.isExported, isTopLevel: symbol.isTopLevel,
+                    thrownErrors: combined, calledFunctions: symbol.calledFunctions
+                )
+                changed = true
+            }
         }
         return symbols
     }

@@ -37,6 +37,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case record(RecordValue)
     case type(LanguageType)
     case shape(ShapeValue)
+    case errorType(ErrorDefinition)
     case structType(StructDefinition)
     case structure(StructValue)
     case resource(ResourceLocation)
@@ -57,7 +58,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
         case .null:
             return "null"
         case .error(let error):
-            return "err:<\(error.code.rawValue), \(error.line)>"
+            return "err:<\(error.identifier), \(error.line)>"
         case .function(let function):
             return function.description
         case .module(let module):
@@ -100,6 +101,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
                 let type = field.type == .any ? "" : field.type.description
                 return "\(optional)\(field.name):\(type)"
             }.joined(separator: ", ") + ")"
+        case .errorType(let definition):
+            return "<error \(definition.name)>"
         case .structType(let definition):
             return "<struct \(definition.name)>"
         case .structure(let instance):
@@ -137,26 +140,36 @@ public enum ErrorCode: String, Sendable {
 
 public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible {
     public let code: ErrorCode
+    public let customIdentifier: String?
     public let line: Int
     public let column: Int
     public let message: String
     public let sourceURL: URL?
+    public let context: RecordValue
+    public let recoverable: Bool
 
     public init(
-        code: ErrorCode, line: Int, column: Int, message: String, sourceURL: URL? = nil
+        code: ErrorCode, line: Int, column: Int, message: String, sourceURL: URL? = nil,
+        customIdentifier: String? = nil, context: RecordValue = RecordValue([:]),
+        recoverable: Bool = true
     ) {
         self.code = code
+        self.customIdentifier = customIdentifier
         self.line = line
         self.column = column
         self.message = message
         self.sourceURL = sourceURL
+        self.context = context
+        self.recoverable = recoverable
     }
+
+    public var identifier: String { customIdentifier ?? code.rawValue }
 
     public var description: String {
         if let sourceURL {
-            return "\(sourceURL.path):\(line):\(column): \(code.rawValue): \(message)"
+            return "\(sourceURL.path):\(line):\(column): \(identifier): \(message)"
         }
-        return "\(line):\(column): \(code.rawValue): \(message)"
+        return "\(line):\(column): \(identifier): \(message)"
     }
 }
 
@@ -164,17 +177,23 @@ public struct ExecutionResult: Sendable {
     public let output: String
     public let standardError: String
     public let error: LanguageError?
-    /// Non-fatal channel: import-time library output, and future warnings.
+    /// Non-fatal channel: import-time library output.
     public let diagnostics: String
+    /// Recoverable errors that were successfully handled during execution.
+    public let handledErrors: [LanguageError]
+    public var warnings: String {
+        handledErrors.map { "warning: \($0.description)\n" }.joined()
+    }
 
     internal init(
         output: String, error: LanguageError?, diagnostics: String = "",
-        standardError: String = ""
+        standardError: String = "", handledErrors: [LanguageError] = []
     ) {
         self.output = output
         self.standardError = standardError
         self.error = error
         self.diagnostics = diagnostics
+        self.handledErrors = handledErrors
     }
 }
 
@@ -212,6 +231,7 @@ public struct Interpreter {
     /// Stops at the first error while retaining successful instructions and output.
     public mutating func evaluate(_ source: String) -> ExecutionResult {
         context.diagnostics = ""
+        context.handledErrors = []
         if context.standardIO.input.isEmpty {
             context.standardIO.input = standardInput
         }
@@ -228,13 +248,15 @@ public struct Interpreter {
         variables = session.variables
         context = session.parser.context
         let diagnostics = context.diagnostics
+        let handledErrors = context.handledErrors
         let standardError = context.standardIO.error
         context.diagnostics = ""
+        context.handledErrors = []
         context.standardIO.error = ""
         context.collect(stack: stack)
         return ExecutionResult(
             output: session.output, error: session.error, diagnostics: diagnostics,
-            standardError: standardError
+            standardError: standardError, handledErrors: handledErrors
         )
     }
 
@@ -276,6 +298,7 @@ public struct ExecutionSession: Sendable {
         public let location: SourceLocation?
         public let callStack: [String]
         public let sourceURL: URL?
+        public let handledErrors: [LanguageError]
         public let instruction: Int
         public let depth: Int
         public let isFinished: Bool
@@ -399,6 +422,7 @@ public struct ExecutionSession: Sendable {
                 location: failure.map { SourceLocation(line: $0.line, column: $0.column) },
                 callStack: failure == nil ? [] : trace.lastCallStack,
                 sourceURL: failure == nil ? sourceURL : trace.lastSourceURL,
+                handledErrors: context.handledErrors,
                 instruction: trace.instruction,
                 depth: failure == nil ? 0 : trace.lastDepth,
                 isFinished: failure != nil || parser.nextPosition == nil
@@ -510,6 +534,7 @@ public struct ExecutionSession: Sendable {
                 location: location,
                 callStack: parser.context.activeCalls.compactMap(\.name) + frames,
                 sourceURL: sourceStack.last ?? nil,
+                handledErrors: parser.context.handledErrors,
                 instruction: instruction,
                 depth: depth,
                 isFinished: false
@@ -555,8 +580,13 @@ public struct ExecutionSession: Sendable {
         return parser.locations[position]
     }
     public var isFinished: Bool { nextLocation == nil }
-    /// Import-time library output and future warnings accumulated so far.
+    /// Import-time library output accumulated so far.
     public var diagnostics: String { parser.context.diagnostics }
+    /// Recoverable errors handled so far.
+    public var handledErrors: [LanguageError] { parser.context.handledErrors }
+    public var warnings: String {
+        handledErrors.map { "warning: \($0.description)\n" }.joined()
+    }
 
     public init(
         source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
@@ -595,7 +625,9 @@ public struct ExecutionSession: Sendable {
         } catch { self.error = error }
         lastInstruction = SourceSpan(start: start, end: parser.locations[parser.position])
         output += emitted
-        return ExecutionResult(output: emitted, error: error)
+        return ExecutionResult(
+            output: emitted, error: error, handledErrors: parser.context.handledErrors
+        )
     }
 }
 
@@ -631,6 +663,22 @@ fileprivate struct LoopConfiguration {
     let batchSize: Int
     let returns: FunctionValue.FunctionOutputs
     let source: [Value]
+}
+
+fileprivate enum ErrorRecovery {
+    case value(ParsedExpression)
+    case callable(FunctionValue)
+    case reference(Range<Int>)
+    case eager(Value)
+}
+
+fileprivate extension RegisteredErrorHandler {
+    var recovery: ErrorRecovery {
+        switch self {
+        case .callable(let function): return .callable(function)
+        case .value(let value): return .value(.literal(value, 0))
+        }
+    }
 }
 
 fileprivate indirect enum StructExecutionContext: Sendable {
@@ -714,6 +762,8 @@ fileprivate struct Parser: Sendable {
     var loopTransfer: LoopTransfer?
     var pendingOutput = ""
     var structContext: StructExecutionContext?
+    var pendingRecoveryStack: [Value]?
+    var pendingRecoveryOutputs: FunctionValue.FunctionOutputs?
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -786,7 +836,9 @@ fileprivate struct Parser: Sendable {
         case "[", "{", ":", "#":
             try pushValueInstruction()
         case "(":
-            if position + 1 < characters.count, characters[position + 1] == "?" {
+            if position + 1 < characters.count, characters[position + 1] == "$" {
+                try recoveryBoundary(output: &output)
+            } else if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
             } else if try looksLikeTupleLiteral() {
                 try pushTupleLiteral()
@@ -838,6 +890,8 @@ fileprivate struct Parser: Sendable {
             try applyPostfixOperation()
         case "!":
             try call(segmentInput: false, output: &output)
+        case "$":
+            try registerErrorHandler()
         case "~":
             try defaultValue(output: &output)
         default:
@@ -864,6 +918,7 @@ fileprivate struct Parser: Sendable {
     mutating func pushValueInstruction() throws(LanguageError) {
         switch characters[position] {
         case ".":
+            let start = position
             let name = try dotName()
             let value = try dotValue(name)
             if name == "type", position < characters.count, characters[position] == "#" {
@@ -871,10 +926,9 @@ fileprivate struct Parser: Sendable {
                     throw error(".type is not a struct", code: .typeError)
                 }
                 let input = try structInputExpression(depth: 0)
-                let source = try evaluateExpression(input)
-                var output = ""
-                defer { pendingOutput += output }
-                stack.append(.structure(try prepareStruct(definition, input: source, keepExtras: false, output: &output)))
+                try constructWithRecovery(
+                    type: .literal(.structType(definition), start), input: input, start: start
+                )
             } else {
                 stack.append(value)
             }
@@ -891,6 +945,11 @@ fileprivate struct Parser: Sendable {
                 try cardinality()
             }
         case "{":
+            if position + 1 < characters.count, characters[position + 1] == "$" {
+                let definition = try errorDefinition()
+                try bind(.errorType(definition), named: definition.name, in: scopeID)
+                return
+            }
             if position + 1 < characters.count, characters[position + 1] == "#" {
                 let result = try structDefinition()
                 let definition = result.definition
@@ -935,11 +994,11 @@ fileprivate struct Parser: Sendable {
                     named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
                 ) ?? reference.value
                 if position < characters.count, characters[position] == "#",
-                   case .structType = value {
+                   (isStructTarget(value) || isShapeTarget(value)) {
                     let input = try structInputExpression(depth: 0)
-                    stack.append(try evaluateExpression(.structConstruction(
-                        .literal(value, start), input, start
-                    )))
+                    try constructWithRecovery(
+                        type: .literal(value, start), input: input, start: start
+                    )
                     return
                 }
                 stack.append(value)
@@ -953,6 +1012,95 @@ fileprivate struct Parser: Sendable {
     mutating func call(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        pendingRecoveryStack = nil
+        pendingRecoveryOutputs = nil
+        do {
+            let outputs = try callCore(segmentInput: segmentInput, output: &output)
+            if position < characters.count, characters[position] == "$" {
+                _ = try errorRecoveryClause(output: &output)
+            }
+            return outputs
+        } catch let failure {
+            if failure.recoverable, position < characters.count, characters[position] == "$" {
+                let recovery = try errorRecoveryClause(output: &output)
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            if failure.recoverable, position < characters.count, characters[position] == "~",
+               let recovery = try deferredRecoveryAfterDefault(output: &output) {
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            if failure.recoverable,
+               let handler = localErrorHandler(for: failure.identifier, in: scopeID) {
+                try recover(
+                    from: failure, using: handler.recovery,
+                    outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
+                )
+                return pendingRecoveryOutputs ?? .fixed(1)
+            }
+            throw failure
+        }
+    }
+
+    mutating func constructWithRecovery(
+        type: ParsedExpression, input: ParsedExpression, start: Int
+    ) throws(LanguageError) {
+        pendingRecoveryStack = stack.values
+        pendingRecoveryOutputs = .fixed(1)
+        do {
+            let value = try evaluateExpression(.structConstruction(type, input, start))
+            if position < characters.count, characters[position] == "$" {
+                var output = pendingOutput
+                pendingOutput = ""
+                _ = try errorRecoveryClause(output: &output)
+                pendingOutput = output
+            }
+            stack.append(value)
+        } catch let failure {
+            if failure.recoverable, position < characters.count, characters[position] == "$" {
+                var recoveryOutput = pendingOutput
+                pendingOutput = ""
+                let recovery = try errorRecoveryClause(output: &recoveryOutput)
+                var output = recoveryOutput
+                try recover(
+                    from: failure, using: recovery,
+                    outputs: .fixed(1), output: &output
+                )
+                pendingOutput = output
+                return
+            }
+            if failure.recoverable,
+               let handler = exactErrorHandler(for: failure.identifier, in: scopeID) {
+                var output = pendingOutput
+                pendingOutput = ""
+                try recover(
+                    from: failure, using: handler.recovery,
+                    outputs: .fixed(1), output: &output
+                )
+                pendingOutput = output
+                return
+            }
+            throw failure
+        }
+    }
+
+    @discardableResult
+    mutating func callCore(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        if position + 1 < characters.count, characters[position + 1] == "$" {
+            pendingRecoveryStack = stack.values
+            pendingRecoveryOutputs = .fixed(1)
+            try raiseError()
+            return .shared
+        }
         if position + 1 == characters.count || characters[position + 1].isWhitespace
             || characters[position + 1] == "}" || characters[position + 1] == ")" {
             return try callStackValue(segmentInput: segmentInput, output: &output)
@@ -964,6 +1112,9 @@ fileprivate struct Parser: Sendable {
         let isSelfCall = position + 1 < characters.count && characters[position + 1] == "!"
         if let outputs = try ioCall(segmentInput: segmentInput, output: &output) {
             return outputs
+        }
+        if try shapeCall(segmentInput: segmentInput, output: &output) {
+            return .shared
         }
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
            let outputs = try structCall(segmentInput: segmentInput, output: &output) {
@@ -989,12 +1140,110 @@ fileprivate struct Parser: Sendable {
                 )
             }
         }
+        pendingRecoveryOutputs = preparedFunction.outputs
+        var recoveryProbe = self
+        _ = try recoveryProbe.functionInputStack(preparedFunction, segmentInput: segmentInput)
+        pendingRecoveryStack = recoveryProbe.stack.values
         if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
             return preparedFunction.outputs
         }
+        let registeredRecovery = position >= characters.count || characters[position] != "$"
         try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
-                   structContext: isSelfCall ? structContext : nil)
+                   structContext: isSelfCall ? structContext : nil,
+                   registeredRecovery: registeredRecovery)
         return preparedFunction.outputs
+    }
+
+    mutating func errorRecoveryClause(output: inout String) throws(LanguageError) -> ErrorRecovery {
+        guard position < characters.count, characters[position] == "$" else {
+            throw error("Expected attached error recovery")
+        }
+        position += 1
+        if position < characters.count, characters[position] == "*" {
+            position += 1
+        }
+        if position < characters.count, characters[position] == "!" {
+            let range = try defaultCallRange()
+            return .eager(try evaluateDefaultCall(range, output: &output))
+        }
+        return .value(try expressionOperand(depth: 0))
+    }
+
+    func exactErrorHandler(for identifier: String, in scope: Int) -> RegisteredErrorHandler? {
+        var current: Int? = scope
+        while let id = current, let lexical = context.scopes[id] {
+            if let handler = lexical.errorHandlers[identifier] ?? lexical.errorHandlers["*"] {
+                return handler
+            }
+            current = lexical.parent
+        }
+        return nil
+    }
+
+    func localErrorHandler(for identifier: String, in scope: Int) -> RegisteredErrorHandler? {
+        guard let handlers = context.scopes[scope]?.errorHandlers else { return nil }
+        return handlers[identifier] ?? handlers["*"]
+    }
+
+    mutating func recover(
+        from failure: LanguageError, using recovery: ErrorRecovery,
+        outputs: FunctionValue.FunctionOutputs, output: inout String
+    ) throws(LanguageError) {
+        if let stack = pendingRecoveryStack { self.stack = EvaluationStack(stack) }
+        let recoveryBase = stack.values
+        let origin = stack.count
+        switch recovery {
+        case .value(let expression):
+            let value = try evaluateExpression(expression)
+            if case .function(let function) = value {
+                try invokeErrorHandler(function, failure: failure, output: &output)
+            } else {
+                stack.append(value)
+            }
+        case .callable(let function):
+            try invokeErrorHandler(function, failure: failure, output: &output)
+        case .reference(let range):
+            position = range.lowerBound
+            let reference = try parseValueReference()
+            let callable = sameNamedFunctionExport(
+                of: reference.value,
+                named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
+            ) ?? reference.value
+            guard case .function(let function) = callable else {
+                throw error("\(reference.path) is not a callable error handler", code: .typeError)
+            }
+            try invokeErrorHandler(function, failure: failure, output: &output)
+        case .eager(let value):
+            stack.append(value)
+        }
+        let produced = stack.count - origin
+        switch outputs {
+        case .fixed(let count) where produced != count:
+            stack = EvaluationStack(recoveryBase)
+            throw error(
+                "Error recovery produced \(produced) outputs; the failed call requires \(count)",
+                code: produced < count ? .stackUnderflow : .typeError
+            )
+        case .collection where produced != 1:
+            stack = EvaluationStack(recoveryBase)
+            throw error(
+                "Error recovery produced \(produced) outputs; the failed call requires one collection",
+                code: produced < 1 ? .stackUnderflow : .typeError
+            )
+        case .fixed, .collection, .shared:
+            break
+        }
+        context.handledErrors.append(failure)
+    }
+
+    mutating func invokeErrorHandler(
+        _ function: FunctionValue, failure: LanguageError, output: inout String
+    ) throws(LanguageError) {
+        guard case .fixed(1) = function.inputs else {
+            throw error("Error handlers must consume one private error input", code: .typeError)
+        }
+        stack.append(.error(failure))
+        try invoke(function, callback: nil, segmentInput: false, output: &output)
     }
 
     mutating func callSelfMethod(
@@ -1499,17 +1748,55 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected a fallback after ~") }
         let needed = stack.last == nil || stack.last == .null
         let value: Value
-        if characters[position] == "!" {
+        let eager = characters[position] == "!"
+        if eager {
             let range = try defaultCallRange()
-            guard needed else { return }
             value = try evaluateDefaultCall(range, output: &output)
         } else {
             let expression = try expressionOperand(depth: 0)
-            guard needed else { return }
+            guard needed else {
+                if position < characters.count, characters[position] == "$" {
+                    _ = try errorRecoveryClause(output: &output)
+                }
+                return
+            }
             value = try evaluateExpression(expression)
         }
-        _ = stack.popLast()
-        stack.append(value)
+        let replacement: Value
+        if eager {
+            replacement = value
+        } else if case .function(let function) = value {
+            replacement = try evaluateFallbackFunction(function, output: &output)
+        } else {
+            replacement = value
+        }
+        if needed {
+            _ = stack.popLast()
+            stack.append(replacement)
+        }
+        if position < characters.count, characters[position] == "$" {
+            _ = try errorRecoveryClause(output: &output)
+        }
+    }
+
+    mutating func deferredRecoveryAfterDefault(
+        output: inout String
+    ) throws(LanguageError) -> ErrorRecovery? {
+        var probe = self
+        probe.position += 1
+        probe.skipWhitespace()
+        guard probe.position < probe.characters.count else { return nil }
+        if probe.characters[probe.position] == "!" {
+            _ = try probe.defaultCallRange()
+        } else {
+            _ = try probe.expressionOperand(depth: 0)
+        }
+        guard probe.position < probe.characters.count,
+              probe.characters[probe.position] == "$" else {
+            return nil
+        }
+        position = probe.position
+        return try errorRecoveryClause(output: &output)
     }
 
     mutating func defaultCallRange() throws(LanguageError) -> Range<Int> {
@@ -1563,6 +1850,47 @@ fileprivate struct Parser: Sendable {
             throw error("An explicitly declared fallback must return exactly one value", code: .typeError)
         }
         return child.stack[0]
+    }
+
+    mutating func evaluateFallbackFunction(
+        _ function: FunctionValue, output: inout String
+    ) throws(LanguageError) -> Value {
+        guard context.activeCalls.count < 16 else {
+            throw error("Computed default call depth exceeds 16 levels", code: .typeError)
+        }
+        guard function.callback == nil else {
+            throw error(
+                "Fallback function requires callback %\(function.callback?.name ?? "value")",
+                code: .typeError
+            )
+        }
+        let location = locations.indices.contains(instructionStart)
+            ? locations[instructionStart] : SourceLocation(line: 1, column: 1)
+        var evaluator = Parser(
+            body: FunctionBody(characters: [], locations: [location]),
+            stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging
+        )
+        evaluator.structContext = structContext
+        defer { context = evaluator.context }
+        let prepared = try evaluator.prepareFunctionOptions(function, output: &output)
+        if try evaluator.invokeNativeIfNeeded(prepared, segmentInput: false) {
+            guard evaluator.stack.segmentCount > 0 else {
+                throw error("A fallback call produced no result", code: .stackUnderflow)
+            }
+            return evaluator.stack[evaluator.stack.count - 1]
+        }
+        try evaluator.invoke(prepared, callback: nil, segmentInput: false, output: &output)
+        guard evaluator.stack.segmentCount > 0 else {
+            throw error("A fallback call produced no result", code: .stackUnderflow)
+        }
+        if case .shared = prepared.outputs {
+            return evaluator.stack[evaluator.stack.count - 1]
+        }
+        guard evaluator.stack.count == 1 else {
+            throw error("An explicitly declared fallback must return exactly one value", code: .typeError)
+        }
+        return evaluator.stack[0]
     }
 
     mutating func collectSegment() throws(LanguageError) {
@@ -1730,7 +2058,7 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape,
+        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
              .resource, .fileHandle, .stdioHandle:
             throw error("Count requires a string or composite value", code: .typeError)
         }
@@ -2178,10 +2506,52 @@ fileprivate struct Parser: Sendable {
         if name == "regex" {
             let key = "native:regex"
             if let cached = context.loadedModules[key] { return cached }
+            let emptyCaptures = Value.array([])
+            let emptyNamed = Value.record(RecordValue([:]))
+            let emptyMatchFields: [Value: Value] = [
+                .string("text"): .string(""),
+                .string("start"): .number(0),
+                .string("end"): .number(0),
+                .string("captures"): emptyCaptures,
+                .string("named"): emptyNamed,
+            ]
+            let matchShape = ShapeValue(
+                fields: [
+                    ShapeField(
+                        name: "text", type: .string, optional: true,
+                        defaultValue: nil, literalDefault: .string(""),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "start", type: .integer, optional: true,
+                        defaultValue: nil, literalDefault: .number(0),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "end", type: .integer, optional: true,
+                        defaultValue: nil, literalDefault: .number(0),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "captures", type: .any, optional: true,
+                        defaultValue: nil, literalDefault: emptyCaptures,
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "named", type: .any, optional: true,
+                        defaultValue: nil, literalDefault: emptyNamed,
+                        converter: nil, recovery: nil
+                    ),
+                ],
+                captured: [:],
+                parentScope: lexicalRoot()
+            )
             let module = Value.module(ModuleValue(
                 identity: UUID(),
                 name: name,
                 table: [
+                    "RegexMatch": .shape(matchShape),
+                    "emptyMatch": .record(RecordValue(emptyMatchFields)),
                     "compile": .function(nativeFunction(
                         named: "compile", kind: .compileRegex, outputs: .fixed(1)
                     )),
@@ -2233,12 +2603,12 @@ fileprivate struct Parser: Sendable {
                             StructOption(
                                         name: "min", typeName: "integer", type: .integer,
                                         optional: false, defaultValue: nil, literalDefault: nil,
-                                        converter: nil
+                                        converter: nil, recovery: nil
                             ),
                             StructOption(
                                         name: "max", typeName: "integer", type: .integer,
                                         optional: false, defaultValue: nil, literalDefault: nil,
-                                        converter: nil
+                                        converter: nil, recovery: nil
                             ),
                         ]
                     )),
@@ -2441,6 +2811,24 @@ fileprivate struct Parser: Sendable {
     }
 
     func fieldValue(_ source: Value, name: String) throws(LanguageError) -> Value {
+        if case .error(let failure) = source {
+            switch name {
+            case "type":
+                return .string(failure.identifier)
+            case "message":
+                return .string(failure.message)
+            case "source":
+                return .string(failure.sourceURL?.path ?? "")
+            case "line":
+                return .number(Double(failure.line))
+            case "column":
+                return .number(Double(failure.column))
+            case "context":
+                return .record(failure.context)
+            default:
+                throw error("Undefined error field \(name)", code: .undefinedField)
+            }
+        }
         guard let record = keyedFields(source) else {
             throw error("Field access requires a record", code: .typeError)
         }
@@ -2457,6 +2845,16 @@ fileprivate struct Parser: Sendable {
         case .structure(let instance): return instance.fields
         default: return nil
         }
+    }
+
+    func isStructTarget(_ value: Value) -> Bool {
+        if case .structType = value { return true }
+        return false
+    }
+
+    func isShapeTarget(_ value: Value) -> Bool {
+        if case .shape = value { return true }
+        return false
     }
 
     mutating func accessField() throws(LanguageError) {
@@ -2616,7 +3014,7 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .structType,
+        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .errorType, .structType,
              .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
             return .boolean(true)
         }
@@ -2712,13 +3110,14 @@ fileprivate struct Parser: Sendable {
             throw error("A shape requires an attached #<(")
         }
         position += 3
-        return ShapeValue(fields: try contractFields(strictTypes: true).map {
+        let fields = try contractFields(strictTypes: true).map {
             ShapeField(
                 name: $0.name, type: $0.type ?? .any, optional: $0.optional,
                 defaultValue: $0.defaultValue, literalDefault: $0.literalDefault,
-                converter: $0.converter
+                converter: $0.converter, recovery: $0.recovery
             )
-        })
+        }
+        return ShapeValue(fields: fields, captured: variables, parentScope: scopeID)
     }
 
     mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -2919,13 +3318,20 @@ fileprivate struct Parser: Sendable {
             return .record(RecordValue(fields: values, entries: entries))
         case .structConstruction(let type, let input, let start):
             instructionStart = start
-            guard case .structType(let definition) = try evaluateExpression(type) else {
-                throw error("Construction requires a struct type", code: .typeError)
-            }
+            let target = try evaluateExpression(type)
             let value = try evaluateExpression(input)
             var output = ""
             defer { pendingOutput += output }
-            return .structure(try prepareStruct(definition, input: value, keepExtras: false, output: &output))
+            switch target {
+            case .structType(let definition):
+                return .structure(try prepareStruct(
+                    definition, input: value, keepExtras: false, output: &output
+                ))
+            case .shape(let shape):
+                return .record(try prepareRecord(shape, input: value, output: &output))
+            default:
+                throw error("Construction requires a struct type or shape", code: .typeError)
+            }
         case .field(let expression, let name, let start):
             let source = try evaluateExpression(expression)
             instructionStart = start
@@ -3045,6 +3451,91 @@ fileprivate struct Parser: Sendable {
         } else if !matches {
             loopTransfer = .stop(loops.count - 1)
         }
+    }
+
+    mutating func recoveryBoundary(output: inout String) throws(LanguageError) {
+        let end = try balancedEnd(from: position)
+        var masked = characters
+        var registrations: [(String, RegisteredErrorHandler)] = []
+        var cursor = position + 1
+        while cursor < end {
+            if characterStartsWithQuote(characters[cursor]) {
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated string in recovery boundary")
+                }
+                cursor = literalEnd + 1
+                continue
+            }
+            if characters[cursor] == "$", looksLikeRegisteredHandler(at: cursor, before: end) {
+                var probe = self
+                probe.position = cursor
+                probe.instructionStart = cursor
+                let registration = try probe.parseRegisteredErrorHandler()
+                registrations.append((registration.identifier, registration.handler))
+                for index in cursor..<probe.position where masked[index] != "\n" {
+                    masked[index] = " "
+                }
+                cursor = probe.position
+                continue
+            }
+            if characters[cursor] == "{"
+                || characters[cursor] == "["
+                || characters[cursor] == "(" {
+                cursor = try balancedEnd(from: cursor) + 1
+                continue
+            }
+            cursor += 1
+        }
+
+        let previousHandlers = context.scopes[scopeID]?.errorHandlers ?? [:]
+        var scopedHandlers = previousHandlers
+        for (identifier, handler) in registrations {
+            scopedHandlers[identifier] = handler
+        }
+        context.scopes[scopeID]?.errorHandlers = scopedHandlers
+
+        var child = Parser(
+            body: FunctionBody(
+                characters: masked, locations: locations, base: importBase,
+                sourceURL: sourceURL
+            ),
+            stack: stack, context: context,
+            scopeID: scopeID, debugging: debugging
+        )
+        child.position = position + 2
+        child.structContext = structContext
+        defer {
+            context = child.context
+            stack = child.stack
+            context.scopes[scopeID]?.errorHandlers = previousHandlers
+            position = end + 1
+        }
+        try child.executeBody((position + 2)..<end, output: &output)
+    }
+
+    func looksLikeRegisteredHandler(at start: Int, before end: Int) -> Bool {
+        var cursor = start + 1
+        guard cursor < end else { return false }
+        if characters[cursor] == "*" {
+            cursor += 1
+        } else {
+            guard isIdentifierStart(characters[cursor]) else { return false }
+            while cursor < end,
+                  isIdentifierStart(characters[cursor]) || isDigit(characters[cursor]) {
+                cursor += 1
+            }
+            while cursor + 1 < end,
+                  characters[cursor] == "-",
+                  isIdentifierStart(characters[cursor + 1]) {
+                cursor += 1
+                while cursor < end,
+                      isIdentifierStart(characters[cursor]) || isDigit(characters[cursor]) {
+                    cursor += 1
+                }
+            }
+        }
+        return cursor < end && characters[cursor] == "%"
     }
 
     mutating func loop(segmentInput: Bool, output: inout String) throws(LanguageError) {
@@ -3309,7 +3800,7 @@ fileprivate struct Parser: Sendable {
             fields.append(StructField(name: field.name, type: type, optional: field.optional,
                                       defaultValue: field.defaultValue,
                                       literalDefault: field.literalDefault,
-                                      converter: field.converter))
+                                      converter: field.converter, recovery: field.recovery))
         }
         let seedStart = position
         while position < characters.count, characters[position] != ";", characters[position] != "}" {
@@ -3401,7 +3892,8 @@ fileprivate struct Parser: Sendable {
             StructOption(
                 name: $0.name, typeName: $0.type.description, type: $0.type,
                 optional: $0.optional, defaultValue: $0.defaultValue,
-                literalDefault: $0.literalDefault, converter: $0.converter
+                literalDefault: $0.literalDefault, converter: $0.converter,
+                recovery: $0.recovery
             )
         }
     }
@@ -3443,7 +3935,7 @@ fileprivate struct Parser: Sendable {
             prepared.append(StructOption(
                 name: option.name, typeName: option.typeName, type: option.type,
                 optional: true, defaultValue: nil, literalDefault: value,
-                converter: option.converter
+                converter: option.converter, recovery: option.recovery
             ))
         }
         return prepared
@@ -3480,7 +3972,8 @@ fileprivate struct Parser: Sendable {
             let typeName: String
             let type: LanguageType?
             if position < characters.count,
-               characters[position] == "," || characters[position] == ")" {
+               characters[position] == "," || characters[position] == ")"
+                    || characters[position] == "~" || characters[position] == "%" {
                 typeName = "any"
                 type = .any
             } else if position < characters.count, isIdentifierStart(characters[position]) {
@@ -3504,7 +3997,8 @@ fileprivate struct Parser: Sendable {
             fields.append(StructOption(
                 name: fieldName, typeName: typeName, type: type,
                 optional: optional, defaultValue: policies.defaultValue,
-                literalDefault: policies.literalDefault, converter: policies.converter
+                literalDefault: policies.literalDefault, converter: policies.converter,
+                recovery: policies.recovery
             ))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" { break }
@@ -3534,10 +4028,14 @@ fileprivate struct Parser: Sendable {
 
     mutating func parseHydrationPolicies()
         throws(LanguageError)
-        -> (defaultValue: FunctionBody?, literalDefault: Value?, converter: FunctionBody?) {
+        -> (
+            defaultValue: FunctionBody?, literalDefault: Value?,
+            converter: FunctionBody?, recovery: FunctionBody?
+        ) {
         var defaultValue: FunctionBody?
         var literalDefault: Value?
         var converter: FunctionBody?
+        var recovery: FunctionBody?
         skipWhitespace()
         if position < characters.count, characters[position] == "~" {
             position += 1
@@ -3545,6 +4043,10 @@ fileprivate struct Parser: Sendable {
             if position < characters.count, characters[position] == "{" {
                 let end = try balancedEnd(from: position)
                 defaultValue = body(from: position + 1, to: end)
+                position = end + 1
+            } else if position < characters.count, characters[position] == "[" {
+                let end = try balancedEnd(from: position)
+                defaultValue = body(from: position, to: end + 1)
                 position = end + 1
             } else {
                 let expression = try expressionOperand(depth: 0)
@@ -3567,22 +4069,56 @@ fileprivate struct Parser: Sendable {
                     throw error("Hydration converters require one output")
                 }
                 position += 1
-                converter = bodyWithInvocationPrefix(from: start, to: position)
+                let converterEnd = position
+                if position < characters.count, characters[position] == "$" {
+                    let recoveryStart = position
+                    while position < characters.count,
+                          characters[position] != ",",
+                          characters[position] != ")" {
+                        position += 1
+                    }
+                    recovery = body(from: recoveryStart, to: position)
+                }
+                converter = bodyWithInvocationPrefix(from: start, to: converterEnd)
             } else {
+                var recoveryStart: Int?
                 while position < characters.count,
                       characters[position] != ",",
                       characters[position] != ")" {
                     if characters[position].isWhitespace { break }
+                    if characters[position] == "$" {
+                        recoveryStart = position
+                        break
+                    }
                     position += 1
                 }
+                let converterEnd = recoveryStart ?? position
                 converter = FunctionBody(
-                    characters: ["!"] + Array(characters[start..<position]),
-                    locations: [locations[start]] + Array(locations[start..<position]),
+                    characters: ["!"] + Array(characters[start..<converterEnd]),
+                    locations: [locations[start]] + Array(locations[start..<converterEnd]),
                     base: importBase, sourceURL: sourceURL
                 )
+                if let recoveryStart {
+                    position = recoveryStart
+                    while position < characters.count,
+                          characters[position] != ",",
+                          characters[position] != ")" {
+                        position += 1
+                    }
+                    recovery = body(from: recoveryStart, to: position)
+                }
             }
         }
-        return (defaultValue, literalDefault, converter)
+        if recovery == nil, position < characters.count, characters[position] == "$" {
+            let recoveryStart = position
+            while position < characters.count,
+                  characters[position] != ",",
+                  characters[position] != ")" {
+                position += 1
+            }
+            recovery = body(from: recoveryStart, to: position)
+        }
+        return (defaultValue, literalDefault, converter, recovery)
     }
 
     func body(from start: Int, to end: Int) -> FunctionBody {
@@ -3620,6 +4156,43 @@ fileprivate struct Parser: Sendable {
                        structContext: .method(call.receiver))
             return call.function.outputs
         }
+    }
+
+    mutating func shapeCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]) else { return false }
+        let callStart = position
+        position += 1
+        let resolved: (value: Value, path: String)
+        do {
+            resolved = try parseValueReference()
+        } catch let failure where failure.code == .undefinedVariable {
+            position = callStart
+            return false
+        } catch {
+            position = callStart
+            throw error
+        }
+        guard case .shape(let shape) = resolved.value else {
+            position = callStart
+            return false
+        }
+        guard !segmentInput else {
+            throw error("Shape casts do not accept segment input", code: .typeError)
+        }
+        guard stack.segmentCount > 0, let input = stack.last else {
+            throw error("Shape cast requires a receiver", code: .stackUnderflow)
+        }
+        pendingRecoveryOutputs = .fixed(1)
+        var recoveryProbe = self
+        _ = recoveryProbe.stack.removeLast()
+        pendingRecoveryStack = recoveryProbe.stack.values
+        let record = try prepareRecord(shape, input: input, output: &output)
+        _ = stack.removeLast()
+        stack.append(.record(record))
+        return true
     }
 
     mutating func prepareStructCall(
@@ -3827,7 +4400,11 @@ fileprivate struct Parser: Sendable {
             } else if inheritExisting, let inherited = captured[option.name] {
                 value = inherited
             } else if let literalDefault = option.literalDefault {
-                value = literalDefault
+                if case .function(let function) = literalDefault {
+                    value = try evaluateFallbackFunction(function, output: &output)
+                } else {
+                    value = literalDefault
+                }
             } else if let defaultValue = option.defaultValue {
                 let local = context.makeScope(bindings: captured, parent: function.parentScope)
                 var parser = Parser(
@@ -3842,10 +4419,16 @@ fileprivate struct Parser: Sendable {
                     value = try parser.structDefaultValue()
                     context = parser.context
                     output += parser.pendingOutput
-                } catch {
+                } catch let failure {
                     context = parser.context
                     output += parser.pendingOutput
-                    throw error
+                    guard let recovery = option.recovery else { throw failure }
+                    value = try runHydrationRecovery(
+                        recovery, failure: failure, captured: function.captured,
+                        parentScope: function.parentScope,
+                        field: "\(owner.lowercased()) option \(option.name)",
+                        output: &output
+                    )
                 }
             } else if option.optional {
                 throw error("\(owner) option \(option.name) was not initialized",
@@ -3860,7 +4443,7 @@ fileprivate struct Parser: Sendable {
                         converter, input: value, captured: function.captured,
                         parentScope: function.parentScope,
                         field: "\(owner.lowercased()) option \(option.name)",
-                        output: &output
+                        recovery: option.recovery, output: &output
                     )
                 }
                 guard type.accepts(value) else {
@@ -3940,7 +4523,8 @@ fileprivate struct Parser: Sendable {
                     value = try runHydrationConverter(
                         converter, input: value, captured: definition.captured,
                         parentScope: definition.parentScope,
-                        field: "\(definition.name).\(field.name)", output: &output
+                        field: "\(definition.name).\(field.name)",
+                        recovery: field.recovery, output: &output
                     )
                 }
                 suppliedFields[.string(field.name)] = try prepareFieldValue(
@@ -3974,8 +4558,14 @@ fileprivate struct Parser: Sendable {
         where source.fields[.string(field.name)] == nil
             || source.fields[.string(field.name)] == .null {
             if let literalDefault = field.literalDefault {
+                let value: Value
+                if case .function(let function) = literalDefault {
+                    value = try evaluateFallbackFunction(function, output: &output)
+                } else {
+                    value = literalDefault
+                }
                 seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
-                    literalDefault, as: field.type,
+                    value, as: field.type,
                     description: "\(definition.name).\(field.name)",
                     code: .typeError, output: &output
                 )
@@ -3993,8 +4583,17 @@ fileprivate struct Parser: Sendable {
                     value, as: field.type, description: "\(definition.name).\(field.name)",
                     code: .typeError, output: &output
                 )
-            } catch {
-                throw error
+            } catch let failure {
+                guard let recovery = field.recovery else { throw failure }
+                let value = try runHydrationRecovery(
+                    recovery, failure: failure, captured: definition.captured,
+                    parentScope: definition.parentScope,
+                    field: "\(definition.name).\(field.name)", output: &output
+                )
+                seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
+                    value, as: field.type, description: "\(definition.name).\(field.name)",
+                    code: .typeError, output: &output
+                )
             }
         }
         while let next = seed.nextPosition {
@@ -4017,15 +4616,112 @@ fileprivate struct Parser: Sendable {
         return StructValue(definition: definition, fields: RecordValue(fields))
     }
 
+    mutating func prepareRecord(
+        _ shape: ShapeValue, input: Value, output: inout String
+    ) throws(LanguageError) -> RecordValue {
+        guard let source = keyedFields(input) else {
+            throw error("Shape hydration requires a record", code: .typeError)
+        }
+        var fields: [Value: Value] = [:]
+        var entries: [(key: Value, value: Value)] = []
+        for field in shape.fields {
+            let key = Value.string(field.name)
+            let supplied = source.fields[key]
+            var value: Value
+            if let supplied, supplied != .null {
+                value = supplied
+                if !field.type.accepts(value), let converter = field.converter {
+                    value = try runHydrationConverter(
+                        converter, input: value, captured: shape.captured,
+                        parentScope: shape.parentScope, field: field.name,
+                        recovery: field.recovery, output: &output
+                    )
+                }
+            } else if let literalDefault = field.literalDefault {
+                if case .function(let function) = literalDefault {
+                    value = try evaluateFallbackFunction(function, output: &output)
+                } else {
+                    value = literalDefault
+                }
+            } else if let body = field.defaultValue {
+                do {
+                    value = try runHydrationBody(
+                        body, captured: shape.captured, parentScope: shape.parentScope,
+                        field: field.name, output: &output
+                    )
+                } catch let failure {
+                    guard let recovery = field.recovery else { throw failure }
+                    value = try runHydrationRecovery(
+                        recovery, failure: failure, captured: shape.captured,
+                        parentScope: shape.parentScope, field: field.name, output: &output
+                    )
+                }
+            } else if field.optional {
+                continue
+            } else {
+                throw error("Shape requires field \(field.name)", code: .argumentError)
+            }
+            value = try prepareFieldValue(
+                value, as: field.type, description: "Shape field \(field.name)",
+                code: .argumentError, output: &output
+            )
+            fields[key] = value
+            entries.append((key: key, value: value))
+        }
+        return RecordValue(fields: fields, entries: entries)
+    }
+
     mutating func runHydrationConverter(
         _ converter: FunctionBody, input: Value, captured: [String: Value],
+        parentScope: Int, field: String, recovery: FunctionBody? = nil,
+        output: inout String
+    ) throws(LanguageError) -> Value {
+        do {
+            return try runHydrationBody(
+                converter, initial: [input], captured: captured,
+                parentScope: parentScope,
+                field: field, output: &output
+            )
+        } catch let failure {
+            guard let recovery, failure.recoverable else { throw failure }
+            return try runHydrationRecovery(
+                recovery, failure: failure, captured: captured,
+                parentScope: parentScope, field: field, output: &output
+            )
+        }
+    }
+
+    mutating func runHydrationRecovery(
+        _ recovery: FunctionBody, failure: LanguageError, captured: [String: Value],
         parentScope: Int, field: String, output: inout String
     ) throws(LanguageError) -> Value {
-        return try runHydrationBody(
-            converter, initial: [input], captured: captured,
-            parentScope: parentScope,
-            field: field, output: &output
+        let bindings = captured.filter { _, value in
+            switch value {
+            case .module, .function, .errorType, .structType, .type, .shape:
+                return true
+            default:
+                return false
+            }
+        }
+        let local = context.makeScope(bindings: bindings, parent: parentScope)
+        var parser = Parser(
+            body: recovery, stack: EvaluationStack([]), context: context,
+            scopeID: local, debugging: debugging
         )
+        parser.pendingRecoveryStack = []
+        parser.pendingRecoveryOutputs = .fixed(1)
+        defer {
+            context = parser.context
+            output += parser.pendingOutput
+        }
+        let clause = try parser.errorRecoveryClause(output: &output)
+        try parser.recover(
+            from: failure, using: clause, outputs: .fixed(1), output: &output
+        )
+        guard parser.stack.values.count == 1 else {
+            throw error("\(field) recovery must return exactly one value", code: .typeError)
+        }
+        return parser.stack.values[0]
     }
 
     mutating func runHydrationBody(
@@ -4034,7 +4730,7 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) -> Value {
         let bindings = captured.filter { _, value in
             switch value {
-            case .module, .function, .structType, .type, .shape:
+            case .module, .function, .structType, .errorType, .type, .shape:
                 return true
             default:
                 return false
@@ -4200,6 +4896,156 @@ fileprivate struct Parser: Sendable {
         return function
     }
 
+    mutating func errorDefinition() throws(LanguageError) -> ErrorDefinition {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach an error name to {$")
+        }
+        let name = errorIdentifier()
+        guard position < characters.count, characters[position] == "<" else {
+            throw error("Error \(name) requires an attached context shape")
+        }
+        position += 1
+        let contract = try structContract()
+        guard contract.allSatisfy({ option in
+            !option.optional && option.defaultValue == nil && option.literalDefault == nil
+                && option.converter == nil
+        }) else {
+            throw error("Error context shapes require concrete fields without defaults")
+        }
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "}" else {
+            throw error("Unterminated error definition")
+        }
+        position += 1
+        return ErrorDefinition(
+            identity: UUID(), name: name,
+            context: ShapeValue(fields: contract.map {
+                ShapeField(
+                    name: $0.name, type: $0.type ?? .any, optional: false,
+                    defaultValue: nil, literalDefault: nil, converter: nil, recovery: nil
+                )
+            }, captured: variables, parentScope: scopeID)
+        )
+    }
+
+    mutating func raiseError() throws(LanguageError) {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a declared error name to !$")
+        }
+        let name = errorIdentifier()
+        let declared = try? unqualifiedValue(named: name)
+        guard case .errorType(let definition) = declared else {
+            let location = locations[instructionStart]
+            throw LanguageError(
+                code: .undefinedVariable, line: location.line, column: location.column,
+                message: "\(name) is not a declared error", sourceURL: sourceURL,
+                recoverable: false
+            )
+        }
+        var supplied = RecordValue([:])
+        if position < characters.count, characters[position] == "#" {
+            let expression = try recordExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(expression) else {
+                throw error("An error context requires a record", code: .argumentError)
+            }
+            supplied = record
+        }
+        var fields: [Value: Value] = [:]
+        for field in definition.context.fields {
+            guard let value = supplied.fields[.string(field.name)] else {
+                throw LanguageError(
+                    code: .argumentError, line: locations[instructionStart].line,
+                    column: locations[instructionStart].column,
+                    message: "Error \(name) requires context field \(field.name)",
+                    sourceURL: sourceURL, recoverable: false
+                )
+            }
+            guard field.type.accepts(value) else {
+                throw LanguageError(
+                    code: .argumentError, line: locations[instructionStart].line,
+                    column: locations[instructionStart].column,
+                    message: "Error \(name) context field \(field.name) requires \(field.type.description)",
+                    sourceURL: sourceURL, recoverable: false
+                )
+            }
+            fields[.string(field.name)] = value
+        }
+        guard fields.count == supplied.fields.count else {
+            throw LanguageError(
+                code: .argumentError, line: locations[instructionStart].line,
+                column: locations[instructionStart].column,
+                message: "Error \(name) received an unknown context field",
+                sourceURL: sourceURL, recoverable: false
+            )
+        }
+        let location = locations[instructionStart]
+        throw LanguageError(
+            code: .invalidContext,
+            line: location.line,
+            column: location.column,
+            message: "Raised \(name)",
+            sourceURL: sourceURL,
+            customIdentifier: name,
+            context: RecordValue(fields)
+        )
+    }
+
+    mutating func parseRegisteredErrorHandler() throws(LanguageError)
+        -> (identifier: String, handler: RegisteredErrorHandler) {
+        position += 1
+        let identifier: String
+        if position < characters.count, characters[position] == "*" {
+            identifier = "*"
+            position += 1
+        } else {
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach an error identity or * to $")
+            }
+            identifier = errorIdentifier()
+            guard ErrorCode(rawValue: identifier) != nil
+                    || (try? unqualifiedValue(named: identifier)).flatMap({
+                        if case .errorType = $0 { return true }
+                        return false
+                    }) == true else {
+                throw error("\(identifier) is not a declared error", code: .undefinedVariable)
+            }
+        }
+        guard position < characters.count, characters[position] == "%" else {
+            throw error("Error registration requires an attached %handler")
+        }
+        position += 1
+        skipWhitespace()
+        let attachmentStart = position
+        let expression = try expressionOperand(depth: 0)
+        let evaluated = try evaluateExpression(expression)
+        let attachment = String(characters[attachmentStart..<position])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = sameNamedFunctionExport(
+            of: evaluated,
+            named: attachment.split(separator: ":").last.map(String.init) ?? attachment
+        ) ?? evaluated
+        let handler: RegisteredErrorHandler
+        if case .function(let function) = value {
+            guard case .fixed(1) = function.inputs else {
+                throw error("Error handlers must consume one private error input", code: .typeError)
+            }
+            handler = .callable(function)
+        } else {
+            handler = .value(value)
+        }
+        return (identifier, handler)
+    }
+
+    mutating func registerErrorHandler() throws(LanguageError) {
+        let registration = try parseRegisteredErrorHandler()
+        guard registration.identifier != "*" else {
+            throw error("$*% handler registration requires a ($ handler boundary", code: .syntaxError)
+        }
+        context.scopes[scopeID]?.errorHandlers[registration.identifier] = registration.handler
+    }
+
     mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
         let start = position
         if allowNegative, position < characters.count, characters[position] == "-" { position += 1 }
@@ -4217,7 +5063,8 @@ fileprivate struct Parser: Sendable {
 
     mutating func invoke(
         _ function: FunctionValue, callback: FunctionValue?, segmentInput: Bool,
-        output: inout String, structContext: StructExecutionContext? = nil
+        output: inout String, structContext: StructExecutionContext? = nil,
+        registeredRecovery: Bool = true
     ) throws(LanguageError) {
         guard context.activeCalls.count < 128 else {
             throw error("Call depth exceeds 128 active frames", code: .typeError)
@@ -4245,17 +5092,31 @@ fileprivate struct Parser: Sendable {
             scopeID: childScope, debugging: debugging
         )
         child.structContext = structContext
-        defer {
-            context = child.context
-            context.activeCalls.removeLast()
-            debugger?.exitSource()
-            if case .shared = function.inputs { stack = child.stack }
+        var failure: LanguageError?
+        do {
+            while let next = child.nextPosition {
+                child.position = next
+                child.instructionStart = next
+                if child.debugging { try child.executeInstructionDebug(output: &output) }
+                else { try child.executeInstruction(output: &output) }
+            }
+        } catch let error {
+            failure = error
         }
-        while let next = child.nextPosition {
-            child.position = next
-            child.instructionStart = next
-            if child.debugging { try child.executeInstructionDebug(output: &output) }
-            else { try child.executeInstruction(output: &output) }
+        context = child.context
+        context.activeCalls.removeLast()
+        debugger?.exitSource()
+        if case .shared = function.inputs { stack = child.stack }
+        if let failure {
+            let localHandler = exactErrorHandler(for: failure.identifier, in: childScope)
+            if registeredRecovery, failure.recoverable, let localHandler {
+                try recover(
+                    from: failure, using: localHandler.recovery,
+                    outputs: function.outputs, output: &output
+                )
+                return
+            }
+            throw failure
         }
         try returnValues(child.stack, outputs: function.outputs, segmentOutput: segmentInput)
     }
@@ -5112,7 +5973,7 @@ fileprivate struct Parser: Sendable {
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
              .resource, .stdioHandle: return value.description
         case .null: return ""
-        case .function, .module, .type, .structType, .error, .boundary, .fileHandle,
+        case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex:
             throw error("This value cannot be interpolated", code: .typeError)
         }
@@ -5218,6 +6079,17 @@ fileprivate struct Parser: Sendable {
         while position < characters.count,
               isIdentifierStart(characters[position]) || isDigit(characters[position]) {
             position += 1
+        }
+        return String(characters[start..<position])
+    }
+
+    mutating func errorIdentifier() -> String {
+        let start = position
+        _ = identifier()
+        while position + 1 < characters.count, characters[position] == "-",
+              isIdentifierStart(characters[position + 1]) {
+            position += 1
+            _ = identifier()
         }
         return String(characters[start..<position])
     }

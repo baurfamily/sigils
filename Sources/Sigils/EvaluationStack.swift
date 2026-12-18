@@ -39,6 +39,7 @@ internal struct EvaluationStack: Sendable {
     }
 
     mutating func removeLast(_ count: Int) {
+        guard count > 0 else { return }
         origins.removeLast(count)
         values.removeLast(count)
     }

@@ -566,14 +566,21 @@ struct WorkspaceView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                     }
+                    .onAppear {
+                        scrollConsoleToEnd(using: proxy)
+                    }
                     .onChange(of: workspace.displayedTranscript) { _, _ in
-                        proxy.scrollTo("console-end", anchor: .bottom)
+                        scrollConsoleToEnd(using: proxy)
+                    }
+                    .onChange(of: workspace.consoleMode) { _, _ in
+                        scrollConsoleToEnd(using: proxy)
                     }
                     .onChange(of: workspace.isRunning) { _, _ in
-                        proxy.scrollTo("console-end", anchor: .bottom)
+                        scrollConsoleToEnd(using: proxy)
                     }
                     .onChange(of: workspace.isAwaitingRunInput) { _, awaitingInput in
                         inputFocused = awaitingInput
+                        scrollConsoleToEnd(using: proxy)
                     }
                 }
                 Divider()
@@ -593,6 +600,13 @@ struct WorkspaceView: View {
                         .disabled(!workspace.canSubmitConsole)
                 }
                 .padding(8)
+            }
+        }
+
+        private func scrollConsoleToEnd(using proxy: ScrollViewProxy) {
+            Task { @MainActor in
+                await Task.yield()
+                proxy.scrollTo("console-end", anchor: .bottom)
             }
         }
     }
@@ -1969,6 +1983,10 @@ struct DocumentEditor: View {
     private var editorTheme: Theme {
         var theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
         theme.fontSize = fontSize
+        if document.language.name == "YAML" {
+            theme.fieldColour = theme.textColour
+            theme.numberColour = theme.textColour
+        }
         return theme
     }
 }

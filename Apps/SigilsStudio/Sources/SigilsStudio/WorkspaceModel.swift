@@ -355,6 +355,9 @@ final class OpenDocument: ObservableObject, Identifiable {
             let service = SigilsLanguageService(sourceID: sourceID)
             languageService = service
             language = SigilsLanguage.configuration(service: service)
+        } else if YAMLLanguage.supportedExtensions.contains(id.pathExtension.lowercased()) {
+            languageService = nil
+            language = YAMLLanguage.configuration(service: YAMLLanguageService())
         } else {
             languageService = nil
             language = .none

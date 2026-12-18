@@ -1,8 +1,89 @@
 # Function declarations require callback signatures as %name<inputs>outputs.
 # Calls supply that callback explicitly with %name or an anonymous function.
+# A callback supplied by a call may omit either or both signature halves; the
+# declaration supplies the omitted contract. Any explicit half is still checked.
 # % attaches a callable without invoking it; the receiving operation decides
 # whether and when to invoke the callback.
 # Signatures check callable arity; result types remain runtime checks at use.
+# Context is applied to a per-invocation callable copy; the original definition
+# remains unannotated and retains shared-stack behavior for direct invocation.
+# Partial signatures are accepted only on an inline anonymous callback attached
+# to the declaration that completes them. Named definitions cannot be partial.
+---
+name: anonymous callback may omit its contextual signature
+confidence: low
+commentary: |
+  The %operation declaration supplies <1>1 when the attached callback omits
+  both signature annotations. Inferred signatures create the same private
+  invocation frame as fully annotated callbacks rather than sharing apply's
+  stack.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{ 2 * }
+output:
+stack: [99, 10]
+---
+name: named callback may omit its contextual signature
+confidence: low
+commentary: |
+  An unannotated named function retains its definition-time capture and gains
+  its concrete <1>1 frame from the callback declaration at use time. The
+  definition itself is not rewritten; direct invocation remains shared-stack.
+code: |
+  {double 2 * }
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%double
+  6 !double
+output:
+stack: [99, 10, 12]
+---
+name: callback input annotation may stand alone
+confidence: low
+commentary: |
+  The explicit <1 is checked, while >1 is inferred from apply's callback
+  declaration.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply%{<1 2 * }
+output:
+stack: [10]
+---
+name: named partial callback definition is not valid syntax
+confidence: low
+commentary: |
+  The callback context can complete a missing half only for an inline
+  anonymous callable. A named definition cannot defer part of its signature to
+  whichever consumer happens to use it later.
+code: |
+  {double<1 2 * }
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%double
+output:
+error: syntax-error
+stack: []
+---
+name: callback output annotation may stand alone
+confidence: low
+commentary: |
+  The explicit >1 is checked, while <1 is inferred from apply's callback
+  declaration.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply%{ 2 * }>1
+output:
+stack: [10]
+---
+name: explicit half of inferred callback still rejects mismatch
+confidence: low
+commentary: |
+  Omitting the output annotation does not make an explicit <0 input contract
+  compatible with apply's required <1 input.
+code: |
+  {apply<1 %operation<1>1 !operation }>1
+  99 5 !apply%{<0 10 }
+output:
+error: type-error
+stack: [99, 5]
 ---
 name: anonymous callback transforms a private input
 confidence: high

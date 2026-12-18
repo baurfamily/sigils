@@ -1,6 +1,12 @@
 # Function behavior; confidence is specified per case.
 # Review convention: {name ...} defines a function in its current lexical scope.
 # Private functions declare >N outputs; shared functions omit that annotation.
+# A fully unannotated callable is shared-stack when invoked directly. A
+# constrained consumer may infer a complete private contract for one use without
+# modifying the stored callable. Partial signatures are contextual sugar: they
+# are legal only on an anonymous callable attached directly to a consumer that
+# supplies the missing half. Named definitions must either declare a complete
+# private signature or omit both halves and use shared-stack behavior.
 #
 # A standalone postfix ! invokes a callable value popped from the stack.
 # Attached !name and bare !! retain their existing invocation meanings.
@@ -56,6 +62,44 @@ code: |
   99 10 20 !sum
 output:
 stack: [99, 30]
+---
+name: direct use of an unannotated callable remains shared after contextual use
+confidence: low
+commentary: |
+  apply contextually supplies <1>1 for double without changing its definition.
+  The later direct invocation therefore retains the ordinary unannotated
+  shared-stack behavior: it operates on 6 already present in the caller.
+code: |
+  {double 2 * }
+  {apply<1 %operation<1>1 !operation }>1
+  5 !apply%double
+  6 !double
+output:
+stack: [10, 12]
+---
+name: named definition cannot specify only inputs
+confidence: low
+commentary: |
+  Partial signatures describe only an inline constrained use. A named
+  definition cannot leave callers to supply its missing output half.
+code: |
+  {double<1 2 * }
+  99
+output:
+error: syntax-error
+stack: []
+---
+name: named definition cannot specify only outputs
+confidence: low
+commentary: |
+  A named function is independently callable, so its output-only form is not
+  allowed to depend on a future context for its missing input half.
+code: |
+  {double 2 * }>1
+  99
+output:
+error: syntax-error
+stack: []
 ---
 name: consuming private function takes the top input values
 confidence: high

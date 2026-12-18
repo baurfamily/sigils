@@ -11,6 +11,11 @@
 # `$!call` is eager instead: !call runs immediately when read on an isolated
 # empty stack, and its output is attached as the raw recovery value. This form
 # does not receive an error and runs even when the operation succeeds.
+# Callable recovery infers an omitted input contract as <1. Its output contract
+# is inferred from the failed invocation, so either signature half may be
+# omitted on an anonymous handler attached directly to the recovery clause,
+# while an explicit half remains strict. Named handlers must be fully annotated
+# or fully unannotated.
 #
 # $error-name%handler registers a lexical handler. A registered handler accepts
 # a callable or a raw replacement value. `($ ... )` creates a recovery boundary
@@ -152,6 +157,81 @@ code: |
   5 !makePair${<1 10 20 }>2
 output:
 stack: [10, 20]
+---
+name: anonymous recovery handler may omit its contextual signature
+confidence: low
+commentary: |
+  The handler receives the structured error as one private input and infers
+  the one output required by numbers:parse.
+code: |
+  &:numbers
+  "not a number" !numbers:parse${
+    ->error
+    0
+  }
+output:
+stack: [0]
+---
+name: named recovery handler may omit its contextual signature
+confidence: low
+code: |
+  &:numbers
+  {recover
+    ->error
+    error.type
+  }
+  "not a number" !numbers:parse$recover
+output:
+stack: ["argument-error"]
+---
+name: recovery handler may specify only its input signature
+confidence: low
+code: |
+  &:numbers
+  "not a number" !numbers:parse${<1
+    ->error
+    0
+  }
+output:
+stack: [0]
+---
+name: recovery handler may specify only its output signature
+confidence: low
+code: |
+  &:numbers
+  "not a number" !numbers:parse${
+    ->error
+    0
+  }>1
+output:
+stack: [0]
+---
+name: inferred recovery output follows a multi-output failed call
+confidence: low
+commentary: |
+  Error-handler output is contextual rather than universally >1. This handler
+  receives one error and infers >2 from makePair.
+code: |
+  {$pair-failure<#(value:integer)}
+  {makePair<1
+    ->value
+    !$pair-failure#(value: value)
+  }>2
+  5 !makePair${
+    ->error
+    10 20
+  }
+output:
+stack: [10, 20]
+---
+name: explicit inferred recovery input still rejects mismatch
+confidence: low
+code: |
+  &:numbers
+  "not a number" !numbers:parse${<0 0 }
+output:
+error: type-error
+stack: []
 ---
 name: undeclared custom error is rejected
 confidence: medium

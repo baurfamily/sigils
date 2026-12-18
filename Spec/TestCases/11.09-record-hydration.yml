@@ -21,7 +21,10 @@
 #   field:type~x%converter define both missing/null and conversion behavior
 #
 # `%converter` may name a function or contain an anonymous function with one
-# input and one output. A conversion result is checked against field:type.
+# input and one output. The <1>1 signature is contextual: either or both halves
+# may be omitted on the inline anonymous form, while any explicit half is
+# checked. Named converters must be fully annotated or fully unannotated. A
+# conversion result is checked against field:type.
 # A `~` default is checked as a completed value too. Defaults run lazily and
 # invoke one callable result without recursively invoking a callable returned by
 # that invocation; converters run only for present, non-null values of the wrong
@@ -276,6 +279,56 @@ code: |
   NumberValue#(number: "42")
 output:
 stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: an anonymous converter may omit its contextual signature
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer%{ !numbers:parse }) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: a named converter may omit its contextual signature
+confidence: low
+code: |
+  &:numbers
+  {parseInteger !numbers:parse }
+  #<(number:integer%parseInteger) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: a converter may specify only its input signature
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer%{<1 !numbers:parse }) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: a converter may specify only its output signature
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer%{ !numbers:parse }>1) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+stack: [{"struct:NumberValue": {number: 42}}]
+---
+name: an explicit omitted converter half still rejects mismatch
+confidence: low
+code: |
+  #<(number:integer%{<0 42 }) ->NumberFields
+  {#NumberValue<NumberFields}
+  NumberValue#(number: "42")
+output:
+error: type-error
 ---
 name: a converter is not called for an already-correct value
 confidence: medium

@@ -232,16 +232,16 @@ code: |
 error: syntax-error
 stack: [99, "abc"]
 ---
-name: bare sequence access rejects nonsequence values without consuming them
+name: bare sequence access rejects other scalar values without consuming them
 confidence: high
 commentary: |
-  The initial operation supports strings and arrays. Numbers, booleans, null,
-  functions, modules, and other future scalar values report type-error rather
-  than silently converting to a single-element array.
+  Count numbers are sequences, but booleans, null, functions, modules, and
+  other scalar values still report type-error rather than silently converting
+  to a single-element array.
 code: |
-  99 42^
+  99 .true^
 error: type-error
-stack: [99, 42]
+stack: [99, true]
 ---
 name: indexed sequence access rejects nonsequence values without consuming them
 confidence: high

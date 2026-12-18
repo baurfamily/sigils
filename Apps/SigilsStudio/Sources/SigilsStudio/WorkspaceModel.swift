@@ -17,6 +17,7 @@ struct ProjectTestCase: Identifiable {
     let id: String
     let url: URL
     let document: Int
+    let line: Int
     let name: String
     let lowConfidence: Bool
     let status: Status
@@ -1686,7 +1687,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func openProjectTest(_ test: ProjectTestCase) {
-        open(test.url, pinned: true)
+        navigateToDiagnostic(url: test.url, line: test.line, column: 1)
     }
 
     private func discoverTests(in entry: ProjectEntry) -> [ProjectTestCase] {
@@ -1700,9 +1701,11 @@ final class WorkspaceModel: ObservableObject {
                 guard node.scalar?.string.isEmpty != true, let mapping = node.mapping else { continue }
                 let name = mapping["name"]?.scalar?.string ?? "Case \(document)"
                 let low = mapping["confidence"]?.scalar?.string == "low"
+                let line = mapping.first(where: { $0.key.scalar?.string == "name" })?
+                    .key.mark?.line ?? node.mark?.line ?? 1
                 tests.append(ProjectTestCase(
                     id: projectTestID(url: entry.url, document: document),
-                    url: entry.url, document: document,
+                    url: entry.url, document: document, line: line,
                     name: name, lowConfidence: low, status: .notRun, detail: nil
                 ))
             }
@@ -1711,7 +1714,7 @@ final class WorkspaceModel: ObservableObject {
         } catch {
             return [ProjectTestCase(
                 id: projectTestID(url: entry.url, document: 0),
-                url: entry.url, document: 0,
+                url: entry.url, document: 0, line: 1,
                 name: "Unable to read \(entry.url.lastPathComponent)",
                 lowConfidence: false, status: .failed, detail: String(describing: error)
             )]
@@ -1732,6 +1735,7 @@ final class WorkspaceModel: ObservableObject {
             guard let result = results[test.id] else { return test }
             return ProjectTestCase(
                 id: test.id, url: test.url, document: test.document,
+                line: test.line,
                 name: result.name.isEmpty ? test.name : result.name,
                 lowConfidence: result.lowConfidence,
                 status: result.status == .passed ? .passed : .failed,

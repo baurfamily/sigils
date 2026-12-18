@@ -775,6 +775,10 @@ import Testing
     #expect(workspace.projectTests.count == 1)
     #expect(workspace.projectTests.first?.name == "describes the behavior")
     #expect(workspace.projectTests.first?.status == .passed)
+    #expect(workspace.projectTests.first?.line == 1)
+    let test = try #require(workspace.projectTests.first)
+    workspace.openProjectTest(test)
+    #expect(workspace.activeDocument?.position.selections.first?.location == 0)
     #expect(workspace.testTranscript.contains("1 passed, 0 failed"))
     #expect(workspace.lastRun == nil)
 }

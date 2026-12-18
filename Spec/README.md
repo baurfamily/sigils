@@ -60,6 +60,13 @@ array of lines. Line arrays are joined with newline and end with a newline.
 `output_matches` accepts one regex string or an array; every regex must find a
 match in the output. It may be combined with exact `output` matching.
 
+Spec cases default to a five-second execution timeout. Set `timeout:` to a
+positive number of seconds for slower cases or a tighter failure bound:
+
+```yaml
+timeout: 15
+```
+
 Use `confidence: low` only for executable, non-blocking design experiments.
 Medium/high or unmarked cases are enforced. Spec changes still require designer
 review even when a case is low confidence.

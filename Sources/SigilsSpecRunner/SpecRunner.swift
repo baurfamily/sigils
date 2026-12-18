@@ -108,6 +108,12 @@ public enum SpecRunner {
                 }
                 interpreter.importRoot = root
                 interpreter.standardInput = spec.stdin
+                let deadline = Date().addingTimeInterval(spec.timeout)
+                var timedOut = false
+                interpreter.standardInputCancellation = {
+                    timedOut = Date() >= deadline
+                    return timedOut
+                }
                 let source: String
                 if let invoke = spec.invoke {
                     let entrypoint = root.appendingPathComponent(invoke)
@@ -124,7 +130,9 @@ public enum SpecRunner {
                 let execution = interpreter.evaluate(source)
                 let output = execution.output
                 var differences: [String] = []
-                if execution.error?.identifier != spec.error {
+                if timedOut {
+                    differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
+                } else if execution.error?.identifier != spec.error {
                     differences.append(
                         "error expected \(spec.error ?? "none"), got \(execution.error?.description ?? "none")"
                     )
@@ -212,6 +220,7 @@ public enum SpecRunner {
         let files: [String: String]
         let project: Bool
         let stdin: String
+        let timeout: TimeInterval
         let standardError: String?
         let errorSource: String?
     }
@@ -310,6 +319,7 @@ public enum SpecRunner {
         let allowed: Set<String> = [
             "name", "code", "invoke", "output", "output_matches", "stack", "commentary",
             "confidence", "error", "files", "stdin", "stderr", "error-source", "project",
+            "timeout",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -442,6 +452,17 @@ public enum SpecRunner {
                 throw invalid("stdin must be a string or array of strings")
             }
         } else { stdin = "" }
+        let timeout: TimeInterval
+        if let node = node["timeout"] {
+            guard node.tag == Tag(.float) || node.tag == Tag(.int),
+                  let text = node.string, let value = Double(text),
+                  value.isFinite, value > 0 else {
+                throw invalid("timeout must be a positive number of seconds")
+            }
+            timeout = value
+        } else {
+            timeout = 5
+        }
         let standardError: String?
         if let node = node["stderr"] {
             guard node.tag == Tag(.str) || node.tag == Tag(.null) else {
@@ -462,8 +483,14 @@ public enum SpecRunner {
             output: outputText, outputMatches: outputMatches,
             exactOutput: style == .literal || style == .folded, stack: stack,
             error: expectedError, confidence: confidence, files: files, project: project,
-            stdin: stdin, standardError: standardError, errorSource: errorSource
+            stdin: stdin, timeout: timeout,
+            standardError: standardError, errorSource: errorSource
         )
+    }
+
+    private static func formatTimeout(_ timeout: TimeInterval) -> String {
+        if timeout.rounded() == timeout { return String(Int(timeout)) }
+        return String(timeout)
     }
 
     private static func isFixturePath(_ path: String) -> Bool {

@@ -447,6 +447,7 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     invoke: true
     timeout: 0.05
     output:
+    stack: []
     """.write(to: spec, atomically: true, encoding: .utf8)
 
     let started = Date()

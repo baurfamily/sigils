@@ -1,12 +1,59 @@
-name: ordering system wires parsing ordering and menu modules
+name: menu option 1 filters orders by state
 confidence: medium
-project: true
-stdin:
-  - "1"
-  - OR
-  - "5"
+stdin: |
+  1
+  OR
+  5
 invoke: true
 output_matches:
   - '#1019 \| Alan Turing \| \$8\.75 \| Portland, OR 97205'
   - '#1031 \| Annie Easley \| \$15\.75 \| Portland, OR 97214'
+stack: []
+---
+name: menu option 2 filters orders by destination
+confidence: medium
+invoke: true
+stdin:
+  - "2"
+  - Seattle
+  - "5"
+output_matches:
+  - 'Matched 2 order\(s\):'
+  - '#1023 \| Hedy Lamarr \| \$13\.25 \| Seattle, WA 98109'
+  - '#1042 \| Ada Lovelace \| \$18\.47 \| Seattle, WA 98101'
+stack: []
+---
+name: menu option 3 reports order statistics
+confidence: medium
+invoke: true
+stdin:
+  - "3"
+  - "5"
+output_matches:
+  - 'Orders: 8'
+  - 'Total: \$180\.86'
+  - 'Average: \$22\.6075'
+stack: []
+---
+name: menu option 4 adds an order
+confidence: medium
+invoke: true
+stdin:
+  - "4"
+  - "Ada Test,1234,Testville,TX,75001"
+  - "3"
+  - "5"
+output_matches:
+  - 'Enter in customer name'
+  - 'Orders: 9'
+  - 'Total: \$193\.2'
+stack: []
+---
+name: menu option 5 quits
+confidence: medium
+invoke: true
+stdin:
+  - "5"
+output_matches:
+  - 'enter menu choice: $'
 stack: []

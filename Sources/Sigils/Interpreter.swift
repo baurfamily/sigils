@@ -1622,6 +1622,9 @@ fileprivate struct Parser: Sendable {
     mutating func nextStandardInputLine(output: inout String) throws(LanguageError) -> String? {
         let input = Array(context.standardIO.input)
         guard context.standardIO.inputOffset < input.count else {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
             guard let readLine = context.standardIO.readLine else { return nil }
             if let flush = context.standardIO.flushOutput {
                 flush(output)
@@ -3796,6 +3799,9 @@ fileprivate struct Parser: Sendable {
         }
         var next = 0
         while configuration.repeating || next < configuration.source.count {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
             if !configuration.repeating {
                 child.appendLoopBatch(from: configuration.source, next: &next, limit: configuration.batchSize)
             }

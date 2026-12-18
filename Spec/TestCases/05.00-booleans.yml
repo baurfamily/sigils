@@ -69,7 +69,7 @@ code: |
   | |< ->emptyArray
   | 1 |< ->array
   () ->emptyTuple
-  (.null,) ->tuple
+  (.null) ->tuple
   #() ->record
   { } ->callable
   file://input.txt ->location

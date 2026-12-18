@@ -1,7 +1,5 @@
 # Proposed tuple value behavior. Tuples are immutable ordered snapshots.
-# A detached parenthesized value or trailing comma creates a one-element tuple;
-# () is the empty tuple. Immediately attached `(value)` is reserved for
-# attached loop-source syntax.
+# A lone parenthesized value is a one-element tuple; () is the empty tuple.
 ---
 name: an empty parenthesized value constructs an empty tuple
 confidence: high
@@ -10,20 +8,13 @@ code: |
 output:
 stack: [{tuple: []}]
 ---
-name: whitespace after an opener disambiguates a singleton tuple
-confidence: low
-commentary: |
-  Whitespace after the opener distinguishes a tuple from an attached loop
-  source.
-code: |
-  ( 1)
-output:
-stack: [{tuple: [1]}]
----
-name: a trailing comma constructs an explicit singleton tuple
+name: a parenthesized singleton constructs a tuple without a trailing comma
 confidence: high
+commentary: |
+  A closing parenthesis terminates a one-element tuple unambiguously. No
+  trailing comma is required.
 code: |
-  (1,)
+  (1)
 output:
 stack: [{tuple: [1]}]
 ---
@@ -49,7 +40,7 @@ commentary: |
   They do not execute arbitrary stack instructions as part of construction.
 code: |
   2 ->item
-  (item, [1 < 2], (item,))
+  (item, [1 < 2], (item))
 output:
 stack: [{tuple: [2, true, {tuple: [2]}]}]
 ---

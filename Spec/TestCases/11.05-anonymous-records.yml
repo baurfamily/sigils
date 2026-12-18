@@ -307,7 +307,7 @@ stack: [false]
 name: records are distinct from tuples
 confidence: high
 code: |
-  #(0: "Ada") ("Ada",) ==
+  #(0: "Ada") ("Ada") ==
 error: type-error
 stack: [{record: {0: "Ada"}}, {tuple: ["Ada"]}]
 ---

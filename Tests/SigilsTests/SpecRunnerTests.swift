@@ -325,6 +325,111 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     #expect(report.failed == 0, "\(report.results)")
 }
 
+@Test func projectSpecCanInvokeTheDefaultEntryPoint() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-invoke-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try """
+    &:console
+    !console:prompt !print
+    """.write(
+        to: root.appendingPathComponent("invoke.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("main.spec.yml")
+    try """
+    name: invokes the project entry point
+    invoke: true
+    stdin:
+      - "hello"
+    output_matches:
+      - "^hello\\n"
+      - "hello\\n$"
+    stack: []
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.passed == 1, "\(report.results)")
+    #expect(report.failed == 0, "\(report.results)")
+}
+
+@Test func projectSpecCanInvokeAPathWithRawOrArrayInput() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-entrypoint-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let app = root.appendingPathComponent("app", isDirectory: true)
+    try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+    try """
+    &:console
+    !console:prompt
+    !console:prompt
+    !print
+    !print
+    """.write(
+        to: app.appendingPathComponent("main.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("main.spec.yml")
+    try """
+    name: array stdin receives line breaks
+    invoke: app/main.sigils
+    stdin: ["first", "second"]
+    output_matches: "first\\\\nsecond\\\\n"
+    stack: []
+    ---
+    name: raw stdin preserves its exact text
+    invoke: app/main.sigils
+    stdin: |
+      first
+      second
+    output: "first\\nsecond"
+    stack: []
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.passed == 2, "\(report.results)")
+    #expect(report.failed == 0, "\(report.results)")
+}
+
+@Test func outputMatchesAndOutputCanBeCombined() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: exact and regex output checks
+    code: '"hello" !print 7'
+    output: hello
+    output_matches:
+      - "^hello"
+      - "hello$"
+    stack: [7]
+    """)
+
+    #expect(report.passed == 1, "\(report.results)")
+    #expect(report.cases.first?.name == "exact and regex output checks")
+}
+
+@Test func projectInvocationRejectsConflictingCodeAndInvalidRegex() throws {
+    for yaml in [
+        """
+        name: invoke and code conflict
+        invoke: true
+        code: "1"
+        output:
+        """,
+        """
+        name: invalid regex
+        code: "1"
+        output:
+        output_matches: ["[", "valid"]
+        """,
+    ] {
+        let report = try SpecRunner.evaluate(yaml: yaml)
+        #expect(report.failed == 1)
+    }
+}
+
 @Test(arguments: ["low", "medium", "high"])
 func confidenceControlsExecution(confidence: String) throws {
     let report = try SpecRunner.evaluate(yaml: """

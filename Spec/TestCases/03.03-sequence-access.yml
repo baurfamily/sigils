@@ -51,7 +51,7 @@ code: |
 output:
 stack: [[]]
 ---
-name: negative and fractional counts are rejected without consumption
+name: negative sequence counts are rejected without consumption
 confidence: low
 code: |
   99 -5^

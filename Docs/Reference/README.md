@@ -130,6 +130,18 @@ present value. A bound shape can supply function options with
 `{#Record<FieldsShape ...}`. An attached `~#(...)` default overlay belongs to
 the declaration rather than the reusable shape.
 
+Shapes can also hydrate ordinary records with the same syntax used for structs:
+
+```sigils
+#<(name:string, age:integer~21) ->PersonFields
+PersonFields#(name: "Ada")
+#(name: "Ada", age: "21") !PersonFields
+```
+
+Shape hydration runs its field defaults and converters but does not execute a
+struct seed or attach methods. Undeclared source fields are dropped, and a
+prefix-optional omitted field remains absent. The result is an ordinary record.
+
 Structs declare named contracts with `string`, `integer`, and `boolean`
 fields. In `{#Mammal<#(sound:string, legs:integer~4); }`, `sound` is required
 and `legs` may be omitted and defaults to `4`. An omitted typed field without a

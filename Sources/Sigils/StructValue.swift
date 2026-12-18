@@ -60,6 +60,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
 
 public struct ShapeValue: Hashable, Sendable {
     internal let fields: [ShapeField]
+    internal let captured: [String: Value]
+    internal let parentScope: Int
 
     public static func == (lhs: ShapeValue, rhs: ShapeValue) -> Bool {
         guard lhs.fields.count == rhs.fields.count else { return false }

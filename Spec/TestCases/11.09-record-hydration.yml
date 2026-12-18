@@ -31,7 +31,7 @@
 # and constructor-expression grammar are new.
 ---
 name: direct shape construction hydrates an ordinary record
-confidence: low
+confidence: medium
 commentary: |
   `PersonFields#(...)` uses the same hydration machinery as a struct target
   but produces a record rather than a nominal struct value.
@@ -43,7 +43,7 @@ stack:
   - {record: {name: "Ada", age: 21}}
 ---
 name: direct shape construction drops undeclared source fields
-confidence: low
+confidence: medium
 code: |
   #<(name:string) ->PersonFields
   PersonFields#(name: "Ada", ignored: 42)
@@ -52,7 +52,7 @@ stack:
   - {record: {name: "Ada"}}
 ---
 name: cast spelling hydrates with a shape
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(name:string, age:integer%numbers:parse) ->PersonFields
@@ -62,7 +62,7 @@ stack:
   - {record: {name: "Ada", age: 42}}
 ---
 name: cast shape hydration accepts a bound nested record
-confidence: low
+confidence: medium
 code: |
   #<(name:string) ->PersonFields
   #(named: #(name: "Ada")) ->match
@@ -72,7 +72,7 @@ stack:
   - {record: {name: "Ada"}}
 ---
 name: an optional omitted shape field remains absent
-confidence: low
+confidence: medium
 commentary: |
   Unlike a struct seed, record hydration has no later seed that can initialize
   an omitted optional field. A prefix-optional field therefore stays absent.
@@ -84,7 +84,7 @@ stack:
   - {record: {name: "Ada"}}
 ---
 name: an explicit null shape field uses its fallback
-confidence: low
+confidence: medium
 code: |
   #<(name:string~"anonymous") ->PersonFields
   PersonFields#(name: .null)
@@ -93,7 +93,7 @@ stack:
   - {record: {name: "anonymous"}}
 ---
 name: a missing required shape field fails direct hydration
-confidence: low
+confidence: medium
 commentary: |
   The source record is an invalid argument for the shape: required data is
   absent and no field policy can initialize it. This is distinct from
@@ -106,15 +106,15 @@ error: argument-error
 stack: []
 ---
 name: shape cast requires a record-like source
-confidence: low
+confidence: medium
 code: |
   #<(name:string) ->PersonFields
   "Ada" !PersonFields
 error: type-error
-stack: []
+stack: ["Ada"]
 ---
 name: shape hydration accepts converter and default policies
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer~21%numbers:parse) ->NumberFields
@@ -125,8 +125,26 @@ stack:
   - {record: {number: 21}}
   - {record: {number: 42}}
 ---
+name: direct shape hydration retains the shape defining scope
+confidence: medium
+code: |
+  0 ->nextNumber
+  #<(number:integer~{
+    :nextNumber 1 + ->:nextNumber
+    :nextNumber
+  }) ->NumberFields
+  99 ->nextNumber
+  NumberFields#()
+  NumberFields#()
+  nextNumber
+output:
+stack:
+  - {record: {number: 100}}
+  - {record: {number: 101}}
+  - 101
+---
 name: shape construction can be recovered as a value
-confidence: low
+confidence: medium
 code: |
   &:numbers
   #<(number:integer%numbers:parse) ->NumberFields
@@ -135,7 +153,7 @@ output:
 stack: [null]
 ---
 name: a shape can construct an empty regex-style match
-confidence: low
+confidence: medium
 commentary: |
   A consumer can normalize a no-match null without changing firstMatch's
   nullable result. The shape supplies a complete empty match-shaped record.
@@ -155,7 +173,7 @@ stack:
   - {record: {}}
 ---
 name: null regex result can be normalized with an empty shape instance
-confidence: low
+confidence: medium
 code: |
   &:regex
   | |< ->emptyCaptures

@@ -994,7 +994,7 @@ fileprivate struct Parser: Sendable {
                     named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
                 ) ?? reference.value
                 if position < characters.count, characters[position] == "#",
-                   case .structType = value {
+                   (isStructTarget(value) || isShapeTarget(value)) {
                     let input = try structInputExpression(depth: 0)
                     try constructWithRecovery(
                         type: .literal(value, start), input: input, start: start
@@ -1112,6 +1112,9 @@ fileprivate struct Parser: Sendable {
         let isSelfCall = position + 1 < characters.count && characters[position + 1] == "!"
         if let outputs = try ioCall(segmentInput: segmentInput, output: &output) {
             return outputs
+        }
+        if try shapeCall(segmentInput: segmentInput, output: &output) {
+            return .shared
         }
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
            let outputs = try structCall(segmentInput: segmentInput, output: &output) {
@@ -2802,6 +2805,16 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func isStructTarget(_ value: Value) -> Bool {
+        if case .structType = value { return true }
+        return false
+    }
+
+    func isShapeTarget(_ value: Value) -> Bool {
+        if case .shape = value { return true }
+        return false
+    }
+
     mutating func accessField() throws(LanguageError) {
         let name = try dotName()
         guard let source = stack.last else {
@@ -3055,13 +3068,14 @@ fileprivate struct Parser: Sendable {
             throw error("A shape requires an attached #<(")
         }
         position += 3
-        return ShapeValue(fields: try contractFields(strictTypes: true).map {
+        let fields = try contractFields(strictTypes: true).map {
             ShapeField(
                 name: $0.name, type: $0.type ?? .any, optional: $0.optional,
                 defaultValue: $0.defaultValue, literalDefault: $0.literalDefault,
                 converter: $0.converter, recovery: $0.recovery
             )
-        })
+        }
+        return ShapeValue(fields: fields, captured: variables, parentScope: scopeID)
     }
 
     mutating func recordExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -3262,13 +3276,20 @@ fileprivate struct Parser: Sendable {
             return .record(RecordValue(fields: values, entries: entries))
         case .structConstruction(let type, let input, let start):
             instructionStart = start
-            guard case .structType(let definition) = try evaluateExpression(type) else {
-                throw error("Construction requires a struct type", code: .typeError)
-            }
+            let target = try evaluateExpression(type)
             let value = try evaluateExpression(input)
             var output = ""
             defer { pendingOutput += output }
-            return .structure(try prepareStruct(definition, input: value, keepExtras: false, output: &output))
+            switch target {
+            case .structType(let definition):
+                return .structure(try prepareStruct(
+                    definition, input: value, keepExtras: false, output: &output
+                ))
+            case .shape(let shape):
+                return .record(try prepareRecord(shape, input: value, output: &output))
+            default:
+                throw error("Construction requires a struct type or shape", code: .typeError)
+            }
         case .field(let expression, let name, let start):
             let source = try evaluateExpression(expression)
             instructionStart = start
@@ -3909,7 +3930,8 @@ fileprivate struct Parser: Sendable {
             let typeName: String
             let type: LanguageType?
             if position < characters.count,
-               characters[position] == "," || characters[position] == ")" {
+               characters[position] == "," || characters[position] == ")"
+                    || characters[position] == "~" || characters[position] == "%" {
                 typeName = "any"
                 type = .any
             } else if position < characters.count, isIdentifierStart(characters[position]) {
@@ -4092,6 +4114,43 @@ fileprivate struct Parser: Sendable {
                        structContext: .method(call.receiver))
             return call.function.outputs
         }
+    }
+
+    mutating func shapeCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]) else { return false }
+        let callStart = position
+        position += 1
+        let resolved: (value: Value, path: String)
+        do {
+            resolved = try parseValueReference()
+        } catch let failure where failure.code == .undefinedVariable {
+            position = callStart
+            return false
+        } catch {
+            position = callStart
+            throw error
+        }
+        guard case .shape(let shape) = resolved.value else {
+            position = callStart
+            return false
+        }
+        guard !segmentInput else {
+            throw error("Shape casts do not accept segment input", code: .typeError)
+        }
+        guard stack.segmentCount > 0, let input = stack.last else {
+            throw error("Shape cast requires a receiver", code: .stackUnderflow)
+        }
+        pendingRecoveryOutputs = .fixed(1)
+        var recoveryProbe = self
+        _ = recoveryProbe.stack.removeLast()
+        pendingRecoveryStack = recoveryProbe.stack.values
+        let record = try prepareRecord(shape, input: input, output: &output)
+        _ = stack.removeLast()
+        stack.append(.record(record))
+        return true
     }
 
     mutating func prepareStructCall(
@@ -4515,6 +4574,61 @@ fileprivate struct Parser: Sendable {
         return StructValue(definition: definition, fields: RecordValue(fields))
     }
 
+    mutating func prepareRecord(
+        _ shape: ShapeValue, input: Value, output: inout String
+    ) throws(LanguageError) -> RecordValue {
+        guard let source = keyedFields(input) else {
+            throw error("Shape hydration requires a record", code: .typeError)
+        }
+        var fields: [Value: Value] = [:]
+        var entries: [(key: Value, value: Value)] = []
+        for field in shape.fields {
+            let key = Value.string(field.name)
+            let supplied = source.fields[key]
+            var value: Value
+            if let supplied, supplied != .null {
+                value = supplied
+                if !field.type.accepts(value), let converter = field.converter {
+                    value = try runHydrationConverter(
+                        converter, input: value, captured: shape.captured,
+                        parentScope: shape.parentScope, field: field.name,
+                        recovery: field.recovery, output: &output
+                    )
+                }
+            } else if let literalDefault = field.literalDefault {
+                if case .function(let function) = literalDefault {
+                    value = try evaluateFallbackFunction(function, output: &output)
+                } else {
+                    value = literalDefault
+                }
+            } else if let body = field.defaultValue {
+                do {
+                    value = try runHydrationBody(
+                        body, captured: shape.captured, parentScope: shape.parentScope,
+                        field: field.name, output: &output
+                    )
+                } catch let failure {
+                    guard let recovery = field.recovery else { throw failure }
+                    value = try runHydrationRecovery(
+                        recovery, failure: failure, captured: shape.captured,
+                        parentScope: shape.parentScope, field: field.name, output: &output
+                    )
+                }
+            } else if field.optional {
+                continue
+            } else {
+                throw error("Shape requires field \(field.name)", code: .argumentError)
+            }
+            value = try prepareFieldValue(
+                value, as: field.type, description: "Shape field \(field.name)",
+                code: .argumentError, output: &output
+            )
+            fields[key] = value
+            entries.append((key: key, value: value))
+        }
+        return RecordValue(fields: fields, entries: entries)
+    }
+
     mutating func runHydrationConverter(
         _ converter: FunctionBody, input: Value, captured: [String: Value],
         parentScope: Int, field: String, recovery: FunctionBody? = nil,
@@ -4769,7 +4883,7 @@ fileprivate struct Parser: Sendable {
                     name: $0.name, type: $0.type ?? .any, optional: false,
                     defaultValue: nil, literalDefault: nil, converter: nil, recovery: nil
                 )
-            })
+            }, captured: variables, parentScope: scopeID)
         )
     }
 

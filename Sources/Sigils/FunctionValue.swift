@@ -170,12 +170,16 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: record.fields.keys)
                     values.append(contentsOf: record.fields.values)
                 case .shape(let shape):
+                    values.append(contentsOf: shape.captured.values)
                     values.append(contentsOf: shape.fields.compactMap { field in
                         if case .structure(let definition) = field.type {
                             return .structType(definition)
                         }
                         return nil
                     })
+                    if reachable.insert(shape.parentScope).inserted {
+                        scopeQueue.append(shape.parentScope)
+                    }
                 case .errorType:
                     break
                 case .error(let error):

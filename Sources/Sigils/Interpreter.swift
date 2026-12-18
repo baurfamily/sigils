@@ -890,6 +890,8 @@ fileprivate struct Parser: Sendable {
             try importLibrary()
         case "<" where position + 1 < characters.count && characters[position + 1] == "|":
             try expandArray()
+        case "<" where position + 1 < characters.count && characters[position + 1] == "-":
+            try discardStackValue()
         case "<", ">", "=", "&":
             try applyPostfixOperation()
         case "!":
@@ -1020,12 +1022,12 @@ fileprivate struct Parser: Sendable {
         pendingRecoveryOutputs = nil
         do {
             let outputs = try callCore(segmentInput: segmentInput, output: &output)
-            if position < characters.count, characters[position] == "$" {
+            if advanceToRecoveryClause() {
                 _ = try errorRecoveryClause(output: &output)
             }
             return outputs
         } catch let failure {
-            if failure.recoverable, position < characters.count, characters[position] == "$" {
+            if failure.recoverable, advanceToRecoveryClause() {
                 let recovery = try errorRecoveryClause(output: &output)
                 try recover(
                     from: failure, using: recovery,
@@ -1033,7 +1035,7 @@ fileprivate struct Parser: Sendable {
                 )
                 return pendingRecoveryOutputs ?? .fixed(1)
             }
-            if failure.recoverable, position < characters.count, characters[position] == "~",
+            if failure.recoverable, advanceToDefaultClause(),
                let recovery = try deferredRecoveryAfterDefault(output: &output) {
                 try recover(
                     from: failure, using: recovery,
@@ -1053,6 +1055,40 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func advanceToCallbackClause() {
+        let original = position
+        skipWhitespace()
+        guard position + 1 < characters.count, characters[position] == "%" else {
+            position = original
+            return
+        }
+        let operand = characters[position + 1]
+        if operand != "{", operand != ":", !isIdentifierStart(operand) {
+            position = original
+        }
+    }
+
+    mutating func advanceToRecoveryClause() -> Bool {
+        let original = position
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "$",
+              !looksLikeRegisteredHandler(at: position, before: characters.count) else {
+            position = original
+            return false
+        }
+        return true
+    }
+
+    mutating func advanceToDefaultClause() -> Bool {
+        let original = position
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "~" else {
+            position = original
+            return false
+        }
+        return true
+    }
+
     mutating func constructWithRecovery(
         type: ParsedExpression, input: ParsedExpression, start: Int
     ) throws(LanguageError) {
@@ -1060,7 +1096,7 @@ fileprivate struct Parser: Sendable {
         pendingRecoveryOutputs = .fixed(1)
         do {
             let value = try evaluateExpression(.structConstruction(type, input, start))
-            if position < characters.count, characters[position] == "$" {
+            if advanceToRecoveryClause() {
                 var output = pendingOutput
                 pendingOutput = ""
                 _ = try errorRecoveryClause(output: &output)
@@ -1068,7 +1104,7 @@ fileprivate struct Parser: Sendable {
             }
             stack.append(value)
         } catch let failure {
-            if failure.recoverable, position < characters.count, characters[position] == "$" {
+            if failure.recoverable, advanceToRecoveryClause() {
                 var recoveryOutput = pendingOutput
                 pendingOutput = ""
                 let recovery = try errorRecoveryClause(output: &recoveryOutput)
@@ -1133,6 +1169,7 @@ fileprivate struct Parser: Sendable {
                 preparedFunction, inputs: inputs, outputs: outputs
             )
         }
+        advanceToCallbackClause()
         let suppliedCallback = try callbackClause()
         if preparedFunction.callback == nil, suppliedCallback != nil {
             throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
@@ -1157,7 +1194,7 @@ fileprivate struct Parser: Sendable {
         if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
             return preparedFunction.outputs
         }
-        let registeredRecovery = position >= characters.count || characters[position] != "$"
+        let registeredRecovery = !advanceToRecoveryClause()
         try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
                    structContext: isSelfCall ? structContext : nil,
                    registeredRecovery: registeredRecovery)
@@ -1169,8 +1206,14 @@ fileprivate struct Parser: Sendable {
             throw error("Expected attached error recovery")
         }
         position += 1
+        guard position < characters.count, !characters[position].isWhitespace else {
+            throw error("Attach a recovery value to $")
+        }
         if position < characters.count, characters[position] == "*" {
             position += 1
+            guard position < characters.count, !characters[position].isWhitespace else {
+                throw error("Attach a catch-all recovery value to $*")
+            }
         }
         if position < characters.count, characters[position] == "!" {
             let range = try defaultCallRange()
@@ -1805,8 +1848,9 @@ fileprivate struct Parser: Sendable {
 
     mutating func defaultValue(output: inout String) throws(LanguageError) {
         position += 1
-        skipWhitespace()
-        guard position < characters.count else { throw error("Expected a fallback after ~") }
+        guard position < characters.count, !characters[position].isWhitespace else {
+            throw error("Attach a fallback to ~")
+        }
         let needed = stack.last == nil || stack.last == .null
         let value: Value
         let eager = characters[position] == "!"
@@ -1818,7 +1862,7 @@ fileprivate struct Parser: Sendable {
                 depth: 0, allowPartialAnonymousFunction: true
             )
             guard needed else {
-                if position < characters.count, characters[position] == "$" {
+                if advanceToRecoveryClause() {
                     _ = try errorRecoveryClause(output: &output)
                 }
                 return
@@ -1837,7 +1881,7 @@ fileprivate struct Parser: Sendable {
             _ = stack.popLast()
             stack.append(replacement)
         }
-        if position < characters.count, characters[position] == "$" {
+        if advanceToRecoveryClause() {
             _ = try errorRecoveryClause(output: &output)
         }
     }
@@ -1847,8 +1891,8 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) -> ErrorRecovery? {
         var probe = self
         probe.position += 1
-        probe.skipWhitespace()
-        guard probe.position < probe.characters.count else { return nil }
+        guard probe.position < probe.characters.count,
+              !probe.characters[probe.position].isWhitespace else { return nil }
         if probe.characters[probe.position] == "!" {
             _ = try probe.defaultCallRange()
         } else {
@@ -1856,8 +1900,7 @@ fileprivate struct Parser: Sendable {
                 depth: 0, allowPartialAnonymousFunction: true
             )
         }
-        guard probe.position < probe.characters.count,
-              probe.characters[probe.position] == "$" else {
+        guard probe.advanceToRecoveryClause() else {
             return nil
         }
         position = probe.position
@@ -1989,6 +2032,14 @@ fileprivate struct Parser: Sendable {
         }
         stack.removeLast()
         stack.append(contentsOf: elements)
+    }
+
+    mutating func discardStackValue() throws(LanguageError) {
+        position += 2
+        guard stack.segmentCount > 0 else {
+            throw error("Discard needs a value on the stack", code: .stackUnderflow)
+        }
+        stack.removeLast()
     }
 
     mutating func composeTuple() throws(LanguageError) {
@@ -5104,7 +5155,9 @@ fileprivate struct Parser: Sendable {
             throw error("Error registration requires an attached %handler")
         }
         position += 1
-        skipWhitespace()
+        guard position < characters.count, !characters[position].isWhitespace else {
+            throw error("Attach a handler value to %")
+        }
         let attachmentStart = position
         let expression = try expressionOperand(
             depth: 0, allowPartialAnonymousFunction: true

@@ -17,6 +17,17 @@ answer
 The stored value is consumed from the stack. The destination must be attached:
 `-> answer` is an error.
 
+Attachment is one-sided: whitespace may precede the postfix operator, but not
+separate it from the destination token. Newlines follow the same rule:
+
+```sigils
+5
+->x   // valid
+
+5 ->
+x     // error: the destination is detached
+```
+
 Reading `answer` pushes a value snapshot:
 
 ```sigils
@@ -36,6 +47,19 @@ The question mark means “inspect rather than take”:
 ```
 
 The stack remains `99 5`, and `x` receives `5`.
+
+## `<-` discards one value
+
+Use the self-contained `<-` operator when a value should be consumed without
+creating a binding:
+
+```sigils
+1 2 3 <-
+```
+
+This leaves `1 2`. `<-` is not a storage destination and its two characters
+must be contiguous. At a loop opener, `<-N` retains its existing negative batch
+width meaning; elsewhere it is the ordinary discard instruction.
 
 ## `@` means “at”
 

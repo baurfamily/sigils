@@ -1381,7 +1381,8 @@ private struct TestNavigatorRow: View {
                         Text(detail)
                             .font(.caption)
                             .foregroundStyle(.red)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                     }
                 }
             }

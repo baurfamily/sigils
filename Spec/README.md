@@ -38,6 +38,28 @@ the matching chapter.
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.
 
+Project-level specs can execute a neighboring entrypoint instead of embedding
+the full program:
+
+```yaml
+name: invokes the project
+invoke: true
+stdin:
+  - "1"
+  - "OR"
+output_matches:
+  - "Matched [0-9]+ order"
+stack: []
+```
+
+`invoke: true` runs `invoke.sigils`; a relative string such as
+`invoke: app/main.sigils` selects another project file. `invoke` implicitly
+copies the project fixture, is mutually exclusive with `code`, and must remain
+contained within the project. `stdin` accepts either an exact string or an
+array of lines. Line arrays are joined with newline and end with a newline.
+`output_matches` accepts one regex string or an array; every regex must find a
+match in the output. It may be combined with exact `output` matching.
+
 Use `confidence: low` only for executable, non-blocking design experiments.
 Medium/high or unmarked cases are enforced. Spec changes still require designer
 review even when a case is low confidence.

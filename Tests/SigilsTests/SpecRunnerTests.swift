@@ -332,7 +332,7 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     defer { try? FileManager.default.removeItem(at: root) }
     try """
     &:console
-    !console:prompt !print
+    "" !console:prompt !print
     """.write(
         to: root.appendingPathComponent("invoke.sigils"),
         atomically: true, encoding: .utf8
@@ -344,8 +344,7 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     stdin:
       - "hello"
     output_matches:
-      - "^hello\\n"
-      - "hello\\n$"
+      - "^hello\\n$"
     stack: []
     """.write(to: spec, atomically: true, encoding: .utf8)
 
@@ -364,10 +363,11 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     try """
     &:console
-    !console:prompt
-    !console:prompt
-    !print
-    !print
+    "" !console:prompt
+    "" !console:prompt
+    ->second ->first
+    first !print
+    second !print
     """.write(
         to: app.appendingPathComponent("main.sigils"),
         atomically: true, encoding: .utf8

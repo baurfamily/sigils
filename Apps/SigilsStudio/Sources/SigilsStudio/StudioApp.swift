@@ -1361,6 +1361,7 @@ private struct TestNavigatorRow: View {
         HStack(alignment: .top, spacing: 8) {
             Button {
                 workspace.openProjectTest(test)
+                if test.detail != nil { showingDetail.toggle() }
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: statusSymbol)
@@ -1383,7 +1384,7 @@ private struct TestNavigatorRow: View {
                             Text(detail)
                                 .font(.caption)
                                 .foregroundStyle(.red)
-                                .lineLimit(nil)
+                                .lineLimit(showingDetail ? nil : 2)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1394,33 +1395,6 @@ private struct TestNavigatorRow: View {
                 }
             }
             .buttonStyle(.plain)
-            Spacer(minLength: 0)
-            if let detail = test.detail {
-                Button {
-                    showingDetail.toggle()
-                } label: {
-                    Image(systemName: "info.circle")
-                }
-                .buttonStyle(.borderless)
-                .help("Show full test failure")
-                .popover(isPresented: $showingDetail, arrowEdge: .trailing) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(test.name)
-                            .font(.headline)
-                        Text(test.url.lastPathComponent)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        ScrollView {
-                            Text(detail)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(width: 520, height: 220)
-                    }
-                    .padding()
-                }
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

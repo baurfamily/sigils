@@ -1,12 +1,17 @@
 # Proposed record hydration and typed record preparation, for designer review.
 #
-# A struct constructor accepts a general record expression after #. In addition
-# to inline records and one-segment bindings, a selected nested record is valid:
+# A shape or struct target accepts a general record expression after #. Shape
+# construction returns an ordinary hydrated record; struct construction adds
+# struct seed behavior, methods, and nominal identity. In addition to inline
+# records and one-segment bindings, a selected nested record is valid:
 #
 #   Order#match.named
 #
 # The selected value must resolve to a record or struct-like keyed value.
-# Fields are matched by name against the destination struct contract.
+# Fields are matched by name against the destination shape/struct contract.
+# Direct shape hydration drops source fields not declared by the shape, while a
+# prefix-optional omitted field remains absent from the resulting record.
+# `record !Shape` is the cast spelling for `Shape#record`.
 #
 # Shape and inline field contracts may declare hydration policies:
 #
@@ -24,6 +29,148 @@
 #
 # These cases are low confidence because field conversion policy, thunk scope,
 # and constructor-expression grammar are new.
+---
+name: direct shape construction hydrates an ordinary record
+confidence: low
+commentary: |
+  `PersonFields#(...)` uses the same hydration machinery as a struct target
+  but produces a record rather than a nominal struct value.
+code: |
+  #<(name:string, age:integer~21) ->PersonFields
+  PersonFields#(name: "Ada")
+output:
+stack:
+  - {record: {name: "Ada", age: 21}}
+---
+name: direct shape construction drops undeclared source fields
+confidence: low
+code: |
+  #<(name:string) ->PersonFields
+  PersonFields#(name: "Ada", ignored: 42)
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: cast spelling hydrates with a shape
+confidence: low
+code: |
+  &:numbers
+  #<(name:string, age:integer%numbers:parse) ->PersonFields
+  #(name: "Ada", age: "42") !PersonFields
+output:
+stack:
+  - {record: {name: "Ada", age: 42}}
+---
+name: cast shape hydration accepts a bound nested record
+confidence: low
+code: |
+  #<(name:string) ->PersonFields
+  #(named: #(name: "Ada")) ->match
+  match.named !PersonFields
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: an optional omitted shape field remains absent
+confidence: low
+commentary: |
+  Unlike a struct seed, record hydration has no later seed that can initialize
+  an omitted optional field. A prefix-optional field therefore stays absent.
+code: |
+  #<(name:string, ~nickname:string) ->PersonFields
+  PersonFields#(name: "Ada")
+output:
+stack:
+  - {record: {name: "Ada"}}
+---
+name: an explicit null shape field uses its fallback
+confidence: low
+code: |
+  #<(name:string~"anonymous") ->PersonFields
+  PersonFields#(name: .null)
+output:
+stack:
+  - {record: {name: "anonymous"}}
+---
+name: a missing required shape field fails direct hydration
+confidence: low
+commentary: |
+  The source record is an invalid argument for the shape: required data is
+  absent and no field policy can initialize it. This is distinct from
+  initialization-error, which reports an accepted optional input that a struct
+  seed or other initialization phase failed to complete.
+code: |
+  #<(name:string) ->PersonFields
+  PersonFields#()
+error: argument-error
+stack: []
+---
+name: shape cast requires a record-like source
+confidence: low
+code: |
+  #<(name:string) ->PersonFields
+  "Ada" !PersonFields
+error: type-error
+stack: []
+---
+name: shape hydration accepts converter and default policies
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer~21%numbers:parse) ->NumberFields
+  NumberFields#()
+  NumberFields#(number: "42")
+output:
+stack:
+  - {record: {number: 21}}
+  - {record: {number: 42}}
+---
+name: shape construction can be recovered as a value
+confidence: low
+code: |
+  &:numbers
+  #<(number:integer%numbers:parse) ->NumberFields
+  NumberFields#(number: "bad")$.null
+output:
+stack: [null]
+---
+name: a shape can construct an empty regex-style match
+confidence: low
+commentary: |
+  A consumer can normalize a no-match null without changing firstMatch's
+  nullable result. The shape supplies a complete empty match-shaped record.
+code: |
+  | |< ->emptyCaptures
+  #<(
+    text:string~"",
+    start:integer~0,
+    end:integer~0,
+    captures:~emptyCaptures,
+    named:~#()
+  ) ->RegexMatch
+  RegexMatch#() ->empty
+  empty.named
+output:
+stack:
+  - {record: {}}
+---
+name: null regex result can be normalized with an empty shape instance
+confidence: low
+code: |
+  &:regex
+  | |< ->emptyCaptures
+  #<(
+    text:string~"",
+    start:integer~0,
+    end:integer~0,
+    captures:~emptyCaptures,
+    named:~#()
+  ) ->RegexMatch
+  "hello" /\d+/ !regex:firstMatch ~RegexMatch#() ->match
+  match.named
+output:
+stack:
+  - {record: {}}
 ---
 name: named construction accepts a nested record expression
 confidence: medium

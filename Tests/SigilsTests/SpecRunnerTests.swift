@@ -430,6 +430,33 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     }
 }
 
+@Test func specExecutionHasAnExplicitTimeout() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-timeout-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try """
+    (* ?[.true])
+    """.write(
+        to: root.appendingPathComponent("invoke.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("timeout.spec.yml")
+    try """
+    name: times out an unbounded project
+    invoke: true
+    timeout: 0.05
+    output:
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let started = Date()
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.failed == 1, "\(report.results)")
+    #expect(report.results.first?.contains("timed out after 0.05 seconds") == true)
+    #expect(Date().timeIntervalSince(started) < 2)
+}
+
 @Test(arguments: ["low", "medium", "high"])
 func confidenceControlsExecution(confidence: String) throws {
     let report = try SpecRunner.evaluate(yaml: """

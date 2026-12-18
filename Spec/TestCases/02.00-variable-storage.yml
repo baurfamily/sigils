@@ -2,7 +2,12 @@
 # Successful cases use the existing runner schema.
 # The `error` field below proposes semantic error categories, not exact messages.
 # Error assertions are not supported by the runner yet.
-# Identifier rules, references, discard syntax, and forward storage remain deferred.
+# Identifier rules, references, and forward storage remain deferred.
+# Handler and destination sigils attach to the token on their right. Whitespace
+# may separate a postfix clause from the sigil, but not the sigil from its
+# operand: `5 ->x` is storage, while `5 -> x` is malformed.
+# <- is a self-contained two-character discard instruction: it consumes only
+# the top value. Its characters must remain contiguous.
 ---
 name: storage consumes the top value
 confidence: high
@@ -102,13 +107,49 @@ error: undefined-variable
 ---
 name: detached storage destination is an error
 confidence: high
-commentary: A space must not silently turn assignment into discarding followed by a variable read.
 code: |
   8 ->x
   5 -> x
 error: missing-attached-destination
-stack:
-  - 5
+stack: [5]
+---
+name: storage destination cannot cross a newline
+confidence: high
+code: |
+  5 ->
+  x
+error: missing-attached-destination
+stack: [5]
+---
+name: consuming discard removes only the top value
+confidence: low
+commentary: |
+  <- is an instruction, not a storage destination. It consumes the
+  top value and leaves all lower values unchanged.
+code: |
+  1 2 3 <-
+output:
+stack: [1, 2]
+---
+name: discard underflows without changing the stack
+confidence: low
+code: |
+  99 !{<0 <- }>0
+output:
+error: stack-underflow
+stack: [99]
+---
+name: discard and loop batch syntax are selected by context
+confidence: low
+commentary: |
+  <- is ordinary discard at instruction position. Attached immediately after
+  a loop opener, <-N remains a reverse batch-width declaration.
+code: |
+  99 7 (<-5)>1
+  1 2 <-
+  3
+output:
+stack: [99, 7, 1, 3]
 ---
 name: an attached field path is not a storage destination
 confidence: medium

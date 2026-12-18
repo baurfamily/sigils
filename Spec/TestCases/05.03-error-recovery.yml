@@ -17,8 +17,10 @@
 # while an explicit half remains strict. Named handlers must be fully annotated
 # or fully unannotated.
 #
-# $error-name%handler registers a lexical handler. A registered handler accepts
-# a callable or a raw replacement value. `($ ... )` creates a recovery boundary
+# $error-name%handler is the attachment exception: the complete registration
+# chain is whitespace-sensitive and belongs to a recovery boundary. A
+# registered handler accepts a callable or a raw replacement value.
+# `($ ... )` creates a recovery boundary
 # with the same variable and stack environment; registrations inside it are
 # visible throughout the entire block but not outside it. A registration may
 # appear directly after the opener: `($type-error%handler ... )` is sugar for

@@ -2506,10 +2506,52 @@ fileprivate struct Parser: Sendable {
         if name == "regex" {
             let key = "native:regex"
             if let cached = context.loadedModules[key] { return cached }
+            let emptyCaptures = Value.array([])
+            let emptyNamed = Value.record(RecordValue([:]))
+            let emptyMatchFields: [Value: Value] = [
+                .string("text"): .string(""),
+                .string("start"): .number(0),
+                .string("end"): .number(0),
+                .string("captures"): emptyCaptures,
+                .string("named"): emptyNamed,
+            ]
+            let matchShape = ShapeValue(
+                fields: [
+                    ShapeField(
+                        name: "text", type: .string, optional: true,
+                        defaultValue: nil, literalDefault: .string(""),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "start", type: .integer, optional: true,
+                        defaultValue: nil, literalDefault: .number(0),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "end", type: .integer, optional: true,
+                        defaultValue: nil, literalDefault: .number(0),
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "captures", type: .any, optional: true,
+                        defaultValue: nil, literalDefault: emptyCaptures,
+                        converter: nil, recovery: nil
+                    ),
+                    ShapeField(
+                        name: "named", type: .any, optional: true,
+                        defaultValue: nil, literalDefault: emptyNamed,
+                        converter: nil, recovery: nil
+                    ),
+                ],
+                captured: [:],
+                parentScope: lexicalRoot()
+            )
             let module = Value.module(ModuleValue(
                 identity: UUID(),
                 name: name,
                 table: [
+                    "RegexMatch": .shape(matchShape),
+                    "emptyMatch": .record(RecordValue(emptyMatchFields)),
                     "compile": .function(nativeFunction(
                         named: "compile", kind: .compileRegex, outputs: .fixed(1)
                     )),

@@ -38,12 +38,53 @@
 # An unmatched optional capture is null. firstMatch returns one match record or
 # null; matches returns non-overlapping match records left-to-right. Library
 # calls accept either a regex value or a string pattern in pattern position.
+# The module exports RegexMatch as a reusable record shape and emptyMatch as an
+# already-hydrated empty match record. Consumers may use RegexMatch#() directly
+# or normalize a null result with ~regex:emptyMatch.
 #
 # Replacement templates use $0 for the complete match, $1..$99 for numbered
 # captures, ${name} for named captures, and $$ for a literal dollar sign.
 # An unmatched group contributes empty text. replace changes the first match;
 # replaceAll changes every non-overlapping match. A null, zero-input no-match
 # result is never an error.
+---
+name: regex exports an instantiable match shape
+confidence: low
+code: |
+  &:regex
+  regex:RegexMatch#()
+output:
+stack:
+  - record:
+      text: ""
+      start: 0
+      end: 0
+      captures: []
+      named: {record: {}}
+---
+name: regex exports an empty match record
+confidence: low
+code: |
+  &:regex
+  regex:emptyMatch
+output:
+stack:
+  - record:
+      text: ""
+      start: 0
+      end: 0
+      captures: []
+      named: {record: {}}
+---
+name: exported empty match normalizes a nullable regex result
+confidence: low
+code: |
+  &:regex
+  "hello" /\d+/ !regex:firstMatch ~regex:emptyMatch ->match
+  match.named
+output:
+stack:
+  - {record: {}}
 ---
 name: regex literals and division remain lexically distinct
 confidence: medium

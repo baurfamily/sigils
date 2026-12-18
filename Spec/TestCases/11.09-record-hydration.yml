@@ -158,15 +158,8 @@ commentary: |
   A consumer can normalize a no-match null without changing firstMatch's
   nullable result. The shape supplies a complete empty match-shaped record.
 code: |
-  | |< ->emptyCaptures
-  #<(
-    text:string~"",
-    start:integer~0,
-    end:integer~0,
-    captures:~emptyCaptures,
-    named:~#()
-  ) ->RegexMatch
-  RegexMatch#() ->empty
+  &:regex
+  regex:RegexMatch#() ->empty
   empty.named
 output:
 stack:
@@ -176,15 +169,7 @@ name: null regex result can be normalized with an empty shape instance
 confidence: medium
 code: |
   &:regex
-  | |< ->emptyCaptures
-  #<(
-    text:string~"",
-    start:integer~0,
-    end:integer~0,
-    captures:~emptyCaptures,
-    named:~#()
-  ) ->RegexMatch
-  "hello" /\d+/ !regex:firstMatch ~RegexMatch#() ->match
+  "hello" /\d+/ !regex:firstMatch ~regex:emptyMatch ->match
   match.named
 output:
 stack:

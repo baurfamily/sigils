@@ -5,6 +5,23 @@ import Foundation
 import LanguageSupport
 import SigilsSpecRunner
 import StudioCore
+import Yams
+
+struct ProjectTestCase: Identifiable {
+    enum Status {
+        case notRun
+        case passed
+        case failed
+    }
+
+    let id: String
+    let url: URL
+    let document: Int
+    let name: String
+    let lowConfidence: Bool
+    let status: Status
+    let detail: String?
+}
 
 enum ConsoleMode: String, CaseIterable {
     case run = "Run"
@@ -386,6 +403,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var testReport: SpecReport?
     @Published private(set) var testTranscript = ""
     @Published private(set) var isTesting = false
+    @Published private(set) var projectTests: [ProjectTestCase] = []
     @Published var consoleInput = ""
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
@@ -751,6 +769,7 @@ final class WorkspaceModel: ObservableObject {
             guard resolveUnsavedDocuments() else { return }
             root = url
             entries = newEntries
+            refreshProjectTests()
             moduleIndexTask?.cancel()
             documents = []
             activeID = nil
@@ -1023,6 +1042,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             root = projectURL
             entries = try ProjectFiles.entries(in: projectURL)
+            refreshProjectTests()
             let stored = defaults.array(forKey: PreferenceKey.openDocuments) as? [[String: Any]] ?? []
             for item in stored {
                 guard let path = item["path"] as? String else { continue }
@@ -1142,6 +1162,7 @@ final class WorkspaceModel: ObservableObject {
             refreshModuleCatalog()
             refresh()
             refreshImportedModules()
+            refreshProjectTests()
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -1600,6 +1621,7 @@ final class WorkspaceModel: ObservableObject {
         error = nil
         isTesting = true
         testReport = nil
+        refreshProjectTests()
         consoleMode = .tests
         testTranscript = ""
         if testPreparation.excludedUnsavedChanges {
@@ -1618,6 +1640,7 @@ final class WorkspaceModel: ObservableObject {
             guard !Task.isCancelled else { return }
             if let report = outcome.0 {
                 testReport = report
+                updateProjectTests(with: report)
                 let details = report.results.isEmpty
                     ? ""
                     : report.results.joined(separator: "\n") + "\n"
@@ -1641,6 +1664,88 @@ final class WorkspaceModel: ObservableObject {
 
     var displayedTranscript: String {
         consoleMode == .tests ? testTranscript : consoleTranscript
+    }
+
+    func refreshProjectTests() {
+        guard let root else {
+            projectTests = []
+            return
+        }
+        projectTests = flattenTestEntries(entries)
+            .filter {
+                $0.children == nil
+                    && ( $0.url.lastPathComponent.hasSuffix(".spec.yml")
+                        || $0.url.lastPathComponent.hasSuffix(".spec.yaml"))
+                    && ProjectFiles.isDescendant($0.url, of: root)
+            }
+            .flatMap(discoverTests(in:))
+            .sorted {
+                if $0.url.path == $1.url.path { return $0.document < $1.document }
+                return $0.url.path < $1.url.path
+            }
+    }
+
+    func openProjectTest(_ test: ProjectTestCase) {
+        open(test.url, pinned: true)
+    }
+
+    private func discoverTests(in entry: ProjectEntry) -> [ProjectTestCase] {
+        do {
+            let text = try String(contentsOf: entry.url, encoding: .utf8)
+            var documents = try Yams.compose_all(yaml: text)
+            var tests: [ProjectTestCase] = []
+            var document = 0
+            while let node = documents.next() {
+                document += 1
+                guard node.scalar?.string.isEmpty != true, let mapping = node.mapping else { continue }
+                let name = mapping["name"]?.scalar?.string ?? "Case \(document)"
+                let low = mapping["confidence"]?.scalar?.string == "low"
+                tests.append(ProjectTestCase(
+                    id: projectTestID(url: entry.url, document: document),
+                    url: entry.url, document: document,
+                    name: name, lowConfidence: low, status: .notRun, detail: nil
+                ))
+            }
+            if let error = documents.error { throw error }
+            return tests
+        } catch {
+            return [ProjectTestCase(
+                id: projectTestID(url: entry.url, document: 0),
+                url: entry.url, document: 0,
+                name: "Unable to read \(entry.url.lastPathComponent)",
+                lowConfidence: false, status: .failed, detail: String(describing: error)
+            )]
+        }
+    }
+
+    private func updateProjectTests(with report: SpecReport) {
+        refreshProjectTests()
+        let results = Dictionary(
+            uniqueKeysWithValues: report.cases.map {
+                (
+                    projectTestID(url: URL(fileURLWithPath: $0.file), document: $0.document),
+                    $0
+                )
+            }
+        )
+        projectTests = projectTests.map { test in
+            guard let result = results[test.id] else { return test }
+            return ProjectTestCase(
+                id: test.id, url: test.url, document: test.document,
+                name: result.name.isEmpty ? test.name : result.name,
+                lowConfidence: result.lowConfidence,
+                status: result.status == .passed ? .passed : .failed,
+                detail: result.detail
+            )
+        }
+    }
+
+    private func flattenTestEntries(_ entries: [ProjectEntry]) -> [ProjectEntry] {
+        entries.flatMap { [$0] + flattenTestEntries($0.children ?? []) }
+    }
+
+    private func projectTestID(url: URL, document: Int) -> String {
+        "\(url.standardizedFileURL.resolvingSymlinksInPath().path):\(document)"
     }
 
     private func resolveDocumentsForTests()

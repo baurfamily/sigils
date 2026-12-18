@@ -772,6 +772,9 @@ import Testing
     #expect(workspace.consoleMode == .tests)
     #expect(workspace.testReport?.passed == 1)
     #expect(workspace.testReport?.failed == 0)
+    #expect(workspace.projectTests.count == 1)
+    #expect(workspace.projectTests.first?.name == "describes the behavior")
+    #expect(workspace.projectTests.first?.status == .passed)
     #expect(workspace.testTranscript.contains("1 passed, 0 failed"))
     #expect(workspace.lastRun == nil)
 }

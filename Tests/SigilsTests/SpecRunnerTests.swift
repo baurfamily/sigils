@@ -19,6 +19,9 @@ import SigilsSpecRunner
     """)
     #expect(report.passed == 2)
     #expect(report.failed == 0)
+    #expect(report.cases.map(\.name) == ["first", "second"])
+    #expect(report.cases.map(\.document) == [1, 2])
+    #expect(report.cases.allSatisfy { $0.status == .passed })
 }
 
 @Test func stackComparisonPreservesTypesAndOrder() throws {

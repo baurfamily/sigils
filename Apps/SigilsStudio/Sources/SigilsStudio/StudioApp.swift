@@ -128,6 +128,7 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
 
 struct WorkspaceView: View {
     @ObservedObject var workspace: WorkspaceModel
+    @SceneStorage("SigilsStudio.navigatorMode") private var navigatorMode = NavigatorMode.project
     @SceneStorage("SigilsStudio.showNavigator") private var showNavigator = true
     @SceneStorage("SigilsStudio.showInspector") private var showInspector = true
     @SceneStorage("SigilsStudio.showREPL") private var showREPL = true
@@ -463,25 +464,39 @@ struct WorkspaceView: View {
                 .help("Open Project")
             }
             .padding(12)
+            Picker("", selection: $navigatorMode) {
+                Label("Project", systemImage: "folder").tag(NavigatorMode.project)
+                Label("Tests", systemImage: "checkmark.circle").tag(NavigatorMode.tests)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .onChange(of: workspace.isTesting) { _, running in
+                if running { navigatorMode = .tests }
+            }
             Divider()
-            ProjectNavigator(
-                root: workspace.root,
-                entries: workspace.entries,
-                selectedURL: workspace.navigatorSelection,
-                renameRequest: workspace.renameRequest,
-                preview: workspace.preview,
-                pin: { workspace.open($0, pinned: true) },
-                select: workspace.selectNavigatorItem,
-                rename: workspace.renameItem,
-                move: workspace.moveItem,
-                duplicate: workspace.duplicateItem,
-                trash: workspace.moveToTrash,
-                reveal: workspace.revealInFinder,
-                newSigilsFile: workspace.newSigilsFileInProject,
-                newRuneFile: workspace.newRuneFileInProject,
-                newSpecFile: workspace.newSpecFileInProject,
-                newFolder: workspace.newFolderInProject
-            )
+            if navigatorMode == .project {
+                ProjectNavigator(
+                    root: workspace.root,
+                    entries: workspace.entries,
+                    selectedURL: workspace.navigatorSelection,
+                    renameRequest: workspace.renameRequest,
+                    preview: workspace.preview,
+                    pin: { workspace.open($0, pinned: true) },
+                    select: workspace.selectNavigatorItem,
+                    rename: workspace.renameItem,
+                    move: workspace.moveItem,
+                    duplicate: workspace.duplicateItem,
+                    trash: workspace.moveToTrash,
+                    reveal: workspace.revealInFinder,
+                    newSigilsFile: workspace.newSigilsFileInProject,
+                    newRuneFile: workspace.newRuneFileInProject,
+                    newSpecFile: workspace.newSpecFileInProject,
+                    newFolder: workspace.newFolderInProject
+                )
+            } else {
+                TestNavigator(workspace: workspace)
+            }
         }
     }
 
@@ -1282,6 +1297,113 @@ struct WorkspaceView: View {
         .font(.caption)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+private enum NavigatorMode: String, CaseIterable {
+    case project
+    case tests
+}
+
+private struct TestNavigator: View {
+    @ObservedObject var workspace: WorkspaceModel
+
+    var body: some View {
+        Group {
+            if workspace.projectTests.isEmpty {
+                ContentUnavailableView(
+                    "No Tests",
+                    systemImage: "checkmark.circle",
+                    description: Text("Add a .spec.yml or .spec.yaml file to this project.")
+                )
+            } else {
+                List {
+                    if workspace.isTesting {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Running tests...")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let report = workspace.testReport {
+                        HStack {
+                            Label("\(report.passed + report.lowPassed) passed",
+                                  systemImage: "checkmark.circle")
+                                .foregroundStyle(.green)
+                            Spacer()
+                            if report.failed + report.lowFailed > 0 {
+                                Label("\(report.failed + report.lowFailed) failed",
+                                      systemImage: "xmark.circle")
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .font(.caption)
+                    }
+                    ForEach(workspace.projectTests) { test in
+                        TestNavigatorRow(workspace: workspace, test: test)
+                    }
+                }
+                .listStyle(.sidebar)
+            }
+        }
+        .task(id: workspace.entries) {
+            workspace.refreshProjectTests()
+        }
+    }
+
+}
+
+private struct TestNavigatorRow: View {
+    @ObservedObject var workspace: WorkspaceModel
+    let test: ProjectTestCase
+
+    var body: some View {
+        Button {
+            workspace.openProjectTest(test)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: statusSymbol)
+                    .foregroundStyle(statusColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(test.name)
+                            .lineLimit(1)
+                        if test.lowConfidence {
+                            Text("LOW")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(test.url.lastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let detail = test.detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var statusSymbol: String {
+        switch test.status {
+        case .notRun: "circle"
+        case .passed: "checkmark.circle.fill"
+        case .failed: "xmark.circle.fill"
+        }
+    }
+
+    private var statusColor: Color {
+        switch test.status {
+        case .notRun: .secondary
+        case .passed: .green
+        case .failed: .red
+        }
     }
 }
 

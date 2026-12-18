@@ -8,6 +8,22 @@ public struct SpecReport: Sendable {
     public var lowPassed = 0
     public var lowFailed = 0
     public var results: [String] = []
+    public var cases: [SpecCaseResult] = []
+}
+
+public struct SpecCaseResult: Sendable, Equatable, Identifiable {
+    public enum Status: Sendable, Equatable {
+        case passed
+        case failed
+    }
+
+    public var id: String { "\(file):\(document)" }
+    public let file: String
+    public let document: Int
+    public let name: String
+    public let lowConfidence: Bool
+    public let status: Status
+    public let detail: String?
 }
 
 public struct SpecError: Error, LocalizedError, CustomStringConvertible {
@@ -34,9 +50,15 @@ public enum SpecRunner {
                 report.lowPassed += fileReport.lowPassed
                 report.lowFailed += fileReport.lowFailed
                 report.results += fileReport.results
+                report.cases += fileReport.cases
             } catch {
                 report.failed += 1
-                report.results.append("FAIL \(file): \(error)")
+                let detail = String(describing: error)
+                report.results.append("FAIL \(file): \(detail)")
+                report.cases.append(SpecCaseResult(
+                    file: file, document: 0, name: URL(fileURLWithPath: file).lastPathComponent,
+                    lowConfidence: false, status: .failed, detail: detail
+                ))
             }
         }
         return report
@@ -127,14 +149,27 @@ public enum SpecRunner {
                     if lowConfidence { report.lowPassed += 1 }
                     else { report.passed += 1 }
                     report.results.append("PASS \(location)")
+                    report.cases.append(SpecCaseResult(
+                        file: label, document: index, name: spec.name,
+                        lowConfidence: lowConfidence, status: .passed, detail: nil
+                    ))
                 } else {
                     if lowConfidence { report.lowFailed += 1 }
                     else { report.failed += 1 }
-                    report.results.append("FAIL \(location): \(differences.joined(separator: "; "))")
+                    let detail = differences.joined(separator: "; ")
+                    report.results.append("FAIL \(location): \(detail)")
+                    report.cases.append(SpecCaseResult(
+                        file: label, document: index, name: spec.name,
+                        lowConfidence: lowConfidence, status: .failed, detail: detail
+                    ))
                 }
             } catch {
                 report.failed += 1
                 report.results.append("FAIL \(location): \(error)")
+                report.cases.append(SpecCaseResult(
+                    file: label, document: index, name: "Case \(index)",
+                    lowConfidence: false, status: .failed, detail: String(describing: error)
+                ))
             }
         }
         if let error = documents.error { throw error }

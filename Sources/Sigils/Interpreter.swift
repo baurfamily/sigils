@@ -672,6 +672,15 @@ fileprivate enum ErrorRecovery {
     case eager(Value)
 }
 
+fileprivate extension RegisteredErrorHandler {
+    var recovery: ErrorRecovery {
+        switch self {
+        case .callable(let function): return .callable(function)
+        case .value(let value): return .value(.literal(value, 0))
+        }
+    }
+}
+
 fileprivate indirect enum StructExecutionContext: Sendable {
     case seed(StructDefinition, RecordValue)
     case method(StructValue)
@@ -827,7 +836,9 @@ fileprivate struct Parser: Sendable {
         case "[", "{", ":", "#":
             try pushValueInstruction()
         case "(":
-            if position + 1 < characters.count, characters[position + 1] == "?" {
+            if position + 1 < characters.count, characters[position + 1] == "$" {
+                try recoveryBoundary(output: &output)
+            } else if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
             } else if try looksLikeTupleLiteral() {
                 try pushTupleLiteral()
@@ -1029,7 +1040,7 @@ fileprivate struct Parser: Sendable {
             if failure.recoverable,
                let handler = localErrorHandler(for: failure.identifier, in: scopeID) {
                 try recover(
-                    from: failure, using: .callable(handler),
+                    from: failure, using: handler.recovery,
                     outputs: pendingRecoveryOutputs ?? .fixed(1), output: &output
                 )
                 return pendingRecoveryOutputs ?? .fixed(1)
@@ -1070,7 +1081,7 @@ fileprivate struct Parser: Sendable {
                 var output = pendingOutput
                 pendingOutput = ""
                 try recover(
-                    from: failure, using: .callable(handler),
+                    from: failure, using: handler.recovery,
                     outputs: .fixed(1), output: &output
                 )
                 pendingOutput = output
@@ -1155,7 +1166,7 @@ fileprivate struct Parser: Sendable {
         return .value(try expressionOperand(depth: 0))
     }
 
-    func exactErrorHandler(for identifier: String, in scope: Int) -> FunctionValue? {
+    func exactErrorHandler(for identifier: String, in scope: Int) -> RegisteredErrorHandler? {
         var current: Int? = scope
         while let id = current, let lexical = context.scopes[id] {
             if let handler = lexical.errorHandlers[identifier] ?? lexical.errorHandlers["*"] {
@@ -1166,7 +1177,7 @@ fileprivate struct Parser: Sendable {
         return nil
     }
 
-    func localErrorHandler(for identifier: String, in scope: Int) -> FunctionValue? {
+    func localErrorHandler(for identifier: String, in scope: Int) -> RegisteredErrorHandler? {
         guard let handlers = context.scopes[scope]?.errorHandlers else { return nil }
         return handlers[identifier] ?? handlers["*"]
     }
@@ -3379,6 +3390,91 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func recoveryBoundary(output: inout String) throws(LanguageError) {
+        let end = try balancedEnd(from: position)
+        var masked = characters
+        var registrations: [(String, RegisteredErrorHandler)] = []
+        var cursor = position + 1
+        while cursor < end {
+            if characterStartsWithQuote(characters[cursor]) {
+                guard let literalEnd = quotedLiteralEnd(in: characters, from: cursor),
+                      literalEnd < end else {
+                    throw error("Unterminated string in recovery boundary")
+                }
+                cursor = literalEnd + 1
+                continue
+            }
+            if characters[cursor] == "$", looksLikeRegisteredHandler(at: cursor, before: end) {
+                var probe = self
+                probe.position = cursor
+                probe.instructionStart = cursor
+                let registration = try probe.parseRegisteredErrorHandler()
+                registrations.append((registration.identifier, registration.handler))
+                for index in cursor..<probe.position where masked[index] != "\n" {
+                    masked[index] = " "
+                }
+                cursor = probe.position
+                continue
+            }
+            if characters[cursor] == "{"
+                || characters[cursor] == "["
+                || characters[cursor] == "(" {
+                cursor = try balancedEnd(from: cursor) + 1
+                continue
+            }
+            cursor += 1
+        }
+
+        let previousHandlers = context.scopes[scopeID]?.errorHandlers ?? [:]
+        var scopedHandlers = previousHandlers
+        for (identifier, handler) in registrations {
+            scopedHandlers[identifier] = handler
+        }
+        context.scopes[scopeID]?.errorHandlers = scopedHandlers
+
+        var child = Parser(
+            body: FunctionBody(
+                characters: masked, locations: locations, base: importBase,
+                sourceURL: sourceURL
+            ),
+            stack: stack, context: context,
+            scopeID: scopeID, debugging: debugging
+        )
+        child.position = position + 2
+        child.structContext = structContext
+        defer {
+            context = child.context
+            stack = child.stack
+            context.scopes[scopeID]?.errorHandlers = previousHandlers
+            position = end + 1
+        }
+        try child.executeBody((position + 2)..<end, output: &output)
+    }
+
+    func looksLikeRegisteredHandler(at start: Int, before end: Int) -> Bool {
+        var cursor = start + 1
+        guard cursor < end else { return false }
+        if characters[cursor] == "*" {
+            cursor += 1
+        } else {
+            guard isIdentifierStart(characters[cursor]) else { return false }
+            while cursor < end,
+                  isIdentifierStart(characters[cursor]) || isDigit(characters[cursor]) {
+                cursor += 1
+            }
+            while cursor + 1 < end,
+                  characters[cursor] == "-",
+                  isIdentifierStart(characters[cursor + 1]) {
+                cursor += 1
+                while cursor < end,
+                      isIdentifierStart(characters[cursor]) || isDigit(characters[cursor]) {
+                    cursor += 1
+                }
+            }
+        }
+        return cursor < end && characters[cursor] == "%"
+    }
+
     mutating func loop(segmentInput: Bool, output: inout String) throws(LanguageError) {
         let configuration = try prepareLoop(segmentInput: segmentInput)
         try executeLoop(configuration, segmentInput: segmentInput, output: &output)
@@ -4740,7 +4836,8 @@ fileprivate struct Parser: Sendable {
         )
     }
 
-    mutating func registerErrorHandler() throws(LanguageError) {
+    mutating func parseRegisteredErrorHandler() throws(LanguageError)
+        -> (identifier: String, handler: RegisteredErrorHandler) {
         position += 1
         let identifier: String
         if position < characters.count, characters[position] == "*" {
@@ -4759,13 +4856,38 @@ fileprivate struct Parser: Sendable {
                 throw error("\(identifier) is not a declared error", code: .undefinedVariable)
             }
         }
-        guard let handler = try callbackClause() else {
+        guard position < characters.count, characters[position] == "%" else {
             throw error("Error registration requires an attached %handler")
         }
-        guard case .fixed(1) = handler.inputs else {
-            throw error("Error handlers must consume one private error input", code: .typeError)
+        position += 1
+        skipWhitespace()
+        let attachmentStart = position
+        let expression = try expressionOperand(depth: 0)
+        let evaluated = try evaluateExpression(expression)
+        let attachment = String(characters[attachmentStart..<position])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = sameNamedFunctionExport(
+            of: evaluated,
+            named: attachment.split(separator: ":").last.map(String.init) ?? attachment
+        ) ?? evaluated
+        let handler: RegisteredErrorHandler
+        if case .function(let function) = value {
+            guard case .fixed(1) = function.inputs else {
+                throw error("Error handlers must consume one private error input", code: .typeError)
+            }
+            handler = .callable(function)
+        } else {
+            handler = .value(value)
         }
-        context.scopes[scopeID]?.errorHandlers[identifier] = handler
+        return (identifier, handler)
+    }
+
+    mutating func registerErrorHandler() throws(LanguageError) {
+        let registration = try parseRegisteredErrorHandler()
+        guard registration.identifier != "*" else {
+            throw error("$*% handler registration requires a ($ handler boundary", code: .syntaxError)
+        }
+        context.scopes[scopeID]?.errorHandlers[registration.identifier] = registration.handler
     }
 
     mutating func functionCount(allowNegative: Bool = false) throws(LanguageError) -> Int {
@@ -4833,7 +4955,7 @@ fileprivate struct Parser: Sendable {
             let localHandler = exactErrorHandler(for: failure.identifier, in: childScope)
             if registeredRecovery, failure.recoverable, let localHandler {
                 try recover(
-                    from: failure, using: .callable(localHandler),
+                    from: failure, using: localHandler.recovery,
                     outputs: function.outputs, output: &output
                 )
                 return

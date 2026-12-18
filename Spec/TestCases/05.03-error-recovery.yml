@@ -246,7 +246,7 @@ error: stack-underflow
 stack:
 ---
 name: standalone catch all registration is not a global handler
-confidence: low
+confidence: medium
 commentary: |
   A generic handler must belong to an explicit recovery boundary. Bare
   `$*%handler` is rejected so it cannot remain active for unrelated later work.
@@ -280,7 +280,7 @@ output:
 stack: [13]
 ---
 name: lexical handler registration accepts a literal replacement
-confidence: low
+confidence: medium
 commentary: |
   In a handler-registration context, `%` accepts either a callable or a raw
   value. Iterator callbacks remain callable-only because they must accept each
@@ -293,7 +293,7 @@ output:
 stack: [5]
 ---
 name: scoped handler recovers the failed invocation and continues the block
-confidence: low
+confidence: medium
 commentary: |
   A scoped handler replaces only the failed call's result. The boundary is not
   transactional: the recovered output and later block instructions remain in
@@ -309,7 +309,7 @@ output:
 stack: [99, 0, 7]
 ---
 name: scoped handler accepts a literal replacement
-confidence: low
+confidence: medium
 commentary: |
   Error-handler attachment accepts a raw non-callable value. It is shorthand
   for a handler that ignores the structured error and supplies that value.
@@ -322,7 +322,7 @@ output:
 stack: [5]
 ---
 name: opener registration sugar is equivalent to an inside registration
-confidence: low
+confidence: medium
 commentary: |
   A handler directly after the block opener is ordinary block metadata. It is
   visible throughout the block exactly as if written inside the body.
@@ -335,7 +335,7 @@ output:
 stack: [5]
 ---
 name: an opener can declare multiple handler registrations
-confidence: low
+confidence: medium
 commentary: |
   Consecutive leading registrations all belong to the block. A boundary may
   therefore use the compact opener form without moving into a special
@@ -349,7 +349,7 @@ output:
 stack: [5]
 ---
 name: separated dollar-paren text remains an ordinary loop
-confidence: low
+confidence: medium
 commentary: |
   `($` is an attached recovery-boundary opener. `( $...` is not equivalent:
   the parenthesis is already an ordinary collection-loop opener, and the `$`
@@ -359,13 +359,13 @@ commentary: |
   after the loop.
 code: |
   {needsInput<1 }>1
-  7 ( $stack-underflow%5 )
+  7 ( $stack-underflow%5 )>0
   !needsInput
 output:
 stack: [5]
 ---
 name: scoped catch all sugar accepts a named handler
-confidence: low
+confidence: medium
 code: |
   {recoverAny<1
     ->error
@@ -379,7 +379,7 @@ output:
 stack: ["stack-underflow"]
 ---
 name: scoped catch all sugar accepts a literal replacement
-confidence: low
+confidence: medium
 code: |
   {needsInput<1 }>1
   ($*%5
@@ -390,7 +390,7 @@ output:
 stack: [5, 7]
 ---
 name: handler registrations apply throughout their entire block
-confidence: low
+confidence: medium
 commentary: |
   Registrations are block metadata rather than sequential instructions. A
   registration after a failing call still governs that earlier call. This is
@@ -405,19 +405,19 @@ output:
 stack: [5]
 ---
 name: scoped handlers expire at the closing boundary
-confidence: low
+confidence: medium
 code: |
   {needsInput<1 }>1
   ($
     $stack-underflow%5
     !needsInput
-  )
-  9 !needsInput
+  ) ->handled
+  !needsInput
 error: stack-underflow
-stack: [5]
+stack: []
 ---
 name: a handler block does not introduce a variable or stack scope
-confidence: low
+confidence: medium
 code: |
   2 ->outside
   ($
@@ -429,7 +429,7 @@ output:
 stack: [3, 5]
 ---
 name: nested handler blocks use the nearest matching registration
-confidence: low
+confidence: medium
 code: |
   {needsInput<1 }>1
   {outer<1 1 }>1
@@ -443,7 +443,7 @@ output:
 stack: [2]
 ---
 name: a nested block falls through to an outer handler
-confidence: low
+confidence: medium
 code: |
   {needsInput<1 }>1
   ($*%7
@@ -456,7 +456,7 @@ output:
 stack: [7]
 ---
 name: attached recovery is nearer than a scoped handler
-confidence: low
+confidence: medium
 code: |
   {needsInput<1 }>1
   ($*%7
@@ -466,7 +466,7 @@ output:
 stack: [3]
 ---
 name: a scalar literal handler cannot satisfy a multi-output contract
-confidence: low
+confidence: medium
 commentary: |
   A registered raw value is one completed replacement value. It can recover a
   one-output call directly, but it cannot expand itself to satisfy multiple
@@ -485,7 +485,7 @@ error: stack-underflow
 stack: []
 ---
 name: a bound collection counts as one replacement value
-confidence: low
+confidence: medium
 commentary: |
   If the failed call expects one value, an array is valid replacement data
   without being expanded into its elements. "One replacement" refers to stack
@@ -504,7 +504,7 @@ output:
 stack: [[1, 2]]
 ---
 name: a scoped literal handler can satisfy a one-output contract
-confidence: low
+confidence: medium
 code: |
   {$value-failure<#()}
   {makeValue<0
@@ -518,7 +518,7 @@ output:
 stack: [7]
 ---
 name: a scoped callable can supply a multi-output recovery
-confidence: low
+confidence: medium
 code: |
   {$pair-failure<#()}
   {makePair<0
@@ -532,12 +532,12 @@ output:
 stack: [7, 8]
 ---
 name: catch all block does not roll back prior side effects or bindings
-confidence: low
+confidence: medium
 code: |
   {fail<0 !missing }>1
   0 ->calls
   ($*%{<1 5 }>1
-    :calls 1 + ->:calls
+    calls 1 + ->calls
     "started" !print
     !fail
     calls

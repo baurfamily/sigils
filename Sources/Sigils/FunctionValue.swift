@@ -113,7 +113,12 @@ internal struct LexicalScope: Sendable {
     var bindings: [String: Value]
     let parent: Int?
     var immutableStructFields: Set<String> = []
-    var errorHandlers: [String: FunctionValue] = [:]
+    var errorHandlers: [String: RegisteredErrorHandler] = [:]
+}
+
+internal enum RegisteredErrorHandler: Sendable {
+    case callable(FunctionValue)
+    case value(Value)
 }
 
 internal struct FunctionContext: Sendable {
@@ -147,7 +152,13 @@ internal struct FunctionContext: Sendable {
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
-                values.append(contentsOf: environment.errorHandlers.values.map(Value.function))
+                for handler in environment.errorHandlers.values {
+                    if case .callable(let function) = handler {
+                        values.append(.function(function))
+                    } else if case .value(let value) = handler {
+                        values.append(value)
+                    }
+                }
                 if let parent = environment.parent, reachable.insert(parent).inserted {
                     scopeQueue.append(parent)
                 }

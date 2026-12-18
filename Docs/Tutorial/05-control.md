@@ -264,13 +264,39 @@ A handler can be registered lexically with `%`:
 
 ```sigils
 $order-lookup-failure%recoverOrder
+$stack-underflow%5
 ```
 
-Use `$*%recoverAny` for a catch-all registration. An explicitly attached
-handler is the nearest recovery boundary and takes precedence over a
-registered handler. Registrations are scoped to the environment where they
-are written; an imported rune does not register its handlers in the importer
-automatically.
+A registration accepts either a callable or one raw replacement value. Callable
+handlers receive the error; literal handlers ignore it.
+
+Use an attached recovery boundary to make registrations temporary:
+
+```sigils
+($argument-error%recoverArgument $type-error%7
+  "bad" !numbers:parse
+  otherWork
+)
+```
+
+`($` is an attached opener. Registrations are collected for the whole boundary,
+including registrations later in the body, then expire at `)`. The boundary
+does not create a variable scope or roll back the stack. Recovery replaces only
+the failed invocation's result, and execution continues after that invocation.
+
+The compact catch-all form is:
+
+```sigils
+($*%recoverAny
+  riskyWork
+)
+```
+
+Stand-alone `$*%recoverAny` is intentionally invalid because it would create an
+unbounded generic registration. `$type%handler` at an ordinary lexical scope is
+still valid, and imported runes do not register their handlers in the importer
+automatically. A recovery directly attached to an invocation is nearer than a
+scoped or lexical registration.
 
 As with `~`, a named callable operand is resolved and invoked only after a
 failure:

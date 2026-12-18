@@ -1307,6 +1307,7 @@ private enum NavigatorMode: String, CaseIterable {
 
 private struct TestNavigator: View {
     @ObservedObject var workspace: WorkspaceModel
+    @State private var collapsedFiles: Set<String> = []
 
     var body: some View {
         Group {
@@ -1338,8 +1339,31 @@ private struct TestNavigator: View {
                         }
                         .font(.caption)
                     }
-                    ForEach(workspace.projectTests) { test in
-                        TestNavigatorRow(workspace: workspace, test: test)
+                    ForEach(testGroups, id: \.id) { group in
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { !collapsedFiles.contains(group.id) },
+                                set: { expanded in
+                                    if expanded { collapsedFiles.remove(group.id) }
+                                    else { collapsedFiles.insert(group.id) }
+                                }
+                            )
+                        ) {
+                            ForEach(group.tests) { test in
+                                TestNavigatorRow(workspace: workspace, test: test)
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "folder")
+                                Text(group.label)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                                Spacer()
+                                Text(group.tests.count.formatted())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline.weight(.medium))
+                        }
                     }
                 }
                 .listStyle(.sidebar)
@@ -1350,6 +1374,32 @@ private struct TestNavigator: View {
         }
     }
 
+    private var testGroups: [ProjectTestGroup] {
+        Dictionary(grouping: workspace.projectTests, by: \.url.path)
+            .compactMap { path, tests in
+                guard let first = tests.first else { return nil }
+                return ProjectTestGroup(
+                    id: path,
+                    label: relativeTestPath(first.url),
+                    tests: tests.sorted { $0.document < $1.document }
+                )
+            }
+            .sorted { $0.label < $1.label }
+    }
+
+    private func relativeTestPath(_ url: URL) -> String {
+        guard let root = workspace.root,
+              url.path.hasPrefix(root.path + "/") else {
+            return url.lastPathComponent
+        }
+        return String(url.path.dropFirst(root.path.count + 1))
+    }
+}
+
+private struct ProjectTestGroup {
+    let id: String
+    let label: String
+    let tests: [ProjectTestCase]
 }
 
 private struct TestNavigatorRow: View {

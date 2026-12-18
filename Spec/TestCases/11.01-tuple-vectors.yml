@@ -26,7 +26,7 @@ stack: [{tuple: [5, {tuple: [7, 9]}]}]
 name: tuple addition requires equal arity and preserves both operands on error
 confidence: high
 code: |
-  99 (1, 2) (3) +
+  99 (1, 2) (3,) +
 error: type-error
 stack: [99, {tuple: [1, 2]}, {tuple: [3]}]
 ---
@@ -76,7 +76,7 @@ stack: [0]
 name: tuple dot product requires equal arity and preserves operands on error
 confidence: high
 code: |
-  99 (1, 2) (3) *
+  99 (1, 2) (3,) *
 error: type-error
 stack: [99, {tuple: [1, 2]}, {tuple: [3]}]
 ---

@@ -764,6 +764,10 @@ fileprivate struct Parser: Sendable {
     var structContext: StructExecutionContext?
     var pendingRecoveryStack: [Value]?
     var pendingRecoveryOutputs: FunctionValue.FunctionOutputs?
+    var contextualInvocationSignature: (
+        FunctionValue.FunctionInputs, FunctionValue.FunctionOutputs
+    )?
+    var allowsPartialAnonymousCall = false
 
     init(
         source: String, stack: [Value], context: FunctionContext,
@@ -1123,22 +1127,28 @@ fileprivate struct Parser: Sendable {
         guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
             return .shared
         }
-        let preparedFunction = try prepareFunctionOptions(function, output: &output)
-        let callback = try callbackClause()
-        if preparedFunction.callback == nil, callback != nil {
+        var preparedFunction = try prepareFunctionOptions(function, output: &output)
+        if let (inputs, outputs) = contextualInvocationSignature {
+            preparedFunction = completing(
+                preparedFunction, inputs: inputs, outputs: outputs
+            )
+        }
+        let suppliedCallback = try callbackClause()
+        if preparedFunction.callback == nil, suppliedCallback != nil {
             throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
         }
+        let callback: FunctionValue?
         if let contract = preparedFunction.callback {
-            guard let callback else {
+            guard let suppliedCallback else {
                 throw error("Function \(preparedFunction.name ?? "value") requires callback %\(contract.name)",
                             code: .typeError)
             }
-            guard callback.inputs == contract.inputs, callback.outputs == contract.outputs else {
-                throw error(
-                    "Callback \(contract.name) has incompatible input/output signature",
-                    code: .typeError
-                )
-            }
+            callback = try adapting(
+                suppliedCallback, inputs: contract.inputs, outputs: contract.outputs,
+                role: "Callback \(contract.name)"
+            )
+        } else {
+            callback = nil
         }
         pendingRecoveryOutputs = preparedFunction.outputs
         var recoveryProbe = self
@@ -1166,7 +1176,9 @@ fileprivate struct Parser: Sendable {
             let range = try defaultCallRange()
             return .eager(try evaluateDefaultCall(range, output: &output))
         }
-        return .value(try expressionOperand(depth: 0))
+        return .value(try expressionOperand(
+            depth: 0, allowPartialAnonymousFunction: true
+        ))
     }
 
     func exactErrorHandler(for identifier: String, in scope: Int) -> RegisteredErrorHandler? {
@@ -1196,12 +1208,16 @@ fileprivate struct Parser: Sendable {
         case .value(let expression):
             let value = try evaluateExpression(expression)
             if case .function(let function) = value {
-                try invokeErrorHandler(function, failure: failure, output: &output)
+                try invokeErrorHandler(
+                    function, failure: failure, outputs: outputs, output: &output
+                )
             } else {
                 stack.append(value)
             }
         case .callable(let function):
-            try invokeErrorHandler(function, failure: failure, output: &output)
+            try invokeErrorHandler(
+                function, failure: failure, outputs: outputs, output: &output
+            )
         case .reference(let range):
             position = range.lowerBound
             let reference = try parseValueReference()
@@ -1212,7 +1228,9 @@ fileprivate struct Parser: Sendable {
             guard case .function(let function) = callable else {
                 throw error("\(reference.path) is not a callable error handler", code: .typeError)
             }
-            try invokeErrorHandler(function, failure: failure, output: &output)
+            try invokeErrorHandler(
+                function, failure: failure, outputs: outputs, output: &output
+            )
         case .eager(let value):
             stack.append(value)
         }
@@ -1237,13 +1255,21 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func invokeErrorHandler(
-        _ function: FunctionValue, failure: LanguageError, output: inout String
+        _ function: FunctionValue, failure: LanguageError,
+        outputs: FunctionValue.FunctionOutputs, output: inout String
     ) throws(LanguageError) {
-        guard case .fixed(1) = function.inputs else {
+        let expectedOutputs = switch outputs {
+        case .shared: FunctionValue.FunctionOutputs.fixed(1)
+        default: outputs
+        }
+        guard function.inputs == .shared || function.inputs == .fixed(1) else {
             throw error("Error handlers must consume one private error input", code: .typeError)
         }
+        let handler = completing(
+            function, inputs: .fixed(1), outputs: expectedOutputs
+        )
         stack.append(.error(failure))
-        try invoke(function, callback: nil, segmentInput: false, output: &output)
+        try invoke(handler, callback: nil, segmentInput: false, output: &output)
     }
 
     mutating func callSelfMethod(
@@ -1613,6 +1639,39 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func adapting(
+        _ function: FunctionValue,
+        inputs: FunctionValue.FunctionInputs,
+        outputs: FunctionValue.FunctionOutputs,
+        role: String
+    ) throws(LanguageError) -> FunctionValue {
+        guard function.inputs == .shared || function.inputs == inputs,
+              function.outputs == .shared || function.outputs == outputs else {
+            throw error("\(role) has incompatible input/output signature", code: .typeError)
+        }
+        return completing(function, inputs: inputs, outputs: outputs)
+    }
+
+    func completing(
+        _ function: FunctionValue,
+        inputs: FunctionValue.FunctionInputs,
+        outputs: FunctionValue.FunctionOutputs
+    ) -> FunctionValue {
+        let resolvedInputs = function.inputs == .shared ? inputs : function.inputs
+        let resolvedOutputs = function.outputs == .shared ? outputs : function.outputs
+        guard resolvedInputs != function.inputs || resolvedOutputs != function.outputs else {
+            return function
+        }
+        return FunctionValue(
+            identity: function.identity, name: function.name, exported: function.exported,
+            inputs: resolvedInputs, copiesInputs: function.copiesInputs,
+            outputs: resolvedOutputs, options: function.options,
+            optionsPrepared: function.optionsPrepared, callback: function.callback,
+            body: function.body, captured: function.captured,
+            parentScope: function.parentScope
+        )
+    }
+
     mutating func callbackClause() throws(LanguageError) -> FunctionValue? {
         guard position < characters.count, characters[position] == "%" else { return nil }
         position += 1
@@ -1620,7 +1679,7 @@ fileprivate struct Parser: Sendable {
             throw error("Attach a named or anonymous function to %")
         }
         if characters[position] == "{" {
-            let function = try functionDefinition()
+            let function = try functionDefinition(allowPartialSignature: true)
             guard function.name == nil else {
                 throw error("A callback clause requires an anonymous function")
             }
@@ -1676,7 +1735,9 @@ fileprivate struct Parser: Sendable {
             return function
         }
         if position < characters.count, characters[position] == "{" {
-            let function = try functionDefinition()
+            let function = try functionDefinition(
+                allowPartialSignature: allowsPartialAnonymousCall
+            )
             guard function.name == nil else {
                 throw error("An immediate call requires an anonymous function")
             }
@@ -1753,7 +1814,9 @@ fileprivate struct Parser: Sendable {
             let range = try defaultCallRange()
             value = try evaluateDefaultCall(range, output: &output)
         } else {
-            let expression = try expressionOperand(depth: 0)
+            let expression = try expressionOperand(
+                depth: 0, allowPartialAnonymousFunction: true
+            )
             guard needed else {
                 if position < characters.count, characters[position] == "$" {
                     _ = try errorRecoveryClause(output: &output)
@@ -1789,7 +1852,9 @@ fileprivate struct Parser: Sendable {
         if probe.characters[probe.position] == "!" {
             _ = try probe.defaultCallRange()
         } else {
-            _ = try probe.expressionOperand(depth: 0)
+            _ = try probe.expressionOperand(
+                depth: 0, allowPartialAnonymousFunction: true
+            )
         }
         guard probe.position < probe.characters.count,
               probe.characters[probe.position] == "$" else {
@@ -1809,7 +1874,7 @@ fileprivate struct Parser: Sendable {
                 _ = identifier()
             }
         } else if characters[position] == "{" {
-            let function = try functionDefinition()
+            let function = try functionDefinition(allowPartialSignature: true)
             guard function.name == nil else {
                 throw error("An immediate fallback call requires an anonymous function")
             }
@@ -1836,6 +1901,8 @@ fileprivate struct Parser: Sendable {
             scopeID: scopeID, debugging: debugging
         )
         child.structContext = structContext
+        child.contextualInvocationSignature = (.fixed(0), .fixed(1))
+        child.allowsPartialAnonymousCall = true
         defer { context = child.context }
         child.position = range.lowerBound
         child.instructionStart = range.lowerBound
@@ -1873,7 +1940,10 @@ fileprivate struct Parser: Sendable {
         )
         evaluator.structContext = structContext
         defer { context = evaluator.context }
-        let prepared = try evaluator.prepareFunctionOptions(function, output: &output)
+        let prepared = evaluator.completing(
+            try evaluator.prepareFunctionOptions(function, output: &output),
+            inputs: .fixed(0), outputs: .fixed(1)
+        )
         if try evaluator.invokeNativeIfNeeded(prepared, segmentInput: false) {
             guard evaluator.stack.segmentCount > 0 else {
                 throw error("A fallback call produced no result", code: .stackUnderflow)
@@ -3021,7 +3091,8 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func expressionOperand(
-        depth: Int, allowFields: Bool = true, allowStackPeek: Bool = false
+        depth: Int, allowFields: Bool = true, allowStackPeek: Bool = false,
+        allowPartialAnonymousFunction: Bool = false
     ) throws(LanguageError) -> ParsedExpression {
         guard depth < 128 else { throw error("Expression nesting exceeds 128 levels") }
         skipWhitespace()
@@ -3037,7 +3108,9 @@ fileprivate struct Parser: Sendable {
                 ? .literal(.shape(try shapeLiteral(depth: depth)), start)
                 : try recordExpression(depth: depth)
         } else if characters[position] == "{" {
-            let function = try functionDefinition()
+            let function = try functionDefinition(
+                allowPartialSignature: allowPartialAnonymousFunction
+            )
             guard function.name == nil else {
                 throw error("Tuple expressions require an anonymous function")
             }
@@ -4059,16 +4132,10 @@ fileprivate struct Parser: Sendable {
             skipWhitespace()
             let start = position
             if characters[position] == "{" {
-                let end = try balancedEnd(from: position)
-                position = end + 1
-                guard position < characters.count, characters[position] == ">" else {
-                    throw error("Hydration converters require one output")
+                let function = try functionDefinition(allowPartialSignature: true)
+                guard function.name == nil else {
+                    throw error("A hydration converter requires an anonymous function")
                 }
-                position += 1
-                guard position < characters.count, characters[position] == "1" else {
-                    throw error("Hydration converters require one output")
-                }
-                position += 1
                 let converterEnd = position
                 if position < characters.count, characters[position] == "$" {
                     let recoveryStart = position
@@ -4680,7 +4747,8 @@ fileprivate struct Parser: Sendable {
             return try runHydrationBody(
                 converter, initial: [input], captured: captured,
                 parentScope: parentScope,
-                field: field, output: &output
+                field: field, invocationSignature: (.fixed(1), .fixed(1)),
+                allowsPartialAnonymousCall: true, output: &output
             )
         } catch let failure {
             guard let recovery, failure.recoverable else { throw failure }
@@ -4726,7 +4794,12 @@ fileprivate struct Parser: Sendable {
 
     mutating func runHydrationBody(
         _ body: FunctionBody, initial: [Value] = [], captured: [String: Value],
-        parentScope: Int, field: String, output: inout String
+        parentScope: Int, field: String,
+        invocationSignature: (
+            FunctionValue.FunctionInputs, FunctionValue.FunctionOutputs
+        )? = nil,
+        allowsPartialAnonymousCall: Bool = false,
+        output: inout String
     ) throws(LanguageError) -> Value {
         let bindings = captured.filter { _, value in
             switch value {
@@ -4741,6 +4814,8 @@ fileprivate struct Parser: Sendable {
             body: body, stack: EvaluationStack(initial), context: context,
             scopeID: local, debugging: debugging
         )
+        parser.contextualInvocationSignature = invocationSignature
+        parser.allowsPartialAnonymousCall = allowsPartialAnonymousCall
         while let next = parser.nextPosition {
             parser.position = next
             parser.instructionStart = next
@@ -4784,7 +4859,9 @@ fileprivate struct Parser: Sendable {
         return try evaluateExpression(expression)
     }
 
-    mutating func functionDefinition() throws(LanguageError) -> FunctionValue {
+    mutating func functionDefinition(
+        allowPartialSignature: Bool = false
+    ) throws(LanguageError) -> FunctionValue {
         let opening = position
         position += 1
         var name: String?
@@ -4864,18 +4941,29 @@ fileprivate struct Parser: Sendable {
         position += 1
         var outputs: FunctionValue.FunctionOutputs = .shared
         if privateStack {
-            guard position < characters.count, characters[position] == ">" else {
+            if position < characters.count, characters[position] == ">" {
+                position += 1
+                if position < characters.count, characters[position] == "|" {
+                    position += 1
+                    outputs = .collection
+                } else {
+                    outputs = .fixed(try functionCount())
+                }
+            } else if !allowPartialSignature || name != nil {
                 throw error("Private functions require attached outputs: }>count or }>|")
             }
-            position += 1
-            if position < characters.count, characters[position] == "|" {
-                position += 1
-                outputs = .collection
-            } else {
-                outputs = .fixed(try functionCount())
-            }
         } else if position < characters.count, characters[position] == ">" {
-            throw error("Shared-stack functions do not declare an output count")
+            if allowPartialSignature, name == nil {
+                position += 1
+                if position < characters.count, characters[position] == "|" {
+                    position += 1
+                    outputs = .collection
+                } else {
+                    outputs = .fixed(try functionCount())
+                }
+            } else {
+                throw error("Shared-stack functions do not declare an output count")
+            }
         }
         let function = FunctionValue(
             identity: UUID(), name: name, exported: exported, inputs: inputs,
@@ -5018,7 +5106,9 @@ fileprivate struct Parser: Sendable {
         position += 1
         skipWhitespace()
         let attachmentStart = position
-        let expression = try expressionOperand(depth: 0)
+        let expression = try expressionOperand(
+            depth: 0, allowPartialAnonymousFunction: true
+        )
         let evaluated = try evaluateExpression(expression)
         let attachment = String(characters[attachmentStart..<position])
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5028,7 +5118,7 @@ fileprivate struct Parser: Sendable {
         ) ?? evaluated
         let handler: RegisteredErrorHandler
         if case .function(let function) = value {
-            guard case .fixed(1) = function.inputs else {
+            guard function.inputs == .shared || function.inputs == .fixed(1) else {
                 throw error("Error handlers must consume one private error input", code: .typeError)
             }
             handler = .callable(function)

@@ -72,6 +72,7 @@ code: |
   x
 error: missing-attached-destination
 stack: [5]
+---
 name: a peek cannot store into an attached field path
 confidence: medium
 commentary: |

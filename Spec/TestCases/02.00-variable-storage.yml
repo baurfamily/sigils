@@ -139,6 +139,17 @@ output:
 error: stack-underflow
 stack: [99]
 ---
+name: leading function input signature is not discard syntax
+confidence: low
+commentary: |
+  A < immediately after { belongs to the callable input contract. Discard does
+  not repurpose the signature position; use a body position after <N or a
+  separate instruction boundary.
+code: |
+  99 5 !{<- }>0
+error: syntax-error
+stack: [99, 5]
+---
 name: discard and loop batch syntax are selected by context
 confidence: low
 commentary: |

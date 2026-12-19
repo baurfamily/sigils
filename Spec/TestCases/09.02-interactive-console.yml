@@ -182,3 +182,13 @@ code: |
 output: |
   []
 stack:
+---
+name: console debugStack handles stacks beyond recursive call depth
+confidence: medium
+code: |
+  &:console
+  1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+  !console:debugStack
+output: |
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+stack: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

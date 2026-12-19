@@ -28,16 +28,7 @@ usage:
 }
 
 {:debugStack
-  {capture
-    # ->count
-    (? [count == 0] | |<)
-    (? [count > 0]
-      ->value
-      !! ->remaining
-      | remaining <| value |<
-    )
-  }
-  !capture ->snapshot
+  {capture?<| |<}>1
+  |!capture ->snapshot
   snapshot !toString stdio://out !print
-  snapshot <|
 }

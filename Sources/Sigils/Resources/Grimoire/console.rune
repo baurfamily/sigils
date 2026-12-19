@@ -5,6 +5,8 @@ usage:
   - "&:console"
   - '"hello" !console:print'
   - '"Continue? " !console:prompt'
+  - 'answer !console:debug'
+  - '!console:debugStack'
 ---
 
 {:print<1
@@ -18,3 +20,13 @@ usage:
   question !toString stdio://out !write
   stdio://in !readLine
 }>1
+
+{:debug
+  # ->count
+  (? [count == 0] "<empty stack>" !print)
+  (? [count > 0] ?@0 !toString stdio://out !print)
+}
+
+{:debugStack
+  |< ?@0 !toString stdio://out !print <|
+}

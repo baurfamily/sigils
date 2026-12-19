@@ -143,6 +143,16 @@ output: |
   <empty stack>
 stack:
 ---
+name: console debug prints composite top values without consuming them
+confidence: medium
+code: |
+  &:console
+  | 1 "two" |< ->value
+  value !console:debug
+output: |
+  [1, "two"]
+stack: [[1, "two"]]
+---
 name: console debugStack prints and preserves the complete stack
 confidence: medium
 code: |

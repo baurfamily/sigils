@@ -14,6 +14,11 @@
 # value to text, writes it exactly to stdio://out, then reads one line from
 # stdio://in. EOF returns .null. There is deliberately no newline after the
 # prompt; callers may include their own space.
+#
+# console:debug prints the current top stack value with the ordinary console
+# print rendering and appends a newline without consuming the value.
+# console:debugStack snapshots the complete current stack, prints its array
+# representation with a newline, and restores the original stack order.
 ---
 name: random integer stays inside an inclusive positive range
 confidence: low
@@ -119,3 +124,39 @@ code: |
 output: "> "
 stderr: warning
 stack: ["ok"]
+---
+name: console debug prints the top value without consuming it
+confidence: medium
+code: |
+  &:console
+  "below" #(name: "Ada") !console:debug
+output: |
+  #(name: "Ada")
+stack: ["below", {record: {name: "Ada"}}]
+---
+name: console debug reports an empty stack
+confidence: medium
+code: |
+  &:console
+  !console:debug
+output: |
+  <empty stack>
+stack:
+---
+name: console debugStack prints and preserves the complete stack
+confidence: medium
+code: |
+  &:console
+  99 "two" #(active: .true) !console:debugStack
+output: |
+  [99, "two", #(active: .true)]
+stack: [99, "two", {record: {active: true}}]
+---
+name: console debugStack supports an empty stack
+confidence: medium
+code: |
+  &:console
+  !console:debugStack
+output: |
+  []
+stack:

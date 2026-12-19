@@ -162,6 +162,18 @@ output: |
   [99, "two", #(active: .true)]
 stack: [99, "two", {record: {active: true}}]
 ---
+name: console debugStack preserves an active stack boundary
+confidence: medium
+code: |
+  &:console
+  99 | 1 2
+  !console:debugStack
+  |>values
+  values
+output: |
+  [1, 2]
+stack: [99, [1, 2]]
+---
 name: console debugStack supports an empty stack
 confidence: medium
 code: |

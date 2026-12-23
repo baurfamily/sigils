@@ -406,6 +406,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var isTesting = false
     @Published private(set) var projectTests: [ProjectTestCase] = []
     @Published var consoleInput = ""
+    @Published var showsRunWarnings: Bool
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
     @Published private(set) var debugURL: URL?
@@ -487,6 +488,7 @@ final class WorkspaceModel: ObservableObject {
 
     private enum PreferenceKey {
         static let editorFontSize = "SigilsStudio.editorFontSize"
+        static let showsRunWarnings = "SigilsStudio.showsRunWarnings"
         static let projectURL = "SigilsStudio.projectURL"
         static let openDocuments = "SigilsStudio.openDocuments"
         static let activeDocument = "SigilsStudio.activeDocument"
@@ -495,7 +497,16 @@ final class WorkspaceModel: ObservableObject {
     init() {
         let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
         editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
+        let defaults = UserDefaults.standard
+        showsRunWarnings = defaults.object(forKey: PreferenceKey.showsRunWarnings) == nil
+            ? true
+            : defaults.bool(forKey: PreferenceKey.showsRunWarnings)
         restorePreviousWorkspace()
+    }
+
+    func setShowsRunWarnings(_ value: Bool) {
+        showsRunWarnings = value
+        UserDefaults.standard.set(value, forKey: PreferenceKey.showsRunWarnings)
     }
 
     func increaseEditorFont() {

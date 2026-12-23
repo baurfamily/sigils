@@ -55,6 +55,11 @@ public struct ScriptWarning: Sendable {
     public let url: URL?
     public let line: Int
     public let column: Int
+
+    public var displayMessage: String {
+        guard let url else { return message }
+        return "\(url.lastPathComponent):\(message)"
+    }
 }
 
 public struct ScriptRun: Sendable {
@@ -70,6 +75,12 @@ public struct ScriptRun: Sendable {
     public let notices: String
     public let warnings: String
     public let warningEntries: [ScriptWarning]
+
+    public var displayDiagnostic: String? {
+        guard let diagnostic else { return nil }
+        guard let diagnosticURL else { return diagnostic }
+        return "\(diagnosticURL.lastPathComponent):\(diagnostic)"
+    }
 
     public static func execute(
         _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false

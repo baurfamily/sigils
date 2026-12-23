@@ -67,6 +67,14 @@ struct StudioApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!workspace.canStopRun)
                 Divider()
+                Toggle(
+                    "Show Run Warnings",
+                    isOn: Binding(
+                        get: { workspace.showsRunWarnings },
+                        set: workspace.setShowsRunWarnings
+                    )
+                )
+                Divider()
                 Button("Run Project Tests") { workspace.runProjectTests() }
                     .keyboardShortcut("u")
                     .disabled(!workspace.canRunProjectTests)
@@ -764,6 +772,15 @@ struct WorkspaceView: View {
                             .fontWeight(.medium)
                             .foregroundStyle(.secondary)
                         Spacer()
+                        Toggle(
+                            "Warnings",
+                            isOn: Binding(
+                                get: { workspace.showsRunWarnings },
+                                set: workspace.setShowsRunWarnings
+                            )
+                        )
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
                         Button("Clear") {
                             workspace.consoleMode = .run
                             workspace.clearConsole()
@@ -795,51 +812,53 @@ struct WorkspaceView: View {
                                 if !result.notices.isEmpty {
                                     Text(result.notices).foregroundStyle(.secondary)
                                 }
-                                if !result.warningEntries.isEmpty {
+                                if workspace.showsRunWarnings, !result.warningEntries.isEmpty {
                                     ForEach(Array(result.warningEntries.enumerated()), id: \.offset) { _, warning in
-                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                            Image(systemName: "exclamationmark.triangle.fill")
-                                            Text("warning: \(warning.message)")
+                                        Button {
+                                            workspace.navigateToDiagnostic(warning)
+                                        } label: {
+                                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                                Image(systemName: "exclamationmark.triangle.fill")
+                                                Text("warning: \(warning.displayMessage)")
                                                 .textSelection(.enabled)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                            if warning.url != nil {
-                                                Button {
-                                                    workspace.navigateToDiagnostic(warning)
-                                                } label: {
+                                                if warning.url != nil {
                                                     Image(systemName: "arrow.up.forward.app")
                                                 }
-                                                .buttonStyle(.borderless)
-                                                .help("Open warning location")
                                             }
                                         }
+                                        .buttonStyle(.plain)
+                                        .disabled(warning.url == nil)
+                                        .help("Open warning location")
                                         .foregroundStyle(.orange)
                                     }
                                 }
                                 if !result.standardError.isEmpty {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
-                                if let diagnostic = result.diagnostic {
-                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                        Text(diagnostic)
-                                            .textSelection(.enabled)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                        if result.diagnosticURL != nil {
-                                            Button {
-                                                workspace.navigateToDiagnostic(result)
-                                            } label: {
+                                if let diagnostic = result.displayDiagnostic {
+                                    Button {
+                                        workspace.navigateToDiagnostic(result)
+                                    } label: {
+                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                            Text(diagnostic)
+                                                .textSelection(.enabled)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                            if result.diagnosticURL != nil {
                                                 Image(systemName: "arrow.up.forward.app")
                                             }
-                                            .buttonStyle(.borderless)
-                                            .help("Open diagnostic location")
                                         }
                                     }
+                                    .buttonStyle(.plain)
+                                    .disabled(result.diagnosticURL == nil)
+                                    .help("Open diagnostic location")
                                     .foregroundStyle(.red)
                                 }
                                 if result.output.isEmpty,
                                    result.standardError.isEmpty,
                                    result.notices.isEmpty,
-                                   result.warnings.isEmpty,
+                                   (!workspace.showsRunWarnings || result.warningEntries.isEmpty),
                                    result.diagnostic == nil {
                                     EmptyInspectorText("No output")
                                 }

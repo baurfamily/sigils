@@ -231,6 +231,25 @@ import Foundation
     #expect(run.warningEntries.first?.column == 16)
 }
 
+@Test func diagnosticDisplaysIncludeTheirSourceFilename() {
+    let sourceURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ordering.invoke.sigils")
+    let run = ScriptRun.snapshot(
+        stack: [], output: "",
+        diagnostic: "51:12: undefined-variable: Undefined variable user_partial",
+        diagnosticURL: sourceURL, diagnosticLine: 51, diagnosticColumn: 12
+    )
+    #expect(run.displayDiagnostic ==
+        "ordering.invoke.sigils:51:12: undefined-variable: Undefined variable user_partial")
+
+    let warning = ScriptWarning(
+        message: "8:4: argument-error: warning",
+        url: sourceURL, line: 8, column: 4
+    )
+    #expect(warning.displayMessage ==
+        "ordering.invoke.sigils:8:4: argument-error: warning")
+}
+
 @Test func successfulOperationsDoNotProduceWarnings() {
     let run = ScriptRun.execute(
         "&:numbers\n\"42\" !numbers:parse$0"

@@ -6,6 +6,15 @@ public struct StackEntry: Sendable {
     public let kind: String
     public let text: String
     public let detail: String?
+    public let children: [InspectorValue]
+}
+
+public struct InspectorValue: Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let kind: String
+    public let text: String
+    public let children: [InspectorValue]
 }
 
 public enum InspectorColorKind: String, Sendable {
@@ -41,6 +50,7 @@ public struct BindingEntry: Sendable {
     public let kind: String
     public let text: String
     public let detail: String?
+    public let children: [InspectorValue]
 }
 
 public struct TypeEntry: Sendable {
@@ -108,7 +118,8 @@ public struct ScriptRun: Sendable {
         output: String, standardError: String = "", diagnostic: String?, notices: String = "",
         warnings: String = "", handledErrors: [LanguageError] = [],
         completeOutput: String = "", completeStandardError: String = "",
-        diagnosticURL: URL? = nil, diagnosticLine: Int? = nil, diagnosticColumn: Int? = nil
+        diagnosticURL: URL? = nil, diagnosticLine: Int? = nil, diagnosticColumn: Int? = nil,
+        fallbackSourceURL: URL? = nil
     ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
@@ -180,7 +191,10 @@ public struct ScriptRun: Sendable {
             } else {
                 nil as String?
             }
-            return StackEntry(index: index, kind: kind, text: text, detail: detail)
+            return StackEntry(
+                index: index, kind: kind, text: text, detail: detail,
+                children: inspect(value)
+            )
         }
         let bindingEntries = bindings.map {
             let (kind, text) = display($0.value)
@@ -189,7 +203,10 @@ public struct ScriptRun: Sendable {
             } else {
                 nil as String?
             }
-            return BindingEntry(name: $0.key, kind: kind, text: text, detail: detail)
+            return BindingEntry(
+                name: $0.key, kind: kind, text: text, detail: detail,
+                children: inspect($0.value)
+            )
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         var typeEntries = bindings.compactMap { name, value -> TypeEntry? in
             switch value {
@@ -234,7 +251,7 @@ public struct ScriptRun: Sendable {
         return ScriptRun(
             stack: entries, bindings: bindingEntries, types: types,
             output: completeOutput + output, standardError: completeStandardError + standardError,
-            diagnostic: diagnostic, diagnosticURL: diagnosticURL,
+            diagnostic: diagnostic, diagnosticURL: diagnosticURL ?? fallbackSourceURL,
             diagnosticLine: diagnosticLine, diagnosticColumn: diagnosticColumn, notices: notices,
             warnings: warnings.isEmpty
                 ? handledErrors.map { "warning: \($0.description)\n" }.joined()
@@ -242,7 +259,7 @@ public struct ScriptRun: Sendable {
             warningEntries: handledErrors.map {
                 ScriptWarning(
                     message: $0.description,
-                    url: $0.sourceURL,
+                    url: $0.sourceURL ?? fallbackSourceURL,
                     line: $0.line,
                     column: $0.column
                 )
@@ -273,5 +290,43 @@ public struct ScriptRun: Sendable {
         case .stdioHandle: ("standard stream", value.description)
         case .boundary: ("boundary", value.description)
         }
+    }
+
+    private static func inspect(_ value: Value, path: String = "root") -> [InspectorValue] {
+        switch value {
+        case .array(let values), .tuple(let values):
+            return values.enumerated().map { index, value in
+                inspectorValue(label: "[\(index)]", value: value, path: "\(path):\(index)")
+            }
+        case .record(let record):
+            return inspectFields(record.fields, path: path)
+        case .structure(let structure):
+            return inspectFields(structure.fields.fields, path: path)
+        default:
+            return []
+        }
+    }
+
+    private static func inspectFields(
+        _ fields: [Value: Value], path: String
+    ) -> [InspectorValue] {
+        fields.map { key, value in
+            let label = if case .string(let text) = key {
+                text
+            } else {
+                key.description
+            }
+            return inspectorValue(label: label, value: value, path: "\(path):\(label)")
+        }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+    }
+
+    private static func inspectorValue(
+        label: String, value: Value, path: String
+    ) -> InspectorValue {
+        let (kind, text) = display(value)
+        return InspectorValue(
+            id: path, label: label, kind: kind, text: text,
+            children: inspect(value, path: path)
+        )
     }
 }

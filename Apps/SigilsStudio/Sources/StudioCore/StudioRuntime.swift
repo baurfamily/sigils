@@ -35,7 +35,8 @@ public actor StudioRuntime {
             completeStandardError: io?.flushedStandardError ?? "",
             diagnosticURL: result.error?.sourceURL,
             diagnosticLine: result.error?.line,
-            diagnosticColumn: result.error?.column
+            diagnosticColumn: result.error?.column,
+            fallbackSourceURL: interpreter.sourceURL
         )
     }
 
@@ -47,7 +48,8 @@ public actor StudioRuntime {
             notices: result.diagnostics, warnings: result.warnings,
             handledErrors: result.handledErrors,
             diagnosticURL: result.error?.sourceURL,
-            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column
+            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column,
+            fallbackSourceURL: interpreter.sourceURL
         )
     }
 }

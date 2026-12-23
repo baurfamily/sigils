@@ -80,7 +80,8 @@ public actor StudioDebugSession {
                 handledErrors: snapshot.handledErrors,
                 diagnosticURL: snapshot.error?.sourceURL,
                 diagnosticLine: snapshot.error?.line,
-                diagnosticColumn: snapshot.error?.column
+                diagnosticColumn: snapshot.error?.column,
+                fallbackSourceURL: snapshot.error == nil ? nil : snapshot.sourceURL
             ),
             nextLine: snapshot.location?.line,
             failureLine: snapshot.error.map(\.line),
@@ -141,7 +142,8 @@ public actor StudioDebugSession {
             handledErrors: result.handledErrors,
             diagnosticURL: result.error?.sourceURL,
             diagnosticLine: result.error?.line,
-            diagnosticColumn: result.error?.column
+            diagnosticColumn: result.error?.column,
+            fallbackSourceURL: run.snapshot.sourceURL
         )
     }
 }

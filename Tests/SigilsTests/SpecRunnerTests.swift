@@ -626,7 +626,8 @@ func invalidErrorCategoriesFail(error: String) throws {
 }
 
 @Test(arguments: [
-    "invalid-stack-index", "stack-index-out-of-bounds", "argument-error", "initialization-error",
+    "invalid-stack-index", "stack-index-out-of-bounds", "mixed-stack-operand-styles",
+    "argument-error", "initialization-error",
     "immutable-struct-update",
 ])
 func proposedErrorCategoriesAreRecognized(error: String) throws {

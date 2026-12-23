@@ -65,6 +65,7 @@ code: |
   10 20 30 #(selected: @[offset + 1])
 output:
 stack:
+  - 20
   - 30
   - record: {selected: 10}
 ---
@@ -158,6 +159,17 @@ code: |
 output:
 stack:
   - "struct:Pair": {left: 1, right: 2}
+---
+name: a stack-fed array constructs a collection struct
+confidence: medium
+code: |
+  #<(values:) ->OrderFields
+  {#:Orders<OrderFields; }
+  | 1 2 3 |< Orders#(values: @0)
+output:
+stack:
+  - "struct:Orders":
+      values: [1, 2, 3]
 ---
 name: sequential pops work in shape hydration
 confidence: medium

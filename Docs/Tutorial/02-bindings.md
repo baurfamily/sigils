@@ -48,7 +48,7 @@ The question mark means “inspect rather than take”:
 
 The stack remains `99 5`, and `x` receives `5`.
 
-## `<-` discards one value
+## `<-` discards or supplies one value
 
 Use the self-contained `<-` operator when a value should be consumed without
 creating a binding:
@@ -60,6 +60,16 @@ creating a binding:
 This leaves `1 2`. `<-` is not a storage destination and its two characters
 must be contiguous. At a loop opener, `<-N` retains its existing negative batch
 width meaning; elsewhere it is the ordinary discard instruction.
+
+Inside a value expression, `<-` instead supplies the consumed value to that
+expression:
+
+```sigils
+1 2 #(two: <-, one: <-)
+```
+
+Fields are evaluated from left to right, so this produces
+`#(two: 2, one: 1)` and leaves no source values.
 
 ## `@` means “at”
 
@@ -87,6 +97,45 @@ An index may also be computed with an attached bracketed expression:
 2 ->depth
 10 20 30 @[depth - 1]
 ```
+
+## Supplying values from the stack
+
+Records, tuples, bracketed expressions, struct inputs, shape hydration, and
+attached option records accept stack values as ordinary operands. `@index`
+reads from one snapshot of the stack at the start of the value expression:
+
+```sigils
+1 2 #(two: @0, one: @1)
+```
+
+This leaves one record with `two` set to `2` and `one` set to `1`. Repeated
+selectors are allowed, and every source position named by a consuming `@`
+disappears once after the complete expression succeeds:
+
+```sigils
+1 #(left: @0, right: @0)
+```
+
+`?@index` reads from the same snapshot without consuming that position:
+
+```sigils
+1 2 [?@0 + ?@1]
+```
+
+This leaves `1 2 3`.
+
+`<-` is the sequential alternative. Each operand consumes the current top from
+the expression snapshot in source order:
+
+```sigils
+1 2 [<- + <-]
+```
+
+The result is `3`. A single value expression cannot mix `<-` with `@` or `?@`;
+the parser reports `mixed-stack-operand-styles` instead of choosing an
+order-dependent interpretation. Construction is atomic: failed evaluation,
+hydration, bounds checking, or type checking leaves all source stack values in
+place.
 
 ## Boundaries protect stack access
 
@@ -136,5 +185,6 @@ coordinates observed by the second.
 - [02.02 stack reading](../../Spec/TestCases/02.02-stack-reading.yml)
 - [02.03 stack replacement](../../Spec/TestCases/02.03-stack-replacement.yml)
 - [02.04 stack insertion](../../Spec/TestCases/02.04-stack-insertion.yml)
+- [02.06 stack value input](../../Spec/TestCases/02.06-stack-value-input.yml)
 
 Next: [boundaries, arrays, and sequences](03-collections.md).

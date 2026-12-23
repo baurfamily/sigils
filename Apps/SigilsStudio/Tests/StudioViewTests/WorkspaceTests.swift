@@ -866,3 +866,17 @@ import Testing
     #expect(workspace.testTranscript.lowercased().contains("no yaml spec files found"))
     #expect(workspace.error != nil)
 }
+
+@Test @MainActor func consoleAcceptsInputAfterTestsFinish() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.consoleMode = .tests
+
+    #expect(workspace.canSubmitConsole)
+}

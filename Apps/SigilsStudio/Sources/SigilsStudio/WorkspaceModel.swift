@@ -466,7 +466,7 @@ final class WorkspaceModel: ObservableObject {
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var canStopRun: Bool { isRunning }
     var canSubmitConsole: Bool {
-        guard consoleMode != .tests, !isTesting, !isConsoleRunning, !isRunning else {
+        guard !isTesting, !isConsoleRunning, !isRunning else {
             return false
         }
         if isAwaitingRunInput { return true }

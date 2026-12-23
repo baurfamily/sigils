@@ -1502,7 +1502,6 @@ private struct TestNavigatorRow: View {
         HStack(alignment: .top, spacing: 8) {
             Button {
                 workspace.openProjectTest(test)
-                if test.detail != nil { showingDetail.toggle() }
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: statusSymbol)
@@ -1525,7 +1524,7 @@ private struct TestNavigatorRow: View {
                             Text(detail)
                                 .font(.caption)
                                 .foregroundStyle(.red)
-                                .lineLimit(showingDetail ? nil : 2)
+                                .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1536,6 +1535,18 @@ private struct TestNavigatorRow: View {
                 }
             }
             .buttonStyle(.plain)
+            if let detail = test.detail {
+                Button {
+                    showingDetail = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Show full expected and received values")
+                .popover(isPresented: $showingDetail) {
+                    TestFailurePopover(test: test, detail: detail)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1554,6 +1565,50 @@ private struct TestNavigatorRow: View {
         case .passed: .green
         case .failed: .red
         }
+    }
+}
+
+private struct TestFailurePopover: View {
+    let test: ProjectTestCase
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                Text(test.name)
+                    .font(.headline)
+            }
+            Text(test.url.lastPathComponent)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Divider()
+            ScrollView {
+                Text(formattedDetail)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(width: 460, height: 220)
+            HStack {
+                Spacer()
+                Button("Copy Details") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(
+                        "\(test.name)\n\(test.url.path)\n\n\(detail)",
+                        forType: .string
+                    )
+                }
+            }
+        }
+        .padding()
+    }
+
+    private var formattedDetail: String {
+        detail
+            .components(separatedBy: "; ")
+            .joined(separator: "\n\n")
     }
 }
 

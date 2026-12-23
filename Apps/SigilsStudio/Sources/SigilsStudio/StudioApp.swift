@@ -759,14 +759,12 @@ struct WorkspaceView: View {
                     if let stack = result?.stack, !stack.isEmpty {
                         List(stack.indices, id: \.self) { index in
                             let entry = stack[index]
-                            HStack(alignment: .top, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(entry.index)")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 24, alignment: .trailing)
-                                    .padding(.top, 3)
                                 RuntimeValue(
-                                    text: entry.text, kind: entry.kind, source: entry.detail,
-                                    children: entry.children
+                                    text: entry.text, kind: entry.kind, source: entry.detail
                                 )
                             }
                         }
@@ -903,8 +901,7 @@ struct WorkspaceView: View {
                         ForEach(bindings, id: \.name) { entry in
                             RuntimeDataRow(
                                 name: entry.name, detail: entry.text,
-                                kind: entry.kind, source: entry.detail,
-                                children: entry.children
+                                kind: entry.kind, source: entry.detail
                             )
                         }
                     } else {
@@ -1165,25 +1162,10 @@ struct WorkspaceView: View {
         let detail: String
         let kind: String
         var source: String? = nil
-        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
-            if children.isEmpty {
-                row
-            } else {
-                DisclosureGroup {
-                    ForEach(children) { child in
-                        RuntimeChildValue(value: child)
-                    }
-                } label: {
-                    row
-                }
-            }
-        }
-
-        private var row: some View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
@@ -1255,25 +1237,10 @@ struct WorkspaceView: View {
         let text: String
         let kind: String
         var source: String? = nil
-        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
-            if children.isEmpty {
-                row
-            } else {
-                DisclosureGroup {
-                    ForEach(children) { child in
-                        RuntimeChildValue(value: child)
-                    }
-                } label: {
-                    row
-                }
-            }
-        }
-
-        private var row: some View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text)
                     .font(.system(.body, design: .monospaced))
@@ -1310,33 +1277,6 @@ struct WorkspaceView: View {
             }
         }
 
-    }
-
-    private struct RuntimeChildValue: View {
-        let value: InspectorValue
-
-        var body: some View {
-            if value.children.isEmpty {
-                row
-            } else {
-                DisclosureGroup {
-                    ForEach(value.children) { child in
-                        RuntimeChildValue(value: child)
-                    }
-                } label: {
-                    row
-                }
-            }
-        }
-
-        private var row: some View {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(value.label)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                RuntimeValue(text: value.text, kind: value.kind)
-            }
-        }
     }
 
     private struct EmptyInspectorText: View {

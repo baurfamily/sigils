@@ -41,6 +41,11 @@ public actor StudioRuntime {
     }
 
     public func evaluate(_ source: String) -> ScriptRun {
+        interpreter.standardInput = ""
+        interpreter.standardInputReader = nil
+        interpreter.standardOutputFlusher = nil
+        interpreter.standardErrorFlusher = nil
+        interpreter.standardInputCancellation = nil
         let result = interpreter.executeInteractive(source)
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,

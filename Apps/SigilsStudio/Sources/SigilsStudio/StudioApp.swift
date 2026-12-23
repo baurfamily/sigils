@@ -828,22 +828,21 @@ struct WorkspaceView: View {
                                 }
                                 if workspace.showsRunWarnings, !result.warningEntries.isEmpty {
                                     ForEach(Array(result.warningEntries.enumerated()), id: \.offset) { _, warning in
-                                        Button {
-                                            workspace.navigateToDiagnostic(warning)
-                                        } label: {
-                                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                                Image(systemName: "exclamationmark.triangle.fill")
-                                                Text("warning: \(warning.displayMessage)")
+                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                            Text("warning: \(warning.displayMessage)")
                                                 .textSelection(.enabled)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                                if warning.url != nil {
+                                            if warning.url != nil {
+                                                Button {
+                                                    workspace.navigateToDiagnostic(warning)
+                                                } label: {
                                                     Image(systemName: "arrow.up.forward.app")
                                                 }
+                                                .buttonStyle(.borderless)
+                                                .help("Open warning location")
                                             }
                                         }
-                                        .buttonStyle(.plain)
-                                        .disabled(warning.url == nil)
-                                        .help("Open warning location")
                                         .foregroundStyle(.orange)
                                     }
                                 }
@@ -851,22 +850,21 @@ struct WorkspaceView: View {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
                                 if let diagnostic = result.displayDiagnostic {
-                                    Button {
-                                        workspace.navigateToDiagnostic(result)
-                                    } label: {
-                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                            Image(systemName: "exclamationmark.triangle.fill")
-                                            Text(diagnostic)
-                                                .textSelection(.enabled)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                            if result.diagnosticURL != nil {
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                        Text(diagnostic)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        if result.diagnosticURL != nil {
+                                            Button {
+                                                workspace.navigateToDiagnostic(result)
+                                            } label: {
                                                 Image(systemName: "arrow.up.forward.app")
                                             }
+                                            .buttonStyle(.borderless)
+                                            .help("Open diagnostic location")
                                         }
                                     }
-                                    .buttonStyle(.plain)
-                                    .disabled(result.diagnosticURL == nil)
-                                    .help("Open diagnostic location")
                                     .foregroundStyle(.red)
                                 }
                                 if result.output.isEmpty,

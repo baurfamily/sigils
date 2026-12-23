@@ -188,6 +188,26 @@ import Foundation
     #expect(!io.isAwaitingInput)
 }
 
+@Test func consoleEvaluationDoesNotInheritCancelledRunIO() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run(
+            "&:collections\n&:console\n\"> \" !console:prompt",
+            io: io
+        )
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    io.cancel()
+    _ = await run.value
+
+    let result = await runtime.evaluate(
+        "| 1 2 |< !collections:map%{<1}>1"
+    )
+    #expect(result.diagnostic == nil)
+    #expect(result.stack.map(\.text) == ["[1, 2]"])
+}
+
 @Test func importOutputIsReturnedAsANotice() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

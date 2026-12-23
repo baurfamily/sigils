@@ -799,6 +799,7 @@ import Testing
     """.utf8).write(to: spec)
     try Data("1".utf8).write(to: source)
     let workspace = WorkspaceModel(automaticTestsOnSave: true)
+    workspace.setTestsNavigatorVisible(true)
     workspace.openProject(directory)
     workspace.open(source)
     let document = try #require(workspace.activeDocument)
@@ -821,6 +822,26 @@ import Testing
     let source = directory.appendingPathComponent("main.sigils")
     try Data("1".utf8).write(to: source)
     let workspace = WorkspaceModel(automaticTestsOnSave: false)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    try await Task.sleep(for: .milliseconds(400))
+
+    #expect(!workspace.isTesting)
+    #expect(workspace.testReport == nil)
+}
+
+@Test @MainActor func workspaceDoesNotAutomaticallyRunTestsOutsideTestsTab() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: true)
+    workspace.setTestsNavigatorVisible(false)
     workspace.openProject(directory)
     workspace.open(source)
     let document = try #require(workspace.activeDocument)

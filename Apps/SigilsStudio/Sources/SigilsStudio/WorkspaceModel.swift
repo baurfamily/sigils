@@ -408,6 +408,7 @@ final class WorkspaceModel: ObservableObject {
     @Published var consoleInput = ""
     @Published var showsRunWarnings: Bool
     @Published var automaticallyRunsTestsOnSave: Bool
+    @Published private(set) var isTestsNavigatorVisible = false
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
     @Published private(set) var debugURL: URL?
@@ -520,6 +521,14 @@ final class WorkspaceModel: ObservableObject {
         UserDefaults.standard.set(value, forKey: PreferenceKey.automaticallyRunsTestsOnSave)
         automaticTestTask?.cancel()
         automaticTestTask = nil
+    }
+
+    func setTestsNavigatorVisible(_ value: Bool) {
+        isTestsNavigatorVisible = value
+        if !value {
+            automaticTestTask?.cancel()
+            automaticTestTask = nil
+        }
     }
 
     func increaseEditorFont() {
@@ -1707,7 +1716,8 @@ final class WorkspaceModel: ObservableObject {
 
     private func scheduleAutomaticProjectTests() {
         automaticTestTask?.cancel()
-        guard automaticallyRunsTestsOnSave, !suppressAutomaticTestsOnSave, root != nil else {
+        guard automaticallyRunsTestsOnSave, isTestsNavigatorVisible,
+              !suppressAutomaticTestsOnSave, root != nil else {
             automaticTestTask = nil
             return
         }
@@ -1717,14 +1727,16 @@ final class WorkspaceModel: ObservableObject {
             } catch {
                 return
             }
-            guard let self, self.automaticallyRunsTestsOnSave else { return }
+            guard let self, self.automaticallyRunsTestsOnSave,
+                  self.isTestsNavigatorVisible else { return }
             while !self.canRunProjectTests {
                 do {
                     try await Task.sleep(for: .milliseconds(250))
                 } catch {
                     return
                 }
-                guard self.automaticallyRunsTestsOnSave, self.root != nil else { return }
+                guard self.automaticallyRunsTestsOnSave, self.isTestsNavigatorVisible,
+                      self.root != nil else { return }
             }
             self.automaticTestTask = nil
             self.runProjectTests(automatically: true)

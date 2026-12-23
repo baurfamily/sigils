@@ -487,6 +487,12 @@ struct WorkspaceView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
+            .onChange(of: navigatorMode) { _, mode in
+                workspace.setTestsNavigatorVisible(mode == .tests)
+            }
+            .onAppear {
+                workspace.setTestsNavigatorVisible(navigatorMode == .tests)
+            }
             .onChange(of: workspace.isTesting) { _, running in
                 if running { navigatorMode = .tests }
             }

@@ -2163,15 +2163,25 @@ private struct PaneDivider: View {
     let onEnd: () -> Void
     let onStart: () -> Void
     @State private var started = false
+    @State private var hovered = false
 
     var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+            Capsule()
+                .fill(Color.secondary.opacity(hovered ? 0.9 : 0.55))
+                .frame(
+                    width: axis == .horizontal ? 2 : 24,
+                    height: axis == .vertical ? 2 : 24
+                )
+        }
             .frame(
-                width: axis == .horizontal ? 6 : nil,
-                height: axis == .vertical ? 6 : nil
+                width: axis == .horizontal ? 8 : nil,
+                height: axis == .vertical ? 8 : nil
             )
             .contentShape(Rectangle())
+            .onHover { hovered = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in

@@ -784,6 +784,55 @@ import Testing
     #expect(workspace.lastRun == nil)
 }
 
+@Test @MainActor func workspaceAutomaticallyRunsProjectSpecsAfterSave() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spec = directory.appendingPathComponent("example.spec.yml")
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("""
+    name: saved changes are tested
+    code: |
+      1 2 +
+    output:
+    stack: [3]
+    """.utf8).write(to: spec)
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: true)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    for _ in 0..<200 where workspace.testReport == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    #expect(workspace.consoleMode == .tests)
+    #expect(workspace.testReport?.passed == 1)
+    #expect(workspace.testTranscript.contains("saved changes are tested"))
+}
+
+@Test @MainActor func workspaceDoesNotAutomaticallyRunTestsWhenDisabled() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: false)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    try await Task.sleep(for: .milliseconds(400))
+
+    #expect(!workspace.isTesting)
+    #expect(workspace.testReport == nil)
+}
+
 @Test @MainActor func workspaceReportsProjectsWithoutSpecs() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

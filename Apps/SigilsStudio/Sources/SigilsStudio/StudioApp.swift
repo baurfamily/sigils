@@ -75,6 +75,14 @@ struct StudioApp: App {
                     )
                 )
                 Divider()
+                Toggle(
+                    "Run Tests on Save",
+                    isOn: Binding(
+                        get: { workspace.automaticallyRunsTestsOnSave },
+                        set: workspace.setAutomaticallyRunsTestsOnSave
+                    )
+                )
+                Divider()
                 Button("Run Project Tests") { workspace.runProjectTests() }
                     .keyboardShortcut("u")
                     .disabled(!workspace.canRunProjectTests)
@@ -453,6 +461,15 @@ struct WorkspaceView: View {
                 .disabled(!workspace.canRunProjectTests)
                 .accessibilityLabel("Run Project Tests")
                 .help("Run Project Tests (⌘U)")
+                Toggle(
+                    "Auto-test",
+                    isOn: Binding(
+                        get: { workspace.automaticallyRunsTestsOnSave },
+                        set: workspace.setAutomaticallyRunsTestsOnSave
+                    )
+                )
+                .toggleStyle(.button)
+                .help("Run all project tests after saving a file")
                 Menu {
                     Button("Sigils File", action: workspace.newSigilsFileInProject)
                     Button("Rune File", action: workspace.newRuneFileInProject)

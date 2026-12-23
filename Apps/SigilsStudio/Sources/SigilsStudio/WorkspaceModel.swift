@@ -407,6 +407,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var projectTests: [ProjectTestCase] = []
     @Published var consoleInput = ""
     @Published var showsRunWarnings: Bool
+    @Published var automaticallyRunsTestsOnSave: Bool
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
     @Published private(set) var debugURL: URL?
@@ -417,6 +418,8 @@ final class WorkspaceModel: ObservableObject {
     private var runTask: Task<Void, Never>?
     private var runURL: URL?
     private var testTask: Task<Void, Never>?
+    private var automaticTestTask: Task<Void, Never>?
+    private var suppressAutomaticTestsOnSave = false
     private var activeRunInput = ""
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
@@ -489,24 +492,34 @@ final class WorkspaceModel: ObservableObject {
     private enum PreferenceKey {
         static let editorFontSize = "SigilsStudio.editorFontSize"
         static let showsRunWarnings = "SigilsStudio.showsRunWarnings"
+        static let automaticallyRunsTestsOnSave = "SigilsStudio.automaticallyRunsTestsOnSave"
         static let projectURL = "SigilsStudio.projectURL"
         static let openDocuments = "SigilsStudio.openDocuments"
         static let activeDocument = "SigilsStudio.activeDocument"
     }
 
-    init() {
+    init(automaticTestsOnSave: Bool? = nil) {
         let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
         editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
         let defaults = UserDefaults.standard
         showsRunWarnings = defaults.object(forKey: PreferenceKey.showsRunWarnings) == nil
             ? true
             : defaults.bool(forKey: PreferenceKey.showsRunWarnings)
+        automaticallyRunsTestsOnSave = automaticTestsOnSave
+            ?? defaults.bool(forKey: PreferenceKey.automaticallyRunsTestsOnSave)
         restorePreviousWorkspace()
     }
 
     func setShowsRunWarnings(_ value: Bool) {
         showsRunWarnings = value
         UserDefaults.standard.set(value, forKey: PreferenceKey.showsRunWarnings)
+    }
+
+    func setAutomaticallyRunsTestsOnSave(_ value: Bool) {
+        automaticallyRunsTestsOnSave = value
+        UserDefaults.standard.set(value, forKey: PreferenceKey.automaticallyRunsTestsOnSave)
+        automaticTestTask?.cancel()
+        automaticTestTask = nil
     }
 
     func increaseEditorFont() {
@@ -789,6 +802,8 @@ final class WorkspaceModel: ObservableObject {
             renameRequest = nil
             testTask?.cancel()
             testTask = nil
+            automaticTestTask?.cancel()
+            automaticTestTask = nil
             isTesting = false
             testReport = nil
             testTranscript = ""
@@ -1175,6 +1190,7 @@ final class WorkspaceModel: ObservableObject {
             refresh()
             refreshImportedModules()
             refreshProjectTests()
+            scheduleAutomaticProjectTests()
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -1627,8 +1643,14 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func runProjectTests() {
+        runProjectTests(automatically: false)
+    }
+
+    private func runProjectTests(automatically: Bool) {
         guard canRunProjectTests, let root else { return }
-        let testPreparation = resolveDocumentsForTests()
+        let testPreparation = automatically
+            ? (continueRun: true, excludedUnsavedChanges: hasUnsavedProjectChanges)
+            : resolveDocumentsForTests()
         guard testPreparation.continueRun else { return }
         error = nil
         isTesting = true
@@ -1671,6 +1693,41 @@ final class WorkspaceModel: ObservableObject {
             }
             isTesting = false
             testTask = nil
+        }
+    }
+
+    private var hasUnsavedProjectChanges: Bool {
+        guard let root else { return false }
+        return documents.contains {
+            guard $0.isDirty else { return false }
+            guard let url = $0.url else { return true }
+            return url == root || ProjectFiles.isDescendant(url, of: root)
+        }
+    }
+
+    private func scheduleAutomaticProjectTests() {
+        automaticTestTask?.cancel()
+        guard automaticallyRunsTestsOnSave, !suppressAutomaticTestsOnSave, root != nil else {
+            automaticTestTask = nil
+            return
+        }
+        automaticTestTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard let self, self.automaticallyRunsTestsOnSave else { return }
+            while !self.canRunProjectTests {
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    return
+                }
+                guard self.automaticallyRunsTestsOnSave, self.root != nil else { return }
+            }
+            self.automaticTestTask = nil
+            self.runProjectTests(automatically: true)
         }
     }
 
@@ -1780,7 +1837,10 @@ final class WorkspaceModel: ObservableObject {
             alert.addButton(withTitle: "Don't Save")
             switch alert.runModal() {
             case .alertFirstButtonReturn:
-                guard save(document) else { return (false, excluded) }
+                suppressAutomaticTestsOnSave = true
+                let saved = save(document)
+                suppressAutomaticTestsOnSave = false
+                guard saved else { return (false, excluded) }
             case .alertThirdButtonReturn:
                 excluded = true
             default:

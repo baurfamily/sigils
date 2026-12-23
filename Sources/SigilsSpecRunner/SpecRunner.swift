@@ -138,18 +138,21 @@ public enum SpecRunner {
                 }
                 let execution = interpreter.evaluate(source)
                 let output = execution.output
+                let receivedError = execution.error.map {
+                    describeError($0, relativeTo: root)
+                } ?? "none"
                 var differences: [String] = []
                 var comparisons: [SpecComparison] = []
                 if timedOut {
                     differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
                 } else if execution.error?.identifier != spec.error {
                     differences.append(
-                        "error expected \(spec.error ?? "none"), got \(execution.error?.description ?? "none")"
+                        "error expected \(spec.error ?? "none"), got \(receivedError)"
                     )
                     comparisons.append(SpecComparison(
                         id: "error", title: "Error",
                         expected: spec.error ?? "none",
-                        received: execution.error?.description ?? "none"
+                        received: receivedError
                     ))
                 }
                 if let expectedSource = spec.errorSource {
@@ -670,6 +673,19 @@ public enum SpecRunner {
         throw invalid(
             "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, resources, or file handles"
         )
+    }
+
+    private static func describeError(
+        _ error: LanguageError, relativeTo fixtureRoot: URL
+    ) -> String {
+        let location = "\(error.line):\(error.column): \(error.identifier): \(error.message)"
+        guard let sourceURL = error.sourceURL else { return location }
+        let sourcePath = sourceURL.standardizedFileURL.path
+        let rootPath = fixtureRoot.standardizedFileURL.path
+        if sourcePath.hasPrefix(rootPath + "/") {
+            return "\(String(sourcePath.dropFirst(rootPath.count + 1))):\(location)"
+        }
+        return "\(sourceURL.lastPathComponent):\(location)"
     }
 
     private static func invalid(_ message: String) -> SpecError {

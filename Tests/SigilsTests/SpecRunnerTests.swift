@@ -64,6 +64,25 @@ import SigilsSpecRunner
     })
 }
 
+@Test func failedCasesNormalizeFixtureErrorPaths() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: stable error source
+    files:
+      broken.rune: |
+        {:run missing}>0
+    code: |
+      &broken
+      !broken:run
+    output:
+    stack: []
+    """)
+    let received = try #require(
+        report.cases.first?.comparisons.first(where: { $0.title == "Error" })?.received
+    )
+    #expect(received.hasPrefix("broken.rune:"))
+    #expect(!received.contains("sigils-spec-"))
+}
+
 @Test func nullStackEntryIsDistinctFromAnEmptyStack() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: null result

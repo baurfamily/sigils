@@ -765,12 +765,14 @@ struct WorkspaceView: View {
                     if let stack = result?.stack, !stack.isEmpty {
                         List(stack.indices, id: \.self) { index in
                             let entry = stack[index]
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            HStack(alignment: .top, spacing: 8) {
                                 Text("\(entry.index)")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 24, alignment: .trailing)
+                                    .padding(.top, 3)
                                 RuntimeValue(
-                                    text: entry.text, kind: entry.kind, source: entry.detail
+                                    text: entry.text, kind: entry.kind, source: entry.detail,
+                                    children: entry.children
                                 )
                             }
                         }
@@ -905,7 +907,8 @@ struct WorkspaceView: View {
                         ForEach(bindings, id: \.name) { entry in
                             RuntimeDataRow(
                                 name: entry.name, detail: entry.text,
-                                kind: entry.kind, source: entry.detail
+                                kind: entry.kind, source: entry.detail,
+                                children: entry.children
                             )
                         }
                     } else {
@@ -1166,10 +1169,25 @@ struct WorkspaceView: View {
         let detail: String
         let kind: String
         var source: String? = nil
+        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
+            if children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)

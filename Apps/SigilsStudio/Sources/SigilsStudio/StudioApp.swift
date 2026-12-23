@@ -1601,15 +1601,18 @@ private struct TestFailurePopover: View {
                                     color: .red
                                 )
                             }
+                            .frame(maxWidth: .infinity)
                         }
                     }
                     if test.comparisons.isEmpty {
                         Text(detail)
                             .font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
             .frame(width: 760, height: 300)
             HStack {
@@ -1635,9 +1638,10 @@ private struct TestFailurePopover: View {
             Text(text.isEmpty ? "(empty)" : text)
                 .font(.system(.body, design: .monospaced))
                 .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 360)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

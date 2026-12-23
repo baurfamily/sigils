@@ -1,12 +1,11 @@
-# 11. Composite values and upcoming forms
+# 11. Composite values
 
-This chapter covers implemented tuples, records, and structs alongside
-composite forms still under design.
+This chapter covers tuples, records, shapes, structs, and structured calls.
 
 ## Overview
 
-This chapter covers tuples, records, and structs and previews structured arguments,
-callable dispatch, mutable values, and asynchronous execution.
+Tuples and records are immutable values, shapes describe reusable field
+contracts, and structs add named contracts and methods.
 
 ## Tuples
 
@@ -176,8 +175,7 @@ and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
 raise `invalid-context` elsewhere and are not implicitly captured by nested
 functions.
 
-Same-type structs compare by completed fields. Factory overloads and static
-methods remain under design.
+Same-type structs compare by completed fields.
 
 ### Methods and immutable updates
 
@@ -275,26 +273,9 @@ call can attach another record to override only selected values:
 Here later recursive calls inherit `limit` and retain the overridden `step`.
 An ordinary call still prepares a complete option record independently.
 
-## Multiple callable clauses
+## Distinguishing call channels
 
-A later binding model may hold more than one clause:
-
-- different arity
-- callback presence
-- option shape
-- value pattern
-- runtime type
-
-General callable overload and rebinding behavior is not implemented yet.
-
-## Async and mutable values
-
-Async scheduling, promises, mutable objects, and value/reference-copy rules
-also remain outside the current language tutorial.
-
-## Challenge: spot the compatibility seam
-
-Imagine adding this call:
+Sigils keeps structured and ordinary inputs distinct. Compare:
 
 ```sigils
 source !strings:contains#(needle: "x")
@@ -309,7 +290,7 @@ source "x" !strings:contains
 What must the parser be able to distinguish?
 
 <details>
-<summary>Reveal the proposed channels</summary>
+<summary>Reveal the channels</summary>
 
 It must distinguish:
 
@@ -334,7 +315,7 @@ receiver-first calls.
 - [11.05 anonymous records](../../Spec/TestCases/11.05-anonymous-records.yml)
 - [11.06 struct contracts](../../Spec/TestCases/11.06-struct-contracts.yml)
 - [11.07 struct methods](../../Spec/TestCases/11.07-struct-method-calls.yml)
-- [11.08 proposed record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
+- [11.08 record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

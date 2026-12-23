@@ -64,6 +64,26 @@ code: |
 error: unknown-function
 stack: [{"struct:Greeting": {}}]
 ---
+name: a public print method overrides intrinsic print for a struct receiver
+confidence: medium
+code: |
+  &:console
+  {#Greeting<#();
+    {:print<0 "hello" !console:print}>0
+  }
+  Greeting#() !print
+output: |
+  hello
+stack: []
+---
+name: intrinsic print remains available for non-struct values
+confidence: medium
+code: |
+  42 !print
+output: |
+  42
+stack: []
+---
 name: private methods can call private siblings
 confidence: medium
 code: |

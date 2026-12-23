@@ -4535,7 +4535,13 @@ fileprivate struct Parser: Sendable {
             end += 1
         }
         let name = String(characters[(position + 1)..<end])
-        guard name != "print" else { return .notFound }
+        if name == "print", receiver == nil,
+           !(stack.last.map {
+               guard case .structure(let instance) = $0 else { return false }
+               return instance.definition.methods[name]?.contains(where: \.isPublic) == true
+           } ?? false) {
+            return .notFound
+        }
         let qualified = end < characters.count && characters[end] == ":"
         let binding: Value?
         if qualified {

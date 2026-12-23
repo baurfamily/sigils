@@ -280,6 +280,28 @@ import Foundation
     ) == true)
 }
 
+@Test func studioRuntimePrefersImportedRuneURLToRunFallback() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let sourceURL = directory.appendingPathComponent("invoke.sigils")
+    let runeURL = directory.appendingPathComponent("broken.rune")
+    try Data("""
+    {:run<0
+      "{{missing_value}}"
+    }>1
+    """.utf8).write(to: runeURL)
+    let runtime = StudioRuntime(importRoot: directory, sourceURL: sourceURL)
+
+    let run = await runtime.run("&broken\n!broken:run")
+
+    #expect(run.diagnosticURL == runeURL)
+    #expect(run.displayDiagnostic?.hasPrefix(
+        "broken.rune:2:6: undefined-variable:"
+    ) == true)
+}
+
 @Test func successfulOperationsDoNotProduceWarnings() {
     let run = ScriptRun.execute(
         "&:numbers\n\"42\" !numbers:parse$0"

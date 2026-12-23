@@ -68,7 +68,11 @@ public struct ScriptWarning: Sendable {
 
     public var displayMessage: String {
         guard let url else { return message }
-        return "\(url.lastPathComponent):\(message)"
+        let absolutePrefix = "\(url.path):"
+        let location = message.hasPrefix(absolutePrefix)
+            ? String(message.dropFirst(absolutePrefix.count))
+            : message
+        return "\(url.lastPathComponent):\(location)"
     }
 }
 
@@ -89,7 +93,11 @@ public struct ScriptRun: Sendable {
     public var displayDiagnostic: String? {
         guard let diagnostic else { return nil }
         guard let diagnosticURL else { return diagnostic }
-        return "\(diagnosticURL.lastPathComponent):\(diagnostic)"
+        let absolutePrefix = "\(diagnosticURL.path):"
+        let location = diagnostic.hasPrefix(absolutePrefix)
+            ? String(diagnostic.dropFirst(absolutePrefix.count))
+            : diagnostic
+        return "\(diagnosticURL.lastPathComponent):\(location)"
     }
 
     public static func execute(

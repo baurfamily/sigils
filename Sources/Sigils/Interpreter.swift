@@ -6405,7 +6405,7 @@ fileprivate struct Parser: Sendable {
         let body = FunctionBody(
             characters: Array(characters[bodyStart..<bodyEnd]),
             locations: Array(locations[bodyStart...bodyEnd]),
-            base: importBase
+            base: importBase, sourceURL: sourceURL
         )
         var child = Parser(
             body: body,

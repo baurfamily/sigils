@@ -1585,12 +1585,33 @@ private struct TestFailurePopover: View {
                 .foregroundStyle(.secondary)
             Divider()
             ScrollView {
-                Text(formattedDetail)
-                    .font(.system(.body, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(test.comparisons) { comparison in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(comparison.title)
+                                .font(.headline)
+                            HStack(alignment: .top, spacing: 12) {
+                                comparisonColumn(
+                                    title: "Expected", text: comparison.expected,
+                                    color: .green
+                                )
+                                Divider()
+                                comparisonColumn(
+                                    title: "Received", text: comparison.received,
+                                    color: .red
+                                )
+                            }
+                        }
+                    }
+                    if test.comparisons.isEmpty {
+                        Text(detail)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
-            .frame(width: 460, height: 220)
+            .frame(width: 760, height: 300)
             HStack {
                 Spacer()
                 Button("Copy Details") {
@@ -1605,10 +1626,18 @@ private struct TestFailurePopover: View {
         .padding()
     }
 
-    private var formattedDetail: String {
-        detail
-            .components(separatedBy: "; ")
-            .joined(separator: "\n\n")
+    private func comparisonColumn(title: String, text: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(color)
+            Text(text.isEmpty ? "(empty)" : text)
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: 360)
     }
 }
 

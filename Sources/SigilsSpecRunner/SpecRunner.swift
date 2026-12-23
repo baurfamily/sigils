@@ -24,6 +24,14 @@ public struct SpecCaseResult: Sendable, Equatable, Identifiable {
     public let lowConfidence: Bool
     public let status: Status
     public let detail: String?
+    public let comparisons: [SpecComparison]
+}
+
+public struct SpecComparison: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let title: String
+    public let expected: String
+    public let received: String
 }
 
 public struct SpecError: Error, LocalizedError, CustomStringConvertible {
@@ -58,6 +66,7 @@ public enum SpecRunner {
                 report.cases.append(SpecCaseResult(
                     file: file, document: 0, name: URL(fileURLWithPath: file).lastPathComponent,
                     lowConfidence: false, status: .failed, detail: detail
+                    , comparisons: []
                 ))
             }
         }
@@ -130,12 +139,18 @@ public enum SpecRunner {
                 let execution = interpreter.evaluate(source)
                 let output = execution.output
                 var differences: [String] = []
+                var comparisons: [SpecComparison] = []
                 if timedOut {
                     differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
                 } else if execution.error?.identifier != spec.error {
                     differences.append(
                         "error expected \(spec.error ?? "none"), got \(execution.error?.description ?? "none")"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "error", title: "Error",
+                        expected: spec.error ?? "none",
+                        received: execution.error?.description ?? "none"
+                    ))
                 }
                 if let expectedSource = spec.errorSource {
                     let actualSource = execution.error?.sourceURL?.path ?? ""
@@ -143,6 +158,10 @@ public enum SpecRunner {
                         differences.append(
                             "error source expected \(String(reflecting: expectedSource)), got \(String(reflecting: actualSource))"
                         )
+                        comparisons.append(SpecComparison(
+                            id: "error-source", title: "Error source",
+                            expected: expectedSource, received: actualSource
+                        ))
                     }
                 }
                 let actualOutput = spec.exactOutput ? output : removingFinalNewline(output)
@@ -152,6 +171,10 @@ public enum SpecRunner {
                         differences.append(
                             "output expected \(String(reflecting: expected)), got \(String(reflecting: output))"
                         )
+                        comparisons.append(SpecComparison(
+                            id: "output", title: "Output",
+                            expected: expected, received: output
+                        ))
                     }
                 }
                 for pattern in spec.outputMatches {
@@ -161,6 +184,10 @@ public enum SpecRunner {
                         differences.append(
                             "output did not match \(String(reflecting: pattern))"
                         )
+                        comparisons.append(SpecComparison(
+                            id: "output-pattern-\(comparisons.count)", title: "Output pattern",
+                            expected: pattern, received: output
+                        ))
                     }
                 }
                 if let expected = spec.standardError,
@@ -168,12 +195,21 @@ public enum SpecRunner {
                     differences.append(
                         "stderr expected \(String(reflecting: expected)), got \(String(reflecting: execution.standardError))"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "stderr", title: "Standard error",
+                        expected: expected, received: execution.standardError
+                    ))
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
                     differences.append(
                         "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "stack", title: "Stack",
+                        expected: describeExpected(expectedStack),
+                        received: describe(interpreter.stack)
+                    ))
                 }
                 if differences.isEmpty {
                     if lowConfidence { report.lowPassed += 1 }
@@ -181,7 +217,8 @@ public enum SpecRunner {
                     report.results.append("PASS \(location)")
                     report.cases.append(SpecCaseResult(
                         file: label, document: index, name: spec.name,
-                        lowConfidence: lowConfidence, status: .passed, detail: nil
+                        lowConfidence: lowConfidence, status: .passed, detail: nil,
+                        comparisons: []
                     ))
                 } else {
                     if lowConfidence { report.lowFailed += 1 }
@@ -190,7 +227,8 @@ public enum SpecRunner {
                     report.results.append("FAIL \(location): \(detail)")
                     report.cases.append(SpecCaseResult(
                         file: label, document: index, name: spec.name,
-                        lowConfidence: lowConfidence, status: .failed, detail: detail
+                        lowConfidence: lowConfidence, status: .failed, detail: detail,
+                        comparisons: comparisons
                     ))
                 }
             } catch {
@@ -198,7 +236,8 @@ public enum SpecRunner {
                 report.results.append("FAIL \(location): \(error)")
                 report.cases.append(SpecCaseResult(
                     file: label, document: index, name: "Case \(index)",
-                    lowConfidence: false, status: .failed, detail: String(describing: error)
+                    lowConfidence: false, status: .failed, detail: String(describing: error),
+                    comparisons: []
                 ))
             }
         }

@@ -46,6 +46,24 @@ import SigilsSpecRunner
     #expect(report.failed == 1)
 }
 
+@Test func failedCasesExposeStructuredComparisons() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: visible differences
+    code: '"actual" !print 2'
+    output: expected
+    stack: [1]
+    """)
+    let result = try #require(report.cases.first)
+    #expect(result.status == .failed)
+    #expect(result.comparisons.contains {
+        $0.title == "Output" && $0.expected == "expected"
+            && $0.received == "actual\n"
+    })
+    #expect(result.comparisons.contains {
+        $0.title == "Stack" && $0.expected == "[1]" && $0.received == "[2]"
+    })
+}
+
 @Test func nullStackEntryIsDistinctFromAnEmptyStack() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: null result

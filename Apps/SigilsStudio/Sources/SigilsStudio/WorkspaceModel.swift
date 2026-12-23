@@ -22,6 +22,7 @@ struct ProjectTestCase: Identifiable {
     let lowConfidence: Bool
     let status: Status
     let detail: String?
+    let comparisons: [SpecComparison]
 }
 
 enum ConsoleMode: String, CaseIterable {
@@ -1786,7 +1787,8 @@ final class WorkspaceModel: ObservableObject {
                 tests.append(ProjectTestCase(
                     id: projectTestID(url: entry.url, document: document),
                     url: entry.url, document: document, line: line,
-                    name: name, lowConfidence: low, status: .notRun, detail: nil
+                    name: name, lowConfidence: low, status: .notRun, detail: nil,
+                    comparisons: []
                 ))
             }
             if let error = documents.error { throw error }
@@ -1796,7 +1798,8 @@ final class WorkspaceModel: ObservableObject {
                 id: projectTestID(url: entry.url, document: 0),
                 url: entry.url, document: 0, line: 1,
                 name: "Unable to read \(entry.url.lastPathComponent)",
-                lowConfidence: false, status: .failed, detail: String(describing: error)
+                lowConfidence: false, status: .failed, detail: String(describing: error),
+                comparisons: []
             )]
         }
     }
@@ -1819,7 +1822,8 @@ final class WorkspaceModel: ObservableObject {
                 name: result.name.isEmpty ? test.name : result.name,
                 lowConfidence: result.lowConfidence,
                 status: result.status == .passed ? .passed : .failed,
-                detail: result.detail
+                detail: result.detail,
+                comparisons: result.comparisons
             )
         }
     }

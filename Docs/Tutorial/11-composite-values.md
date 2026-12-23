@@ -176,8 +176,8 @@ and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
 raise `invalid-context` elsewhere and are not implicitly captured by nested
 functions.
 
-Same-type structs compare by completed fields. Factory overloads, static
-methods, and general method collision rules remain under design.
+Same-type structs compare by completed fields. Factory overloads and static
+methods remain under design.
 
 ### Methods and immutable updates
 
@@ -217,6 +217,25 @@ Options can use the primitive types or a named struct type. Unknown options
 and option names that collide with fields are rejected. `!!method` calls a
 sibling method on the current receiver; bare `!!` still calls the current
 function recursively.
+
+Methods may share a name when their option contracts differ:
+
+```sigils
+{#Orders<#(values:)
+  {:find#(state:string)<0 "state match" }>1
+  {:find#(customer:string)<0 "customer match" }>1
+}
+
+Orders#(values: items) !find#(state: "OR")
+Orders#(values: items) !find#(customer: "Ada")
+```
+
+Dispatch uses the supplied record's field names and runtime value types.
+Exact type matches are preferred when multiple contracts otherwise match. A
+single matching contract can use its normal option converters. Local function
+bindings keep lexical precedence; if no method contract matches, resolution
+can also continue to an imported function. Multiple equally applicable methods
+raise `ambiguous-call`; unmatched options raise `argument-error`.
 
 ## Structured call arguments
 

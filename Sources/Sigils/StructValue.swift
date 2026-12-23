@@ -119,12 +119,14 @@ public struct StructDefinition: Hashable, Sendable {
     public let name: String
     internal let fields: [StructField]
     internal let seed: FunctionBody
-    internal let methods: [String: StructMethod]
+    internal let methods: [String: [StructMethod]]
     internal let captured: [String: Value]
     internal let parentScope: Int
 
     public var methodNames: [String] {
-        methods.values.filter(\.isPublic).compactMap(\.function.name).sorted()
+        methods.filter { _, overloads in overloads.contains(where: \.isPublic) }
+            .map(\.key)
+            .sorted()
     }
 
     public static func == (lhs: StructDefinition, rhs: StructDefinition) -> Bool {

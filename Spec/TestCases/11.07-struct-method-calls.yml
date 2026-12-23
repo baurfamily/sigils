@@ -350,7 +350,7 @@ code: |
   Lookup#() !find#(key: "A-1")
 output:
 error: ambiguous-call
-stack: []
+stack: [{"struct:Lookup": {}}]
 ---
 name: a unique overload is prepared before runtime type validation
 confidence: medium

@@ -190,7 +190,9 @@ internal struct FunctionContext: Sendable {
                     values.append(.record(instance.fields))
                 case .structType(let definition):
                     values.append(contentsOf: definition.captured.values)
-                    values.append(contentsOf: definition.methods.values.map { .function($0.function) })
+                    values.append(contentsOf: definition.methods.values.flatMap {
+                        $0.map { .function($0.function) }
+                    })
                     if reachable.insert(definition.parentScope).inserted {
                         scopeQueue.append(definition.parentScope)
                     }

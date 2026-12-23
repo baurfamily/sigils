@@ -1241,10 +1241,25 @@ struct WorkspaceView: View {
         let text: String
         let kind: String
         var source: String? = nil
+        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
+            if children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text)
                     .font(.system(.body, design: .monospaced))
@@ -1281,6 +1296,33 @@ struct WorkspaceView: View {
             }
         }
 
+    }
+
+    private struct RuntimeChildValue: View {
+        let value: InspectorValue
+
+        var body: some View {
+            if value.children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(value.children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value.label)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                RuntimeValue(text: value.text, kind: value.kind)
+            }
+        }
     }
 
     private struct EmptyInspectorText: View {

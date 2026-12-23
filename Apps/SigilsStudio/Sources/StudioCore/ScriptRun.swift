@@ -6,6 +6,15 @@ public struct StackEntry: Sendable {
     public let kind: String
     public let text: String
     public let detail: String?
+    public let children: [InspectorValue]
+}
+
+public struct InspectorValue: Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let kind: String
+    public let text: String
+    public let children: [InspectorValue]
 }
 
 public enum InspectorColorKind: String, Sendable {
@@ -41,6 +50,7 @@ public struct BindingEntry: Sendable {
     public let kind: String
     public let text: String
     public let detail: String?
+    public let children: [InspectorValue]
 }
 
 public struct TypeEntry: Sendable {
@@ -189,7 +199,10 @@ public struct ScriptRun: Sendable {
             } else {
                 nil as String?
             }
-            return StackEntry(index: index, kind: kind, text: text, detail: detail)
+            return StackEntry(
+                index: index, kind: kind, text: text, detail: detail,
+                children: inspect(value)
+            )
         }
         let bindingEntries = bindings.map {
             let (kind, text) = display($0.value)
@@ -198,7 +211,10 @@ public struct ScriptRun: Sendable {
             } else {
                 nil as String?
             }
-            return BindingEntry(name: $0.key, kind: kind, text: text, detail: detail)
+            return BindingEntry(
+                name: $0.key, kind: kind, text: text, detail: detail,
+                children: inspect($0.value)
+            )
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         var typeEntries = bindings.compactMap { name, value -> TypeEntry? in
             switch value {
@@ -282,6 +298,44 @@ public struct ScriptRun: Sendable {
         case .stdioHandle: ("standard stream", value.description)
         case .boundary: ("boundary", value.description)
         }
+    }
+
+    private static func inspect(_ value: Value, path: String = "root") -> [InspectorValue] {
+        switch value {
+        case .array(let values), .tuple(let values):
+            return values.enumerated().map { index, value in
+                inspectorValue(label: "[\(index)]", value: value, path: "\(path):\(index)")
+            }
+        case .record(let record):
+            return inspectFields(record.fields, path: path)
+        case .structure(let structure):
+            return inspectFields(structure.fields.fields, path: path)
+        default:
+            return []
+        }
+    }
+
+    private static func inspectFields(
+        _ fields: [Value: Value], path: String
+    ) -> [InspectorValue] {
+        fields.map { key, value in
+            let label = if case .string(let text) = key {
+                text
+            } else {
+                key.description
+            }
+            return inspectorValue(label: label, value: value, path: "\(path):\(label)")
+        }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+    }
+
+    private static func inspectorValue(
+        label: String, value: Value, path: String
+    ) -> InspectorValue {
+        let (kind, text) = display(value)
+        return InspectorValue(
+            id: path, label: label, kind: kind, text: text,
+            children: inspect(value, path: path)
+        )
     }
 
 }

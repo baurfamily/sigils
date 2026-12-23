@@ -67,6 +67,22 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func compositeValuesExposeNestedInspectorChildren() throws {
+    let array = ScriptRun.execute("| 7 #(name: \"Ada\") |<")
+    #expect(array.stack.first?.children.count == 2)
+    #expect(array.stack.first?.children.map(\.label) == ["[0]", "[1]"])
+    #expect(array.stack.first?.children[1].kind == "record")
+    #expect(array.stack.first?.children[1].children.map(\.label) == ["name"])
+
+    let structRun = ScriptRun.execute("""
+    {#Animal<#(sound:string, legs:integer); }
+    Animal#(sound: "Bark", legs: 4) ->animal
+    """)
+    let animal = try #require(structRun.bindings.first { $0.name == "animal" })
+    #expect(animal.children.map(\.label) == ["legs", "sound"])
+    #expect(animal.children.map(\.text).contains("\"Bark\""))
+}
+
 @Test func scriptRunSnapshotsRootBindingsAndDefinitions() {
     let run = ScriptRun.execute("""
     3 ->threshold

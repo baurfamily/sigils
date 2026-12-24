@@ -86,6 +86,146 @@ import Testing
     #expect(!output.contains("\u{1B}[?2004h"))
 }
 
+@Test func terminalREPLCollectsAndExecutesMultilineSubmissions() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data(
+            "{double<1\r  2 *\r}>1\r\u{1B}[A\r3 !double\r\u{4}".utf8
+        )
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("... "))
+    #expect(output.contains("...   2 *"))
+    #expect(output.contains("STACK  (1)"))
+    #expect(output.contains(" 0  number    6"))
+}
+
+@Test func terminalREPLCtrlDCancelsPendingMultilineWithoutExiting() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("{double<1\r\u{4}3\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("STACK  (1)"))
+    #expect(output.contains(" 0  number    3"))
+}
+
+@Test func terminalREPLCancelsPendingMultilineWithCtrlC() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("{double<1\r\u{3}3\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("^C"))
+    #expect(output.contains("STACK  (1)"))
+    #expect(output.contains(" 0  number    3"))
+}
+
+@Test func malformedMultilineReportsJoinedSourceLocationImmediately() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("{double<1\r  -> x\r}>1\r1 !double\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("2:3: missing-attached-destination"))
+}
+
 @Test func wideTerminalDisplaysStackSidebarInsteadOfInlineStack() throws {
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()

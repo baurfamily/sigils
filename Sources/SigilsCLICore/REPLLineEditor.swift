@@ -1,3 +1,5 @@
+import Foundation
+
 public struct REPLLineEditor {
     public enum Command: Equatable, Sendable {
         case insert(String)
@@ -33,6 +35,10 @@ public struct REPLLineEditor {
         String(characters)
     }
 
+    public var displayText: String {
+        text.replacingOccurrences(of: "\n", with: " ")
+    }
+
     public var textBeforeCursor: String {
         String(characters[..<cursor])
     }
@@ -41,7 +47,27 @@ public struct REPLLineEditor {
         String(characters[cursor...])
     }
 
+    public var displayTextBeforeCursor: String {
+        textBeforeCursor.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    public var displayTextAfterCursor: String {
+        textAfterCursor.replacingOccurrences(of: "\n", with: " ")
+    }
+
     public init() {}
+
+    public mutating func takeSubmittedLine() -> String {
+        let line = text
+        resetInput()
+        return line
+    }
+
+    public mutating func recordSubmission(_ source: String) {
+        if !source.isEmpty, history.last != source {
+            history.append(source)
+        }
+    }
 
     public mutating func handle(_ command: Command) -> Result {
         switch command {

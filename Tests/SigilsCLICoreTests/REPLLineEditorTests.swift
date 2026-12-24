@@ -136,6 +136,21 @@ import Testing
     #expect(editor.text == "draft")
 }
 
+@Test func multilineSubmissionCanBeRecordedAsOneHistoryItem() {
+    var editor = REPLLineEditor()
+    #expect(editor.takeSubmittedLine() == "")
+    _ = editor.handle(.insert("{double<1"))
+    #expect(editor.takeSubmittedLine() == "{double<1")
+    _ = editor.handle(.insert("  2 *"))
+    #expect(editor.takeSubmittedLine() == "  2 *")
+    editor.recordSubmission("{double<1\n  2 *\n}>1")
+    #expect(editor.history == ["{double<1\n  2 *\n}>1"])
+
+    _ = editor.handle(.previousHistory)
+    #expect(editor.text == "{double<1\n  2 *\n}>1")
+    #expect(editor.displayText == "{double<1   2 * }>1")
+}
+
 private func submit(_ text: String, using editor: inout REPLLineEditor) {
     _ = editor.handle(.insert(text))
     _ = editor.handle(.submit)

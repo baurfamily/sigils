@@ -393,7 +393,7 @@ private func frontmatterRange(
     return (true, nil)
 }
 
-private func sourceLocations(_ source: String) -> [SourceLocation] {
+internal func sourceLocations(_ source: String) -> [SourceLocation] {
     var locations: [SourceLocation] = []
     var line = 1
     var column = 1

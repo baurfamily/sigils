@@ -58,6 +58,18 @@ single-line editing slice rather than being evaluated as multiple submissions.
 Redirected standard input continues to use the existing simple line-at-a-time
 fallback.
 
+The interactive terminal supports multiline submissions. A structurally open
+function, loop, record, tuple, bracket, block comment, regex, or triple-quoted
+string continues at the `... ` prompt. Enter preserves a newline between lines,
+and complete source is evaluated once. Malformed complete input reports its
+error immediately. Ctrl-C discards all pending lines; Ctrl-D on an empty
+continuation cancels back to `> `.
+
+Completed multiline submissions are one history item with embedded newlines.
+Diagnostics use line numbers from the complete joined submission. The editor
+remains single-line per interaction, so editing earlier continuation lines is
+not yet supported.
+
 On terminals at least 100 columns wide, the REPL shows the stack as a
 32-column sidebar. Entries are top-first and include their index, runtime type,
 and a truncated display value. A short terminal shows a `+N more` row for

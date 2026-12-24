@@ -79,6 +79,7 @@ func runREPL() {
 
 func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interpreter) {
     var editor = REPLLineEditor()
+    var pendingLines: [String] = []
     let sidebar = REPLStackSidebar(terminal: terminal)
     defer { terminal.restore() }
     defer { sidebar.clear() }
@@ -89,27 +90,65 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             writeOutput("\n")
             return
         }
-        let result = editor.handle(command)
+        if command == .endOfTransmission,
+           !pendingLines.isEmpty, editor.text.isEmpty {
+            pendingLines.removeAll()
+            _ = editor.handle(.cancel)
+            writeOutput("\n")
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+            continue
+        }
+        let result: REPLLineEditor.Result
+        if command == .submit {
+            result = .submitted(editor.takeSubmittedLine())
+        } else {
+            result = editor.handle(command)
+        }
         switch result {
         case .updated:
             if command == .clear {
                 writeOutput("\u{1B}[2J\u{1B}[H")
             }
-            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+            redrawREPLLine(
+                editor, sidebar: sidebar, interpreter: interpreter,
+                prompt: pendingLines.isEmpty ? "> " : "... "
+            )
         case .cancelled:
+            pendingLines.removeAll()
             writeOutput("^C\n")
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
+            let sourceLines = pendingLines + [source]
+            let joined = sourceLines.joined(separator: "\n")
+            let completeness = SourceCompletenessChecker.classify(joined)
+            if case .incomplete = completeness {
+                pendingLines = sourceLines
+                writeOutput(
+                    "\r\u{1B}[2K"
+                        + (sourceLines.count > 1 ? "... " : "> ")
+                        + REPLStackDisplay.highlightedCommand(
+                            source, enabled: terminal.supportsColor()
+                        )
+                        + "\n"
+                )
+                redrawREPLLine(
+                    editor, sidebar: sidebar, interpreter: interpreter, prompt: "... "
+                )
+                continue
+            }
+            pendingLines.removeAll()
+            editor.recordSubmission(joined)
             sidebar.clear()
             writeOutput(
-                "\r\u{1B}[2K> "
+                "\r\u{1B}[2K"
+                    + (sourceLines.count > 1 ? "... " : "> ")
                     + REPLStackDisplay.highlightedCommand(
                         source, enabled: terminal.supportsColor()
                     )
                     + "\n"
             )
             displayREPLResult(
-                interpreter.executeInteractive(source),
+                interpreter.executeInteractive(joined),
                 interpreter: &interpreter,
                 includeInlineStack: !sidebar.isVisible,
                 colors: terminal.supportsColor()
@@ -134,12 +173,13 @@ func runSimpleREPL(interpreter: inout Interpreter) {
 }
 
 func redrawREPLLine(
-    _ editor: REPLLineEditor, sidebar: REPLStackSidebar, interpreter: Interpreter
+    _ editor: REPLLineEditor, sidebar: REPLStackSidebar, interpreter: Interpreter,
+    prompt: String = "> "
 ) {
-    writeOutput("\r\u{1B}[2K> ")
-    writeOutput(editor.textBeforeCursor)
+    writeOutput("\r\u{1B}[2K\(prompt)")
+    writeOutput(editor.displayTextBeforeCursor)
     writeOutput("\u{1B}7")
-    writeOutput(editor.textAfterCursor)
+    writeOutput(editor.displayTextAfterCursor)
     writeOutput("\u{1B}[K\u{1B}8")
     sidebar.render(interpreter.stack)
 }

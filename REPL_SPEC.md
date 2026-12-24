@@ -222,6 +222,11 @@ Focused Swift tests cover:
 - responsive stack-sidebar drawing and inline fallback;
 - a tall stack showing top values and a `+N more` row;
 - empty and nonempty Ctrl-D behavior.
+- multiline submission completion and cancellation;
+- continuation prompt rendering;
+- one-item multiline history storage;
+- source completeness classification for delimiters, strings, regexes, and
+  comments.
 
 ### CLI and platform tests
 
@@ -237,6 +242,8 @@ The automated suite covers:
 - a Unix pseudo-terminal can enter, edit, navigate history, and exit;
 - terminal settings are restored after a pseudo-terminal session;
 - Windows console compilation is preserved by conditional platform code.
+- a completed multiline submission is evaluated once;
+- multiline diagnostics retain joined source line numbers.
 
 Where the continuous-integration environment cannot run a platform TTY test,
 the pure input-model coverage remains required and the omitted TTY case is

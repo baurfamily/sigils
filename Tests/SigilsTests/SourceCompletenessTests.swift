@@ -1,0 +1,77 @@
+import Testing
+import Sigils
+
+@Test func sourceCompletenessDistinguishesIncompleteAndInvalidSyntax() {
+    guard case .incomplete(let expected) = SourceCompletenessChecker.classify("{double<1") else {
+        Issue.record("Expected incomplete function")
+        return
+    }
+    #expect(expected == "}")
+    guard case .complete = SourceCompletenessChecker.classify("{double<1 2 * }>1") else {
+        Issue.record("Expected complete function")
+        return
+    }
+    guard case .invalid(let error) = SourceCompletenessChecker.classify("(1 2]") else {
+        Issue.record("Expected mismatched delimiter error")
+        return
+    }
+    #expect(error.code == .syntaxError)
+}
+
+@Test func sourceCompletenessTreatsOrdinaryAndMultilineStringsDifferently() {
+    guard case .invalid = SourceCompletenessChecker.classify("\"hello") else {
+        Issue.record("Expected ordinary string to be invalid")
+        return
+    }
+    guard case .incomplete = SourceCompletenessChecker.classify("\"\"\"\nhello") else {
+        Issue.record("Expected multiline string to continue")
+        return
+    }
+    guard case .complete = SourceCompletenessChecker.classify("\"\"\"\nhello\n\"\"\"") else {
+        Issue.record("Expected closed multiline string")
+        return
+    }
+}
+
+@Test func sourceCompletenessDetectsStructuredAndMismatchedInput() {
+    guard case .incomplete(let recordClose) =
+        SourceCompletenessChecker.classify("#(\n  name: \"Ada\",") else {
+        Issue.record("Expected incomplete record")
+        return
+    }
+    #expect(recordClose == ")")
+    guard case .invalid(let recordError) =
+        SourceCompletenessChecker.classify("#(name: \"Ada\"]") else {
+        Issue.record("Expected mismatched record closer")
+        return
+    }
+    #expect(recordError.line == 1)
+    guard case .invalid =
+        SourceCompletenessChecker.classify("#(name: \"Ada\",,)") else {
+        Issue.record("Malformed record should be invalid immediately")
+        return
+    }
+    guard case .invalid =
+        SourceCompletenessChecker.classify("1 2 -> x") else {
+        Issue.record("Detached destination should be invalid immediately")
+        return
+    }
+}
+
+@Test func sourceCompletenessHandlesCommentsAndRegexes() {
+    guard case .incomplete(let expected) =
+        SourceCompletenessChecker.classify("/* comment") else {
+        Issue.record("Expected block comment continuation")
+        return
+    }
+    #expect(expected == "*/")
+    guard case .complete =
+        SourceCompletenessChecker.classify("/* comment */ 1") else {
+        Issue.record("Expected closed block comment")
+        return
+    }
+    guard case .complete = SourceCompletenessChecker.classify("/pattern/ 1") else {
+        Issue.record("Expected closed regex")
+        return
+    }
+}

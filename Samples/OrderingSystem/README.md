@@ -18,6 +18,8 @@ bin/sigils Samples/OrderingSystem/invoke.sigils
 
 For a step-by-step construction of the project, read
 [Build an Ordering System](../../Docs/CreateAnApp/ordering-system.md).
+After completing it, continue with
+[Extend the Ordering System](../../Docs/CreateAnApp/ordering-system-advanced.md).
 
 Example state lookup:
 

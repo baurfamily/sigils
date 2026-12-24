@@ -8,6 +8,30 @@ public struct SpecReport: Sendable {
     public var lowPassed = 0
     public var lowFailed = 0
     public var results: [String] = []
+    public var cases: [SpecCaseResult] = []
+}
+
+public struct SpecCaseResult: Sendable, Equatable, Identifiable {
+    public enum Status: Sendable, Equatable {
+        case passed
+        case failed
+    }
+
+    public var id: String { "\(file):\(document)" }
+    public let file: String
+    public let document: Int
+    public let name: String
+    public let lowConfidence: Bool
+    public let status: Status
+    public let detail: String?
+    public let comparisons: [SpecComparison]
+}
+
+public struct SpecComparison: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let title: String
+    public let expected: String
+    public let received: String
 }
 
 public struct SpecError: Error, LocalizedError, CustomStringConvertible {
@@ -34,9 +58,16 @@ public enum SpecRunner {
                 report.lowPassed += fileReport.lowPassed
                 report.lowFailed += fileReport.lowFailed
                 report.results += fileReport.results
+                report.cases += fileReport.cases
             } catch {
                 report.failed += 1
-                report.results.append("FAIL \(file): \(error)")
+                let detail = String(describing: error)
+                report.results.append("FAIL \(file): \(detail)")
+                report.cases.append(SpecCaseResult(
+                    file: file, document: 0, name: URL(fileURLWithPath: file).lastPathComponent,
+                    lowConfidence: false, status: .failed, detail: detail
+                    , comparisons: []
+                ))
             }
         }
         return report
@@ -69,10 +100,10 @@ public enum SpecRunner {
                     .appendingPathComponent("sigils-spec-\(UUID().uuidString)", isDirectory: true)
                 fixtureRoot = root
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                if spec.project {
+                if spec.project || spec.invoke != nil {
                     guard let projectRoot else {
                         throw SpecError(
-                            description: "\(location): project: true requires a spec file path"
+                            description: "\(location): project invocation requires a spec file path"
                         )
                     }
                     try copyProjectFiles(from: projectRoot, to: root)
@@ -86,13 +117,43 @@ public enum SpecRunner {
                 }
                 interpreter.importRoot = root
                 interpreter.standardInput = spec.stdin
-                let execution = interpreter.evaluate(spec.code)
+                let deadline = Date().addingTimeInterval(spec.timeout)
+                var timedOut = false
+                interpreter.standardInputCancellation = {
+                    timedOut = Date() >= deadline
+                    return timedOut
+                }
+                let source: String
+                if let invoke = spec.invoke {
+                    let entrypoint = root.appendingPathComponent(invoke)
+                    guard FileManager.default.fileExists(atPath: entrypoint.path),
+                          isContained(entrypoint, in: root) else {
+                        throw SpecError(
+                            description: "\(location): invoke entrypoint \(invoke) was not found in the project"
+                        )
+                    }
+                    source = try String(contentsOf: entrypoint, encoding: .utf8)
+                } else {
+                    source = spec.code ?? ""
+                }
+                let execution = interpreter.evaluate(source)
                 let output = execution.output
+                let receivedError = execution.error.map {
+                    describeError($0, relativeTo: root)
+                } ?? "none"
                 var differences: [String] = []
-                if execution.error?.identifier != spec.error {
+                var comparisons: [SpecComparison] = []
+                if timedOut {
+                    differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
+                } else if execution.error?.identifier != spec.error {
                     differences.append(
-                        "error expected \(spec.error ?? "none"), got \(execution.error?.description ?? "none")"
+                        "error expected \(spec.error ?? "none"), got \(receivedError)"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "error", title: "Error",
+                        expected: spec.error ?? "none",
+                        received: receivedError
+                    ))
                 }
                 if let expectedSource = spec.errorSource {
                     let actualSource = execution.error?.sourceURL?.path ?? ""
@@ -100,6 +161,10 @@ public enum SpecRunner {
                         differences.append(
                             "error source expected \(String(reflecting: expectedSource)), got \(String(reflecting: actualSource))"
                         )
+                        comparisons.append(SpecComparison(
+                            id: "error-source", title: "Error source",
+                            expected: expectedSource, received: actualSource
+                        ))
                     }
                 }
                 let actualOutput = spec.exactOutput ? output : removingFinalNewline(output)
@@ -109,6 +174,23 @@ public enum SpecRunner {
                         differences.append(
                             "output expected \(String(reflecting: expected)), got \(String(reflecting: output))"
                         )
+                        comparisons.append(SpecComparison(
+                            id: "output", title: "Output",
+                            expected: expected, received: output
+                        ))
+                    }
+                }
+                for pattern in spec.outputMatches {
+                    let regex = try NSRegularExpression(pattern: pattern)
+                    let range = NSRange(output.startIndex..<output.endIndex, in: output)
+                    if regex.firstMatch(in: output, range: range) == nil {
+                        differences.append(
+                            "output did not match \(String(reflecting: pattern))"
+                        )
+                        comparisons.append(SpecComparison(
+                            id: "output-pattern-\(comparisons.count)", title: "Output pattern",
+                            expected: pattern, received: output
+                        ))
                     }
                 }
                 if let expected = spec.standardError,
@@ -116,25 +198,50 @@ public enum SpecRunner {
                     differences.append(
                         "stderr expected \(String(reflecting: expected)), got \(String(reflecting: execution.standardError))"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "stderr", title: "Standard error",
+                        expected: expected, received: execution.standardError
+                    ))
                 }
                 if let expectedStack = spec.stack,
                    !expectedStack.elementsEqual(interpreter.stack, by: { $0.matches($1) }) {
                     differences.append(
                         "stack expected \(describeExpected(expectedStack)), got \(describe(interpreter.stack))"
                     )
+                    comparisons.append(SpecComparison(
+                        id: "stack", title: "Stack",
+                        expected: describeExpected(expectedStack),
+                        received: describe(interpreter.stack)
+                    ))
                 }
                 if differences.isEmpty {
                     if lowConfidence { report.lowPassed += 1 }
                     else { report.passed += 1 }
                     report.results.append("PASS \(location)")
+                    report.cases.append(SpecCaseResult(
+                        file: label, document: index, name: spec.name,
+                        lowConfidence: lowConfidence, status: .passed, detail: nil,
+                        comparisons: []
+                    ))
                 } else {
                     if lowConfidence { report.lowFailed += 1 }
                     else { report.failed += 1 }
-                    report.results.append("FAIL \(location): \(differences.joined(separator: "; "))")
+                    let detail = differences.joined(separator: "; ")
+                    report.results.append("FAIL \(location): \(detail)")
+                    report.cases.append(SpecCaseResult(
+                        file: label, document: index, name: spec.name,
+                        lowConfidence: lowConfidence, status: .failed, detail: detail,
+                        comparisons: comparisons
+                    ))
                 }
             } catch {
                 report.failed += 1
                 report.results.append("FAIL \(location): \(error)")
+                report.cases.append(SpecCaseResult(
+                    file: label, document: index, name: "Case \(index)",
+                    lowConfidence: false, status: .failed, detail: String(describing: error),
+                    comparisons: []
+                ))
             }
         }
         if let error = documents.error { throw error }
@@ -144,8 +251,10 @@ public enum SpecRunner {
 
     private struct Case {
         let name: String
-        let code: String
+        let code: String?
+        let invoke: String?
         let output: String?
+        let outputMatches: [String]
         let exactOutput: Bool
         let stack: [ExpectedValue]?
         let error: String?
@@ -153,6 +262,7 @@ public enum SpecRunner {
         let files: [String: String]
         let project: Bool
         let stdin: String
+        let timeout: TimeInterval
         let standardError: String?
         let errorSource: String?
     }
@@ -249,8 +359,9 @@ public enum SpecRunner {
     private static func decode(_ node: Node) throws -> Case {
         guard let mapping = node.mapping else { throw invalid("Case must be a mapping") }
         let allowed: Set<String> = [
-            "name", "code", "output", "stack", "commentary", "confidence", "error", "files",
-            "stdin", "stderr", "error-source", "project",
+            "name", "code", "invoke", "output", "output_matches", "stack", "commentary",
+            "confidence", "error", "files", "stdin", "stderr", "error-source", "project",
+            "timeout",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -271,8 +382,28 @@ public enum SpecRunner {
               let nameText = name.string, !nameText.isEmpty else {
             throw invalid("name must be a nonempty string")
         }
-        guard let code = node["code"], code.tag == Tag(.str), let source = code.string else {
-            throw invalid("code must be a string")
+        let source: String?
+        if let code = node["code"] {
+            guard code.tag == Tag(.str), let text = code.string else {
+                throw invalid("code must be a string")
+            }
+            source = text
+        } else {
+            source = nil
+        }
+        let invoke: String?
+        if let value = node["invoke"] {
+            if value.tag == Tag(.bool), value.bool == true {
+                invoke = "invoke.sigils"
+            } else if value.tag == Tag(.str), let path = value.string,
+                      isFixturePath(path) {
+                invoke = path
+            } else {
+                throw invalid("invoke must be true or a relative project path")
+            }
+        } else { invoke = nil }
+        guard (source == nil) != (invoke == nil) else {
+            throw invalid("Specify exactly one of code or invoke")
         }
         let expectedError: String?
         if let error = node["error"] {
@@ -288,7 +419,31 @@ public enum SpecRunner {
             else if output.tag == Tag(.str), let text = output.string { outputText = text }
             else { throw invalid("output must be a string or null") }
         } else if expectedError != nil { outputText = nil }
-        else { throw invalid("Missing output") }
+        else { outputText = nil }
+        let outputMatches: [String]
+        if let matches = node["output_matches"] {
+            if matches.tag == Tag(.str), let pattern = matches.string {
+                outputMatches = [pattern]
+            } else if let sequence = matches.sequence, !sequence.isEmpty {
+                outputMatches = try sequence.map { pattern in
+                    guard pattern.tag == Tag(.str), let text = pattern.string else {
+                        throw invalid("output_matches array entries must be strings")
+                    }
+                    return text
+                }
+            } else {
+                throw invalid("output_matches must be a string or nonempty array of strings")
+            }
+            for pattern in outputMatches {
+                do { _ = try NSRegularExpression(pattern: pattern) }
+                catch { throw invalid("output_matches contains an invalid regular expression: \(pattern)") }
+            }
+        } else {
+            outputMatches = []
+        }
+        guard outputText != nil || !outputMatches.isEmpty || expectedError != nil else {
+            throw invalid("Missing output or output_matches")
+        }
         let stack: [ExpectedValue]?
         if let stackNode = node["stack"] {
             if stackNode.tag == Tag(.null) { stack = [] }
@@ -325,11 +480,31 @@ public enum SpecRunner {
         }
         let stdin: String
         if let node = node["stdin"] {
-            guard node.tag == Tag(.str), let text = node.string else {
-                throw invalid("stdin must be a string")
+            if node.tag == Tag(.str), let text = node.string {
+                stdin = text
+            } else if let sequence = node.sequence {
+                let lines = try sequence.map { line -> String in
+                    guard line.tag == Tag(.str), let text = line.string else {
+                        throw invalid("stdin array entries must be strings")
+                    }
+                    return text
+                }
+                stdin = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+            } else {
+                throw invalid("stdin must be a string or array of strings")
             }
-            stdin = text
         } else { stdin = "" }
+        let timeout: TimeInterval
+        if let node = node["timeout"] {
+            guard node.tag == Tag(.float) || node.tag == Tag(.int),
+                  let text = node.string, let value = Double(text),
+                  value.isFinite, value > 0 else {
+                throw invalid("timeout must be a positive number of seconds")
+            }
+            timeout = value
+        } else {
+            timeout = 5
+        }
         let standardError: String?
         if let node = node["stderr"] {
             guard node.tag == Tag(.str) || node.tag == Tag(.null) else {
@@ -346,11 +521,18 @@ public enum SpecRunner {
         } else { errorSource = nil }
         let style = node["output"]?.scalar?.style
         return Case(
-            name: nameText, code: source, output: outputText,
+            name: nameText, code: source, invoke: invoke,
+            output: outputText, outputMatches: outputMatches,
             exactOutput: style == .literal || style == .folded, stack: stack,
             error: expectedError, confidence: confidence, files: files, project: project,
-            stdin: stdin, standardError: standardError, errorSource: errorSource
+            stdin: stdin, timeout: timeout,
+            standardError: standardError, errorSource: errorSource
         )
+    }
+
+    private static func formatTimeout(_ timeout: TimeInterval) -> String {
+        if timeout.rounded() == timeout { return String(Int(timeout)) }
+        return String(timeout)
     }
 
     private static func isFixturePath(_ path: String) -> Bool {
@@ -358,6 +540,12 @@ public enum SpecRunner {
               !path.contains("\\"), !path.contains(":") else { return false }
         let segments = path.split(separator: "/", omittingEmptySubsequences: false)
         return segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    private static func isContained(_ url: URL, in root: URL) -> Bool {
+        let candidate = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let directory = root.standardizedFileURL.resolvingSymlinksInPath().path + "/"
+        return candidate.hasPrefix(directory)
     }
 
     private static func isErrorIdentifier(_ text: String) -> Bool {
@@ -485,6 +673,19 @@ public enum SpecRunner {
         throw invalid(
             "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, resources, or file handles"
         )
+    }
+
+    private static func describeError(
+        _ error: LanguageError, relativeTo fixtureRoot: URL
+    ) -> String {
+        let location = "\(error.line):\(error.column): \(error.identifier): \(error.message)"
+        guard let sourceURL = error.sourceURL else { return location }
+        let sourcePath = sourceURL.standardizedFileURL.path
+        let rootPath = fixtureRoot.standardizedFileURL.path
+        if sourcePath.hasPrefix(rootPath + "/") {
+            return "\(String(sourcePath.dropFirst(rootPath.count + 1))):\(location)"
+        }
+        return "\(sourceURL.lastPathComponent):\(location)"
     }
 
     private static func invalid(_ message: String) -> SpecError {

@@ -5,6 +5,25 @@ import Foundation
 import LanguageSupport
 import SigilsSpecRunner
 import StudioCore
+import Yams
+
+struct ProjectTestCase: Identifiable {
+    enum Status {
+        case notRun
+        case passed
+        case failed
+    }
+
+    let id: String
+    let url: URL
+    let document: Int
+    let line: Int
+    let name: String
+    let lowConfidence: Bool
+    let status: Status
+    let detail: String?
+    let comparisons: [SpecComparison]
+}
 
 enum ConsoleMode: String, CaseIterable {
     case run = "Run"
@@ -355,6 +374,9 @@ final class OpenDocument: ObservableObject, Identifiable {
             let service = SigilsLanguageService(sourceID: sourceID)
             languageService = service
             language = SigilsLanguage.configuration(service: service)
+        } else if YAMLLanguage.supportedExtensions.contains(id.pathExtension.lowercased()) {
+            languageService = nil
+            language = YAMLLanguage.configuration(service: YAMLLanguageService())
         } else {
             languageService = nil
             language = .none
@@ -383,7 +405,11 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var testReport: SpecReport?
     @Published private(set) var testTranscript = ""
     @Published private(set) var isTesting = false
+    @Published private(set) var projectTests: [ProjectTestCase] = []
     @Published var consoleInput = ""
+    @Published var showsRunWarnings: Bool
+    @Published var automaticallyRunsTestsOnSave: Bool
+    @Published private(set) var isTestsNavigatorVisible = false
     @Published private(set) var editorFontSize: Double
     @Published private(set) var debugSnapshot: StudioDebugSnapshot?
     @Published private(set) var debugURL: URL?
@@ -394,6 +420,8 @@ final class WorkspaceModel: ObservableObject {
     private var runTask: Task<Void, Never>?
     private var runURL: URL?
     private var testTask: Task<Void, Never>?
+    private var automaticTestTask: Task<Void, Never>?
+    private var suppressAutomaticTestsOnSave = false
     private var activeRunInput = ""
     private var debugSession: StudioDebugSession?
     private var debugTask: Task<Void, Never>?
@@ -438,7 +466,7 @@ final class WorkspaceModel: ObservableObject {
     var canStopDebug: Bool { debugSession != nil || isDebugRunning }
     var canStopRun: Bool { isRunning }
     var canSubmitConsole: Bool {
-        guard consoleMode != .tests, !isTesting, !isConsoleRunning, !isRunning else {
+        guard !isTesting, !isConsoleRunning, !isRunning else {
             return false
         }
         if isAwaitingRunInput { return true }
@@ -465,15 +493,43 @@ final class WorkspaceModel: ObservableObject {
 
     private enum PreferenceKey {
         static let editorFontSize = "SigilsStudio.editorFontSize"
+        static let showsRunWarnings = "SigilsStudio.showsRunWarnings"
+        static let automaticallyRunsTestsOnSave = "SigilsStudio.automaticallyRunsTestsOnSave"
         static let projectURL = "SigilsStudio.projectURL"
         static let openDocuments = "SigilsStudio.openDocuments"
         static let activeDocument = "SigilsStudio.activeDocument"
     }
 
-    init() {
+    init(automaticTestsOnSave: Bool? = nil) {
         let storedEditorSize = UserDefaults.standard.double(forKey: PreferenceKey.editorFontSize)
         editorFontSize = storedEditorSize == 0 ? 13 : storedEditorSize
+        let defaults = UserDefaults.standard
+        showsRunWarnings = defaults.object(forKey: PreferenceKey.showsRunWarnings) == nil
+            ? true
+            : defaults.bool(forKey: PreferenceKey.showsRunWarnings)
+        automaticallyRunsTestsOnSave = automaticTestsOnSave
+            ?? defaults.bool(forKey: PreferenceKey.automaticallyRunsTestsOnSave)
         restorePreviousWorkspace()
+    }
+
+    func setShowsRunWarnings(_ value: Bool) {
+        showsRunWarnings = value
+        UserDefaults.standard.set(value, forKey: PreferenceKey.showsRunWarnings)
+    }
+
+    func setAutomaticallyRunsTestsOnSave(_ value: Bool) {
+        automaticallyRunsTestsOnSave = value
+        UserDefaults.standard.set(value, forKey: PreferenceKey.automaticallyRunsTestsOnSave)
+        automaticTestTask?.cancel()
+        automaticTestTask = nil
+    }
+
+    func setTestsNavigatorVisible(_ value: Bool) {
+        isTestsNavigatorVisible = value
+        if !value {
+            automaticTestTask?.cancel()
+            automaticTestTask = nil
+        }
     }
 
     func increaseEditorFont() {
@@ -748,6 +804,7 @@ final class WorkspaceModel: ObservableObject {
             guard resolveUnsavedDocuments() else { return }
             root = url
             entries = newEntries
+            refreshProjectTests()
             moduleIndexTask?.cancel()
             documents = []
             activeID = nil
@@ -755,6 +812,8 @@ final class WorkspaceModel: ObservableObject {
             renameRequest = nil
             testTask?.cancel()
             testTask = nil
+            automaticTestTask?.cancel()
+            automaticTestTask = nil
             isTesting = false
             testReport = nil
             testTranscript = ""
@@ -1020,6 +1079,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             root = projectURL
             entries = try ProjectFiles.entries(in: projectURL)
+            refreshProjectTests()
             let stored = defaults.array(forKey: PreferenceKey.openDocuments) as? [[String: Any]] ?? []
             for item in stored {
                 guard let path = item["path"] as? String else { continue }
@@ -1139,6 +1199,8 @@ final class WorkspaceModel: ObservableObject {
             refreshModuleCatalog()
             refresh()
             refreshImportedModules()
+            refreshProjectTests()
+            scheduleAutomaticProjectTests()
             error = nil
             return true
         } catch ProjectFileError.changed {
@@ -1591,12 +1653,19 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func runProjectTests() {
+        runProjectTests(automatically: false)
+    }
+
+    private func runProjectTests(automatically: Bool) {
         guard canRunProjectTests, let root else { return }
-        let testPreparation = resolveDocumentsForTests()
+        let testPreparation = automatically
+            ? (continueRun: true, excludedUnsavedChanges: hasUnsavedProjectChanges)
+            : resolveDocumentsForTests()
         guard testPreparation.continueRun else { return }
         error = nil
         isTesting = true
         testReport = nil
+        refreshProjectTests()
         consoleMode = .tests
         testTranscript = ""
         if testPreparation.excludedUnsavedChanges {
@@ -1615,6 +1684,7 @@ final class WorkspaceModel: ObservableObject {
             guard !Task.isCancelled else { return }
             if let report = outcome.0 {
                 testReport = report
+                updateProjectTests(with: report)
                 let details = report.results.isEmpty
                     ? ""
                     : report.results.joined(separator: "\n") + "\n"
@@ -1636,8 +1706,134 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
+    private var hasUnsavedProjectChanges: Bool {
+        guard let root else { return false }
+        return documents.contains {
+            guard $0.isDirty else { return false }
+            guard let url = $0.url else { return true }
+            return url == root || ProjectFiles.isDescendant(url, of: root)
+        }
+    }
+
+    private func scheduleAutomaticProjectTests() {
+        automaticTestTask?.cancel()
+        guard automaticallyRunsTestsOnSave, isTestsNavigatorVisible,
+              !suppressAutomaticTestsOnSave, root != nil else {
+            automaticTestTask = nil
+            return
+        }
+        automaticTestTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard let self, self.automaticallyRunsTestsOnSave,
+                  self.isTestsNavigatorVisible else { return }
+            while !self.canRunProjectTests {
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    return
+                }
+                guard self.automaticallyRunsTestsOnSave, self.isTestsNavigatorVisible,
+                      self.root != nil else { return }
+            }
+            self.automaticTestTask = nil
+            self.runProjectTests(automatically: true)
+        }
+    }
+
     var displayedTranscript: String {
         consoleMode == .tests ? testTranscript : consoleTranscript
+    }
+
+    func refreshProjectTests() {
+        guard let root else {
+            projectTests = []
+            return
+        }
+        projectTests = flattenTestEntries(entries)
+            .filter {
+                $0.children == nil
+                    && ( $0.url.lastPathComponent.hasSuffix(".spec.yml")
+                        || $0.url.lastPathComponent.hasSuffix(".spec.yaml"))
+                    && ProjectFiles.isDescendant($0.url, of: root)
+            }
+            .flatMap(discoverTests(in:))
+            .sorted {
+                if $0.url.path == $1.url.path { return $0.document < $1.document }
+                return $0.url.path < $1.url.path
+            }
+    }
+
+    func openProjectTest(_ test: ProjectTestCase) {
+        navigateToDiagnostic(url: test.url, line: test.line, column: 1)
+    }
+
+    private func discoverTests(in entry: ProjectEntry) -> [ProjectTestCase] {
+        do {
+            let text = try String(contentsOf: entry.url, encoding: .utf8)
+            var documents = try Yams.compose_all(yaml: text)
+            var tests: [ProjectTestCase] = []
+            var document = 0
+            while let node = documents.next() {
+                document += 1
+                guard node.scalar?.string.isEmpty != true, let mapping = node.mapping else { continue }
+                let name = mapping["name"]?.scalar?.string ?? "Case \(document)"
+                let low = mapping["confidence"]?.scalar?.string == "low"
+                let line = mapping.first(where: { $0.key.scalar?.string == "name" })?
+                    .key.mark?.line ?? node.mark?.line ?? 1
+                tests.append(ProjectTestCase(
+                    id: projectTestID(url: entry.url, document: document),
+                    url: entry.url, document: document, line: line,
+                    name: name, lowConfidence: low, status: .notRun, detail: nil,
+                    comparisons: []
+                ))
+            }
+            if let error = documents.error { throw error }
+            return tests
+        } catch {
+            return [ProjectTestCase(
+                id: projectTestID(url: entry.url, document: 0),
+                url: entry.url, document: 0, line: 1,
+                name: "Unable to read \(entry.url.lastPathComponent)",
+                lowConfidence: false, status: .failed, detail: String(describing: error),
+                comparisons: []
+            )]
+        }
+    }
+
+    private func updateProjectTests(with report: SpecReport) {
+        refreshProjectTests()
+        let results = Dictionary(
+            uniqueKeysWithValues: report.cases.map {
+                (
+                    projectTestID(url: URL(fileURLWithPath: $0.file), document: $0.document),
+                    $0
+                )
+            }
+        )
+        projectTests = projectTests.map { test in
+            guard let result = results[test.id] else { return test }
+            return ProjectTestCase(
+                id: test.id, url: test.url, document: test.document,
+                line: test.line,
+                name: result.name.isEmpty ? test.name : result.name,
+                lowConfidence: result.lowConfidence,
+                status: result.status == .passed ? .passed : .failed,
+                detail: result.detail,
+                comparisons: result.comparisons
+            )
+        }
+    }
+
+    private func flattenTestEntries(_ entries: [ProjectEntry]) -> [ProjectEntry] {
+        entries.flatMap { [$0] + flattenTestEntries($0.children ?? []) }
+    }
+
+    private func projectTestID(url: URL, document: Int) -> String {
+        "\(url.standardizedFileURL.resolvingSymlinksInPath().path):\(document)"
     }
 
     private func resolveDocumentsForTests()
@@ -1657,7 +1853,10 @@ final class WorkspaceModel: ObservableObject {
             alert.addButton(withTitle: "Don't Save")
             switch alert.runModal() {
             case .alertFirstButtonReturn:
-                guard save(document) else { return (false, excluded) }
+                suppressAutomaticTestsOnSave = true
+                let saved = save(document)
+                suppressAutomaticTestsOnSave = false
+                guard saved else { return (false, excluded) }
             case .alertThirdButtonReturn:
                 excluded = true
             default:

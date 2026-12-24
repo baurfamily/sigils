@@ -83,6 +83,9 @@ consumes null without emitting bytes, including a newline.
 | `?->name` | copy/store |
 | `@index` | move stack entry to top; `0` is the top |
 | `?@index` | copy stack entry to top |
+| `<-` in a value expression | sequentially consume and supply the current top |
+| `@index` in a value expression | snapshot-select a value and consume its source position |
+| `?@index` in a value expression | snapshot-copy a value without consuming its source position |
 | `^` | materialize string/array as a sequence array |
 | `^@index` | select sequence element left-to-right; `0` is first |
 | `^@key` | select a record field by key; missing keys produce null |

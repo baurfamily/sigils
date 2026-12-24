@@ -36,15 +36,21 @@ explicitly supported interpreter primitives.
 | --- | --- |
 | `print` | converted top value → standard output with LF |
 | `prompt` | display value exactly, then read one line from standard input |
+| `debug` | print the top value with LF without consuming it; report an empty stack |
+| `debugStack` | print the current stack as an array without consuming it |
 
 ```sigils
 &:console
 "Name? " !console:prompt ->name
 name !console:print
+name !console:debug
+!console:debugStack
 ```
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
-available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
+available directly as `stdio://in`, `stdio://out`, and `stdio://err`. `debug`
+prints `<empty stack>` when no value is available. Both debugging exports use
+Sigils string rendering, so composite values are safe to inspect.
 
 ## `collections`
 

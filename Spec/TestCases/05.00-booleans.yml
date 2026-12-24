@@ -249,12 +249,12 @@ code: |
 output:
 stack: [10, 20, 30]
 ---
-name: bracketed expressions cannot move stack values
-confidence: high
+name: bracketed expressions can consume stack values
+confidence: medium
 code: |
-  99 [@0]
-error: syntax-error
-stack: [99]
+  99 1 [@0 + 1]
+output:
+stack: [99, 2]
 ---
 name: postfix logical operators combine already produced booleans
 confidence: high

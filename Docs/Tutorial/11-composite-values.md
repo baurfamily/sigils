@@ -1,12 +1,11 @@
-# 11. Composite values and upcoming forms
+# 11. Composite values
 
-This chapter covers implemented tuples, records, and structs alongside
-composite forms still under design.
+This chapter covers tuples, records, shapes, structs, and structured calls.
 
 ## Overview
 
-This chapter covers tuples, records, and structs and previews structured arguments,
-callable dispatch, mutable values, and asynchronous execution.
+Tuples and records are immutable values, shapes describe reusable field
+contracts, and structs add named contracts and methods.
 
 ## Tuples
 
@@ -105,6 +104,23 @@ optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
 
+**Gotcha: optional does not mean defaulted.** `~prefix:string` permits the input
+key to be omitted. It does not choose a value for the missing key. A record
+hydration may therefore leave an optional field absent, but a function or
+method option must be initialized before the function runs. Omitting
+`~prefix:string` from a call therefore raises `initialization-error`.
+
+Give the option an explicit default when omission should succeed:
+
+```sigils
+{:report#(prefix:string~"")<0
+  (? [prefix] prefix !print)
+}>0
+```
+
+`!report` now uses the empty string. With `~prefix:string` alone, no implicit
+default—including `.null`—is supplied.
+
 An individual shape field can compose an input fallback, converter, converter
 result fallback, and policy-wide error recovery:
 
@@ -176,8 +192,7 @@ and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
 raise `invalid-context` elsewhere and are not implicitly captured by nested
 functions.
 
-Same-type structs compare by completed fields. Factory overloads, static
-methods, and general method collision rules remain under design.
+Same-type structs compare by completed fields.
 
 ### Methods and immutable updates
 
@@ -218,6 +233,25 @@ and option names that collide with fields are rejected. `!!method` calls a
 sibling method on the current receiver; bare `!!` still calls the current
 function recursively.
 
+Methods may share a name when their option contracts differ:
+
+```sigils
+{#Orders<#(values:)
+  {:find#(state:string)<0 "state match" }>1
+  {:find#(customer:string)<0 "customer match" }>1
+}
+
+Orders#(values: items) !find#(state: "OR")
+Orders#(values: items) !find#(customer: "Ada")
+```
+
+Dispatch uses the supplied record's field names and runtime value types.
+Exact type matches are preferred when multiple contracts otherwise match. A
+single matching contract can use its normal option converters. Local function
+bindings keep lexical precedence; if no method contract matches, resolution
+can also continue to an imported function. Multiple equally applicable methods
+raise `ambiguous-call`; unmatched options raise `argument-error`.
+
 ## Structured call arguments
 
 Call channels are:
@@ -256,26 +290,9 @@ call can attach another record to override only selected values:
 Here later recursive calls inherit `limit` and retain the overridden `step`.
 An ordinary call still prepares a complete option record independently.
 
-## Multiple callable clauses
+## Distinguishing call channels
 
-A later binding model may hold more than one clause:
-
-- different arity
-- callback presence
-- option shape
-- value pattern
-- runtime type
-
-General callable overload and rebinding behavior is not implemented yet.
-
-## Async and mutable values
-
-Async scheduling, promises, mutable objects, and value/reference-copy rules
-also remain outside the current language tutorial.
-
-## Challenge: spot the compatibility seam
-
-Imagine adding this call:
+Sigils keeps structured and ordinary inputs distinct. Compare:
 
 ```sigils
 source !strings:contains#(needle: "x")
@@ -290,7 +307,7 @@ source "x" !strings:contains
 What must the parser be able to distinguish?
 
 <details>
-<summary>Reveal the proposed channels</summary>
+<summary>Reveal the channels</summary>
 
 It must distinguish:
 
@@ -315,7 +332,7 @@ receiver-first calls.
 - [11.05 anonymous records](../../Spec/TestCases/11.05-anonymous-records.yml)
 - [11.06 struct contracts](../../Spec/TestCases/11.06-struct-contracts.yml)
 - [11.07 struct methods](../../Spec/TestCases/11.07-struct-method-calls.yml)
-- [11.08 proposed record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
+- [11.08 record shapes](../../Spec/TestCases/11.08-record-shapes.yml)
 - [Implementation plan](../../PLAN.md)
 
 Return to the [tutorial index](README.md) or use the

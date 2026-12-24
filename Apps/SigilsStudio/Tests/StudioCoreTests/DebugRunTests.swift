@@ -145,11 +145,19 @@ import Foundation
 }
 
 @Test func studioDebugSessionRetainsFailureSnapshot() async {
-    let session = StudioDebugSession(source: "1 + 2\n3", importRoot: nil)
+    let sourceURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("debug-error.sigils")
+    let session = StudioDebugSession(
+        source: "1 + 2\n3", importRoot: sourceURL.deletingLastPathComponent(),
+        sourceURL: sourceURL
+    )
     let snapshot = await session.continueExecution()
     #expect(snapshot.isFinished)
     #expect(snapshot.failureLine == 1)
     #expect(snapshot.result.diagnostic?.contains("stack-underflow") == true)
+    #expect(snapshot.result.diagnosticURL == sourceURL)
+    #expect(snapshot.result.diagnosticLine == 1)
+    #expect(snapshot.result.diagnosticColumn == 3)
     #expect(snapshot.result.stack.map(\.text) == ["1"])
 }
 

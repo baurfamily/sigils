@@ -772,8 +772,86 @@ import Testing
     #expect(workspace.consoleMode == .tests)
     #expect(workspace.testReport?.passed == 1)
     #expect(workspace.testReport?.failed == 0)
+    #expect(workspace.projectTests.count == 1)
+    #expect(workspace.projectTests.first?.name == "describes the behavior")
+    #expect(workspace.projectTests.first?.status == .passed)
+    #expect(workspace.projectTests.first?.line == 1)
+    #expect(workspace.projectTests.map { $0.url.lastPathComponent }.first?.hasSuffix(".spec.yml") == true)
+    let test = try #require(workspace.projectTests.first)
+    workspace.openProjectTest(test)
+    #expect(workspace.activeDocument?.position.selections.first?.location == 0)
     #expect(workspace.testTranscript.contains("1 passed, 0 failed"))
     #expect(workspace.lastRun == nil)
+}
+
+@Test @MainActor func workspaceAutomaticallyRunsProjectSpecsAfterSave() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spec = directory.appendingPathComponent("example.spec.yml")
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("""
+    name: saved changes are tested
+    code: |
+      1 2 +
+    output:
+    stack: [3]
+    """.utf8).write(to: spec)
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: true)
+    workspace.setTestsNavigatorVisible(true)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    for _ in 0..<200 where workspace.testReport == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    #expect(workspace.consoleMode == .tests)
+    #expect(workspace.testReport?.passed == 1)
+    #expect(workspace.testTranscript.contains("saved changes are tested"))
+}
+
+@Test @MainActor func workspaceDoesNotAutomaticallyRunTestsWhenDisabled() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: false)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    try await Task.sleep(for: .milliseconds(400))
+
+    #expect(!workspace.isTesting)
+    #expect(workspace.testReport == nil)
+}
+
+@Test @MainActor func workspaceDoesNotAutomaticallyRunTestsOutsideTestsTab() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: source)
+    let workspace = WorkspaceModel(automaticTestsOnSave: true)
+    workspace.setTestsNavigatorVisible(false)
+    workspace.openProject(directory)
+    workspace.open(source)
+    let document = try #require(workspace.activeDocument)
+    document.text = "2"
+
+    #expect(workspace.save(document))
+    try await Task.sleep(for: .milliseconds(400))
+
+    #expect(!workspace.isTesting)
+    #expect(workspace.testReport == nil)
 }
 
 @Test @MainActor func workspaceReportsProjectsWithoutSpecs() async throws {
@@ -787,4 +865,18 @@ import Testing
     #expect(workspace.testReport == nil)
     #expect(workspace.testTranscript.lowercased().contains("no yaml spec files found"))
     #expect(workspace.error != nil)
+}
+
+@Test @MainActor func consoleAcceptsInputAfterTestsFinish() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("main.sigils")
+    try Data("1".utf8).write(to: file)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(file)
+    workspace.consoleMode = .tests
+
+    #expect(workspace.canSubmitConsole)
 }

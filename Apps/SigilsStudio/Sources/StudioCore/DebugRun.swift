@@ -14,7 +14,10 @@ public struct DebugRun: Sendable {
         .snapshot(
             stack: session.stack, bindings: session.variables, output: session.output,
             diagnostic: session.error?.description, notices: session.diagnostics,
-            warnings: session.warnings, handledErrors: session.handledErrors
+            warnings: session.warnings, handledErrors: session.handledErrors,
+            diagnosticURL: session.error?.sourceURL,
+            diagnosticLine: session.error?.line,
+            diagnosticColumn: session.error?.column
         )
     }
 
@@ -74,7 +77,11 @@ public actor StudioDebugSession {
                 bindings: snapshot.variables,
                 output: snapshot.output,
                 diagnostic: snapshot.error?.description,
-                handledErrors: snapshot.handledErrors
+                handledErrors: snapshot.handledErrors,
+                diagnosticURL: snapshot.error?.sourceURL,
+                diagnosticLine: snapshot.error?.line,
+                diagnosticColumn: snapshot.error?.column,
+                fallbackSourceURL: snapshot.error == nil ? nil : snapshot.sourceURL
             ),
             nextLine: snapshot.location?.line,
             failureLine: snapshot.error.map(\.line),
@@ -132,7 +139,11 @@ public actor StudioDebugSession {
             diagnostic: result.error?.description,
             notices: result.diagnostics,
             warnings: result.warnings,
-            handledErrors: result.handledErrors
+            handledErrors: result.handledErrors,
+            diagnosticURL: result.error?.sourceURL,
+            diagnosticLine: result.error?.line,
+            diagnosticColumn: result.error?.column,
+            fallbackSourceURL: run.snapshot.sourceURL
         )
     }
 }

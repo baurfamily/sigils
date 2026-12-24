@@ -19,6 +19,9 @@ import SigilsSpecRunner
     """)
     #expect(report.passed == 2)
     #expect(report.failed == 0)
+    #expect(report.cases.map(\.name) == ["first", "second"])
+    #expect(report.cases.map(\.document) == [1, 2])
+    #expect(report.cases.allSatisfy { $0.status == .passed })
 }
 
 @Test func stackComparisonPreservesTypesAndOrder() throws {
@@ -41,6 +44,43 @@ import SigilsSpecRunner
     stack: []
     """)
     #expect(report.failed == 1)
+}
+
+@Test func failedCasesExposeStructuredComparisons() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: visible differences
+    code: '"actual" !print 2'
+    output: expected
+    stack: [1]
+    """)
+    let result = try #require(report.cases.first)
+    #expect(result.status == .failed)
+    #expect(result.comparisons.contains {
+        $0.title == "Output" && $0.expected == "expected"
+            && $0.received == "actual\n"
+    })
+    #expect(result.comparisons.contains {
+        $0.title == "Stack" && $0.expected == "[1]" && $0.received == "[2]"
+    })
+}
+
+@Test func failedCasesNormalizeFixtureErrorPaths() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: stable error source
+    files:
+      broken.rune: |
+        {:run missing}>0
+    code: |
+      &broken
+      !broken:run
+    output:
+    stack: []
+    """)
+    let received = try #require(
+        report.cases.first?.comparisons.first(where: { $0.title == "Error" })?.received
+    )
+    #expect(received.hasPrefix("broken.rune:"))
+    #expect(!received.contains("sigils-spec-"))
 }
 
 @Test func nullStackEntryIsDistinctFromAnEmptyStack() throws {
@@ -322,6 +362,139 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     #expect(report.failed == 0, "\(report.results)")
 }
 
+@Test func projectSpecCanInvokeTheDefaultEntryPoint() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-invoke-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try """
+    &:console
+    "" !console:prompt !print
+    """.write(
+        to: root.appendingPathComponent("invoke.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("main.spec.yml")
+    try """
+    name: invokes the project entry point
+    invoke: true
+    stdin:
+      - "hello"
+    output_matches:
+      - "^hello\\n$"
+    stack: []
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.passed == 1, "\(report.results)")
+    #expect(report.failed == 0, "\(report.results)")
+}
+
+@Test func projectSpecCanInvokeAPathWithRawOrArrayInput() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-entrypoint-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let app = root.appendingPathComponent("app", isDirectory: true)
+    try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+    try """
+    &:console
+    "" !console:prompt
+    "" !console:prompt
+    ->second ->first
+    first !print
+    second !print
+    """.write(
+        to: app.appendingPathComponent("main.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("main.spec.yml")
+    try """
+    name: array stdin receives line breaks
+    invoke: app/main.sigils
+    stdin: ["first", "second"]
+    output_matches: "first\\\\nsecond\\\\n"
+    stack: []
+    ---
+    name: raw stdin preserves its exact text
+    invoke: app/main.sigils
+    stdin: |
+      first
+      second
+    output: "first\\nsecond"
+    stack: []
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.passed == 2, "\(report.results)")
+    #expect(report.failed == 0, "\(report.results)")
+}
+
+@Test func outputMatchesAndOutputCanBeCombined() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: exact and regex output checks
+    code: '"hello" !print 7'
+    output: hello
+    output_matches:
+      - "^hello"
+      - "hello$"
+    stack: [7]
+    """)
+
+    #expect(report.passed == 1, "\(report.results)")
+    #expect(report.cases.first?.name == "exact and regex output checks")
+}
+
+@Test func projectInvocationRejectsConflictingCodeAndInvalidRegex() throws {
+    for yaml in [
+        """
+        name: invoke and code conflict
+        invoke: true
+        code: "1"
+        output:
+        """,
+        """
+        name: invalid regex
+        code: "1"
+        output:
+        output_matches: ["[", "valid"]
+        """,
+    ] {
+        let report = try SpecRunner.evaluate(yaml: yaml)
+        #expect(report.failed == 1)
+    }
+}
+
+@Test func specExecutionHasAnExplicitTimeout() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("project-timeout-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try """
+    (* ?[.true])
+    """.write(
+        to: root.appendingPathComponent("invoke.sigils"),
+        atomically: true, encoding: .utf8
+    )
+    let spec = root.appendingPathComponent("timeout.spec.yml")
+    try """
+    name: times out an unbounded project
+    invoke: true
+    timeout: 0.05
+    output:
+    stack: []
+    """.write(to: spec, atomically: true, encoding: .utf8)
+
+    let started = Date()
+    let report = try SpecRunner.run(paths: [spec.path])
+
+    #expect(report.failed == 1, "\(report.results)")
+    #expect(report.results.first?.contains("timed out after 0.05 seconds") == true)
+    #expect(Date().timeIntervalSince(started) < 2)
+}
+
 @Test(arguments: ["low", "medium", "high"])
 func confidenceControlsExecution(confidence: String) throws {
     let report = try SpecRunner.evaluate(yaml: """
@@ -490,7 +663,8 @@ func invalidErrorCategoriesFail(error: String) throws {
 }
 
 @Test(arguments: [
-    "invalid-stack-index", "stack-index-out-of-bounds", "argument-error", "initialization-error",
+    "invalid-stack-index", "stack-index-out-of-bounds", "mixed-stack-operand-styles",
+    "argument-error", "initialization-error",
     "immutable-struct-update",
 ])
 func proposedErrorCategoriesAreRecognized(error: String) throws {

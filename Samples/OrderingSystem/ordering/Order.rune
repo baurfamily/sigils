@@ -5,6 +5,7 @@ usage: 'lines !Order:parseAll'
 &:numbers
 &:collections
 &:regex
+&:console
 
 // Keep the accepted line format beside the parser that consumes it.
 /^
@@ -20,16 +21,19 @@ usage: 'lines !Order:parseAll'
 \s*\|\s*
   (?<postal>\d{5})$
 /x
-?->default_order_pattern
- ->:order_pattern
+?->default_order_pattern  // store default so we can reset
+ ->:order_pattern         // pattern used to parse
+
+ 0 ->max_number
 
 // Allow applications to replace or restore the accepted line format.
 {:setLinePattern<1 ->:order_pattern }>0
 {:resetLinePattern<0 default_order_pattern ->:order_pattern }>0
 
 // Export the shape so callers can inspect the same validation contract.
+// this allows for string representations of numerical data
 #<(
-  number:integer %numbers:parse,
+  ~number:integer %numbers:parse,
   customer:string,
   cents:integer %numbers:parse,
   city:string,
@@ -38,6 +42,10 @@ usage: 'lines !Order:parseAll'
 ) ->:OrderShape
 
 {#:Order<OrderShape
+    number~{ :max_number 1+ } ->number
+    // if this order was higher than our previous highest, store the new number
+    (? [number > :max_number] number ->:max_number)
+  ;
 
   {:summary<0
     "#{{number}} | {{customer}} | ${{cents 100 / }} | {{city}}, {{state}} {{postal}}"
@@ -48,14 +56,22 @@ usage: 'lines !Order:parseAll'
 }
 
 {:parse<1
-  order_pattern !regex:firstMatch ->match
-  Order#match.named
+  // if the match fails, instantiate an empty one
+  :order_pattern !regex:firstMatch
+    ~regex:emptyMatch
+    ->match
+
+  // empty or maleformed records will fail struct hydration with an error
+  // catch that error and return null (we'll filter that later)
+  Order#match.named$.null
 }>1
 
 {:parseAll<1
-  !collections:map%{<1
-    !parse
-  }>1
+  // loop over the supplied collection (of strings) and parse them
+  !collections:map%parse
+
+  // the parser will return null if parsing fails, so we filter on extant items
+  !collections:filter%{ [?@0] }
 }>1
 
 

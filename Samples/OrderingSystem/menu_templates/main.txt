@@ -1,0 +1,16 @@
+Orders Menu
+
+Lookups:
+  by [s]tate
+  by [u]ser
+  by order [i]d
+  
+Statistics:
+  order [t]otals
+
+Updates:
+  [n]ew order
+  
+Or: [q]uit
+
+Select an option by [letter]: 

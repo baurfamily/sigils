@@ -1,7 +1,7 @@
 # Build an Ordering System
 
-This walkthrough builds the completed sample in
-[`Samples/OrderingSystem`](../../Samples/OrderingSystem): a console application
+This walkthrough builds the completed Tutorial 1 snapshot in
+[`Samples/OrderingSystemTutorial1`](../../Samples/OrderingSystemTutorial1): a console application
 that reads orders from a text file, converts each line into a typed `Order`,
 filters and sorts matching records, and presents aggregate statistics through a
 reusable menu.
@@ -12,7 +12,7 @@ and move code into a rune only after its behavior is understood. The final
 layout will look like this:
 
 ```text
-OrderingSystem/
+OrderingSystemTutorial1/
 ├── invoke.sigils
 ├── orders.txt
 ├── menu.txt
@@ -26,7 +26,7 @@ OrderingSystem/
 Run the entry point from the repository root:
 
 ```sh
-bin/sigils Samples/OrderingSystem/invoke.sigils
+bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 ## Before you start
@@ -94,7 +94,7 @@ Read this from left to right:
 Run it:
 
 ```sh
-bin/sigils Samples/OrderingSystem/invoke.sigils
+bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 You should see the first order line.
@@ -891,25 +891,25 @@ Run from the repository root and feed scripted input to check complete paths.
 State lookup:
 
 ```sh
-printf '1\nOR\n4\n' | bin/sigils Samples/OrderingSystem/invoke.sigils
+printf '1\nOR\n4\n' | bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 City lookup:
 
 ```sh
-printf '2\nSeattle\n4\n' | bin/sigils Samples/OrderingSystem/invoke.sigils
+printf '2\nSeattle\n4\n' | bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 Statistics:
 
 ```sh
-printf '3\n4\n' | bin/sigils Samples/OrderingSystem/invoke.sigils
+printf '3\n4\n' | bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 Invalid choice recovery:
 
 ```sh
-printf '99\n4\n' | bin/sigils Samples/OrderingSystem/invoke.sigils
+printf '99\n4\n' | bin/sigils Samples/OrderingSystemTutorial1/invoke.sigils
 ```
 
 The invalid-choice case should:
@@ -1002,7 +1002,7 @@ overlays to vary data or isolate an edge case.
 Run the sample's complete project spec set with:
 
 ```sh
-bin/sigils spec Samples/OrderingSystem
+bin/sigils spec Samples/OrderingSystemTutorial1
 ```
 
 The specs stay beside the modules they exercise:

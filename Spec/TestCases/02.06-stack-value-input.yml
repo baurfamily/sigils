@@ -1,0 +1,240 @@
+# Proposed stack-fed value operands.
+#
+# @N and ?@N are evaluated against one immutable snapshot of the stack for the
+# complete value expression. Reusing a consuming or copying selector is valid.
+# Each position referenced by a consuming @N is removed once, after the whole
+# expression succeeds. ?@N never marks its position for removal.
+#
+# <- instead pops and returns the current top operand as evaluation proceeds
+# from left to right. A single value expression may use @-style selectors or
+# <-, but not both; mixing them is a mixed-stack-operand-styles error.
+#
+# Stack-fed operands are allowed wherever an ordinary value expression is
+# allowed: bracketed expressions, tuple elements, record keys and fields,
+# shape/struct input records, and attached option records. They are operands,
+# not arbitrary instruction sequences. If evaluation fails, no stack value is
+# consumed.
+---
+name: a consuming selector reads a record field from the initial snapshot
+confidence: medium
+code: |
+  1 2 #(two: @0, one: @1)
+output:
+stack:
+  - record: {two: 2, one: 1}
+---
+name: a selector may consume the same position more than once
+confidence: medium
+code: |
+  1 #(left: @0, right: @0)
+output:
+stack:
+  - record: {left: 1, right: 1}
+---
+name: a copied selector and a consuming selector share the snapshot
+confidence: medium
+code: |
+  1 2 #(top: ?@0, bottom: @-1, again: @0)
+output:
+stack:
+  - record: {top: 2, bottom: 1, again: 2}
+---
+name: negative selectors consume by snapshot position
+confidence: medium
+code: |
+  1 2 3 #(bottom: @-1, next: @-2)
+output:
+stack:
+  - 3
+  - record: {bottom: 1, next: 2}
+---
+name: a stack binding supplies a selector
+confidence: medium
+code: |
+  1 ->depth
+  10 20 #(selected: @depth)
+output:
+stack:
+  - 20
+  - record: {selected: 10}
+---
+name: a bracketed value expression supplies a selector
+confidence: medium
+code: |
+  1 ->offset
+  10 20 30 #(selected: @[offset + 1])
+output:
+stack:
+  - 20
+  - 30
+  - record: {selected: 10}
+---
+name: sequential pop supplies record fields in source order
+confidence: medium
+commentary: |
+  Fields are evaluated in source order. Each <- returns the current top at
+  that step, so the first field receives 3, the second 2, and the third 1.
+code: |
+  1 2 3 #(three: <-, two: <-, one: <-)
+output:
+stack:
+  - record: {three: 3, two: 2, one: 1}
+---
+name: sequential pop may leave unreferenced values
+confidence: medium
+code: |
+  1 2 3 #(top: <-, previous: <-)
+output:
+stack:
+  - 1
+  - record: {top: 3, previous: 2}
+---
+name: stack selectors can provide record keys
+confidence: medium
+code: |
+  "name" 7 #(@1: @0)
+output:
+stack:
+  - record: {name: 7}
+---
+name: nested records share one selector snapshot
+confidence: medium
+code: |
+  1 #(inner: #(value: @0), repeated: @0)
+output:
+stack:
+  - record:
+      inner: {record: {value: 1}}
+      repeated: 1
+---
+name: consuming selectors work in bracketed arithmetic
+confidence: medium
+code: |
+  1 2 [@0 + @1]
+output:
+stack: [3]
+---
+name: copied selectors work in bracketed arithmetic
+confidence: medium
+code: |
+  1 2 [?@0 + ?@1]
+output:
+stack: [1, 2, 3]
+---
+name: sequential pops work in bracketed arithmetic
+confidence: medium
+code: |
+  1 2 [<- + <-]
+output:
+stack: [3]
+---
+name: a bracketed expression can coerce a popped value
+confidence: medium
+code: |
+  1 [<-]
+output:
+stack: [true]
+---
+name: stack selectors work in tuple elements
+confidence: medium
+code: |
+  1 2 (@0, @1, @0)
+output:
+stack:
+  - tuple: [2, 1, 2]
+---
+name: sequential pops work in tuple elements
+confidence: medium
+code: |
+  1 2 (<-, <-)
+output:
+stack:
+  - tuple: [2, 1]
+---
+name: stack selectors work in named struct construction
+confidence: medium
+code: |
+  {#Pair<#(left:integer, right:integer); }
+  1 2 Pair#(right: @0, left: @1)
+output:
+stack:
+  - "struct:Pair": {left: 1, right: 2}
+---
+name: a stack-fed array constructs a collection struct
+confidence: medium
+code: |
+  #<(values:) ->OrderFields
+  {#:Orders<OrderFields; }
+  | 1 2 3 |< Orders#(values: @0)
+output:
+stack:
+  - "struct:Orders":
+      values: [1, 2, 3]
+---
+name: sequential pops work in shape hydration
+confidence: medium
+code: |
+  #<(left:integer, right:integer) ->PairFields
+  1 2 PairFields#(right: <-, left: <-)
+output:
+stack:
+  - record: {left: 1, right: 2}
+---
+name: stack selectors work in attached function options
+confidence: medium
+code: |
+  {show#(prefix:string, suffix:string)<0 prefix suffix + }>1
+  1 ">" "<" !show#(prefix: @0, suffix: @1)
+output:
+stack: [1, "<>"]
+---
+name: sequential pops work in attached function options
+confidence: medium
+code: |
+  {show#(prefix:string, suffix:string)<0 prefix suffix + }>1
+  ">" "<" !show#(prefix: <-, suffix: <-)
+output:
+stack: ["<>"]
+---
+name: consuming and sequential styles cannot be mixed in a bracket
+confidence: medium
+code: |
+  1 2 [<- + @0]
+error: mixed-stack-operand-styles
+stack: [1, 2]
+---
+name: copied selectors and sequential pops cannot be mixed in a record
+confidence: medium
+code: |
+  1 2 #(top: ?@0, popped: <-)
+error: mixed-stack-operand-styles
+stack: [1, 2]
+---
+name: mixed styles cannot be hidden in a nested value expression
+confidence: medium
+code: |
+  1 2 #(top: @0, nested: #(popped: <-))
+error: mixed-stack-operand-styles
+stack: [1, 2]
+---
+name: an out of range selector rolls back the complete construction
+confidence: medium
+code: |
+  1 2 #(first: @0, missing: @2)
+error: stack-index-out-of-bounds
+stack: [1, 2]
+---
+name: an invalid hydration rolls back sequential pops
+confidence: medium
+code: |
+  #<(name:string) ->PersonFields
+  99 PersonFields#(wrong: <-)
+error: argument-error
+stack: [99]
+---
+name: an underflowing sequential pop rolls back earlier operands
+confidence: medium
+code: |
+  1 #(first: <-, second: <-)
+error: stack-underflow
+stack: [1]

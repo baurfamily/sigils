@@ -16,6 +16,70 @@ import Testing
     #expect(language.languageService === service)
 }
 
+@Test func sigilsLanguageLexesResourcesBeforeLineComments() throws {
+    let language = SigilsLanguage.configuration(service: SigilsLanguageService())
+    let source = "file://orders.txt !open ->input // note"
+    let match = try language.stringRegex?.firstMatch(in: source[...])
+
+    #expect(match.map { String(source[$0.range]) } == "file://orders.txt")
+}
+
+@Test @MainActor func yamlLanguageSupportsStudioSpecAndGeneralYAMLFiles() throws {
+    let service = YAMLLanguageService()
+    let language = YAMLLanguage.configuration(service: service)
+
+    #expect(YAMLLanguage.supportedExtensions == ["yml", "yaml"])
+    #expect(language.name == "YAML")
+    #expect(language.supportsSquareBrackets)
+    #expect(language.supportsCurlyBrackets)
+    #expect(language.indentationSensitiveScoping)
+    #expect(language.singleLineComment == "#")
+    #expect(language.reservedIdentifiers.contains("true"))
+    #expect(language.reservedIdentifiers.contains("null"))
+    #expect(language.reservedOperators.contains("---"))
+
+    for name in ["case.spec.yml", "case.spec.yaml", "config.yml", "config.yaml"] {
+        let document = try OpenDocument(
+            url: URL(fileURLWithPath: "/project/\(name)"),
+            data: Data("name: example\n".utf8)
+        )
+        #expect(document.language.name == "YAML")
+        #expect(document.language.languageService != nil)
+    }
+}
+
+@Test func yamlLanguageDistinguishesKeysValuesAndSigilsBlocks() async throws {
+    let service = YAMLLanguageService()
+    let source = """
+    name: Orders report
+    confidence: medium
+    code: |
+      &Orders
+      "hello" ->message
+    output:
+      2
+    """
+    try await service.openDocument(
+        with: source,
+        locationService: TestLocationService(source: source)
+    )
+
+    let tokens = try await service.tokens(for: 0..<7)
+    #expect(tokens[0].contains {
+        $0.token == .identifier(.type(.enum)) && $0.range.location == 0
+    })
+    #expect(tokens[0].contains {
+        $0.token == .identifier(.type(.enum)) && $0.range.location == 6
+    })
+    #expect(tokens[1].contains {
+        $0.token == .identifier(.type(.enum)) && $0.range.location == 12
+    })
+    #expect(tokens[3].contains { $0.token == .operator(nil) && $0.range.location == 2 })
+    #expect(tokens[4].contains { $0.token == .string && $0.range.location == 2 })
+    #expect(tokens[4].contains { $0.token == .operator(nil) && $0.range.location == 10 })
+    #expect(tokens[6].contains { $0.token == .identifier(.property) })
+}
+
 @Test func languageServiceReturnsPerLineSemanticTokens() async throws {
     let service = SigilsLanguageService()
     let source = "value // note\n\"text {{value}}\"\n"

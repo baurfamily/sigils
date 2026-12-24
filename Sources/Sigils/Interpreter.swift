@@ -124,6 +124,7 @@ public enum ErrorCode: String, Sendable {
     case stackUnderflow = "stack-underflow"
     case typeError = "type-error"
     case argumentError = "argument-error"
+    case ambiguousCall = "ambiguous-call"
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
@@ -134,6 +135,7 @@ public enum ErrorCode: String, Sendable {
     case invalidDestination = "invalid-destination"
     case invalidStackIndex = "invalid-stack-index"
     case stackIndexOutOfBounds = "stack-index-out-of-bounds"
+    case mixedStackOperandStyles = "mixed-stack-operand-styles"
     case undefinedField = "undefined-field"
     case nameLookupError = "name-lookup-error"
 }
@@ -647,9 +649,21 @@ fileprivate enum LoopTransfer: Sendable {
     }
 }
 
-fileprivate enum IndexSelector {
+internal enum IndexSelector: Sendable {
     case scalar(Double)
     case slice(start: Double, width: Double)
+}
+
+fileprivate struct ExpressionEvaluation {
+    let values: [Value]
+    let segmentStart: Int
+    var consumedPositions: Set<Int> = []
+    var popCount = 0
+
+    init(stack: EvaluationStack) {
+        values = stack.values
+        segmentStart = stack.segmentStart
+    }
 }
 
 fileprivate struct LoopConfiguration {
@@ -696,10 +710,24 @@ fileprivate final class PreparedMethodCall {
     }
 }
 
+fileprivate struct PreparedFunctionFallback {
+    let callStart: Int
+    let optionsEnd: Int
+    let suppliedOptions: RecordValue
+    let optionsAttached: Bool
+}
+
 fileprivate enum PreparedStructCall {
     case notFound
     case cast
     case method(PreparedMethodCall)
+    case fallback(PreparedFunctionFallback)
+}
+
+fileprivate enum StructCallResult {
+    case notFound
+    case called(FunctionValue.FunctionOutputs)
+    case fallback(PreparedFunctionFallback)
 }
 
 fileprivate struct Parser: Sendable {
@@ -906,7 +934,7 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func pushTupleLiteral() throws(LanguageError) {
-        stack.append(try tupleLiteral(depth: 0))
+        stack.append(try evaluateExpression(tupleExpression(depth: 0)))
     }
 
     mutating func dotInstruction() throws(LanguageError) {
@@ -1156,14 +1184,38 @@ fileprivate struct Parser: Sendable {
         if try shapeCall(segmentInput: segmentInput, output: &output) {
             return .shared
         }
-        if position + 1 < characters.count, isIdentifierStart(characters[position + 1]),
-           let outputs = try structCall(segmentInput: segmentInput, output: &output) {
-            return outputs
+        var preparedFallback: PreparedFunctionFallback?
+        if position + 1 < characters.count, isIdentifierStart(characters[position + 1]) {
+            switch try structCall(segmentInput: segmentInput, output: &output) {
+            case .called(let outputs):
+                return outputs
+            case .fallback(let fallback):
+                preparedFallback = fallback
+            case .notFound:
+                break
+            }
         }
-        guard let function = try resolveCall(segmentInput: segmentInput, output: &output) else {
-            return .shared
+        if let fallback = preparedFallback {
+            position = fallback.callStart
         }
-        var preparedFunction = try prepareFunctionOptions(function, output: &output)
+        let function: FunctionValue
+        do {
+            guard let resolved = try resolveCall(segmentInput: segmentInput, output: &output) else {
+                return .shared
+            }
+            function = resolved
+        } catch let failure where preparedFallback != nil && failure.code == .unknownFunction {
+            throw error("No struct method overload accepts the supplied options",
+                        code: .argumentError)
+        }
+        if let fallback = preparedFallback {
+            position = fallback.optionsEnd
+        }
+        var preparedFunction = try prepareFunctionOptions(
+            function, supplied: preparedFallback.map {
+                ($0.suppliedOptions, $0.optionsAttached)
+            }, output: &output
+        )
         if let (inputs, outputs) = contextualInvocationSignature {
             preparedFunction = completing(
                 preparedFunction, inputs: inputs, outputs: outputs
@@ -1322,10 +1374,11 @@ fileprivate struct Parser: Sendable {
             throw error("A self method call requires a method context", code: .invalidContext)
         }
         position += 1
-        guard let outputs = try structCall(segmentInput: segmentInput, output: &output, receiver: receiver) else {
+        switch try structCall(segmentInput: segmentInput, output: &output, receiver: receiver) {
+        case .called(let outputs): return outputs
+        case .fallback, .notFound:
             throw error("Unknown self method", code: .unknownFunction)
         }
-        return outputs
     }
 
     mutating func callStackValue(
@@ -1622,6 +1675,9 @@ fileprivate struct Parser: Sendable {
     mutating func nextStandardInputLine(output: inout String) throws(LanguageError) -> String? {
         let input = Array(context.standardIO.input)
         guard context.standardIO.inputOffset < input.count else {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
             guard let readLine = context.standardIO.readLine else { return nil }
             if let flush = context.standardIO.flushOutput {
                 flush(output)
@@ -2365,11 +2421,17 @@ fileprivate struct Parser: Sendable {
     }
 
     func stackPosition(_ index: Double, count: Int) throws(LanguageError) -> Int {
+        try stackPosition(index, count: count, segmentStart: stack.segmentStart)
+    }
+
+    func stackPosition(
+        _ index: Double, count: Int, segmentStart: Int
+    ) throws(LanguageError) -> Int {
         guard let index = Int(exactly: index), index >= -count, index < count else {
             throw error("Stack index is out of bounds", code: .stackIndexOutOfBounds)
         }
         let destination = index >= 0 ? count - 1 - index : -index - 1
-        guard destination >= stack.segmentStart else {
+        guard destination >= segmentStart else {
             throw error("Indexed access to or across a boundary is not supported yet", code: .typeError)
         }
         return destination
@@ -3168,10 +3230,28 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         var expression: ParsedExpression
-        if characters[position] == "[" {
+        if characters[position] == "@" {
+            let selector = try stackIndexSelector()
+            guard case .scalar = selector else {
+                throw error("Stack value operands require a scalar index", code: .typeError)
+            }
+            expression = .stack(selector, true, start)
+        } else if characters[position] == "?", position + 1 < characters.count,
+                  characters[position + 1] == "@" {
+            position += 1
+            let selector = try stackIndexSelector()
+            guard case .scalar = selector else {
+                throw error("Stack value operands require a scalar index", code: .typeError)
+            }
+            expression = .stack(selector, false, start)
+        } else if position + 1 < characters.count,
+                  characters[position] == "<", characters[position + 1] == "-" {
+            position += 2
+            expression = .pop(start)
+        } else if characters[position] == "[" {
             expression = try bracketedExpression(depth: depth)
         } else if characters[position] == "(" {
-            expression = .literal(try tupleLiteral(depth: depth), start)
+            expression = try tupleExpression(depth: depth)
         } else if characters[position] == "#" {
             expression = position + 1 < characters.count && characters[position + 1] == "<"
                 ? .literal(.shape(try shapeLiteral(depth: depth)), start)
@@ -3327,7 +3407,7 @@ fileprivate struct Parser: Sendable {
 
         var delimiterDepth = 0
         let loopCharacters: Set<Character> = [
-            "+", "-", "*", "/", "<", ">", "=", "&", "!", "?", "@", "^", "{", "|", ";",
+            "+", "-", "*", "/", "<", ">", "=", "&", "!", "^", "{", "|", ";",
         ]
         while cursor < end {
             let character = characters[cursor]
@@ -3363,6 +3443,10 @@ fileprivate struct Parser: Sendable {
                 delimiterDepth -= 1
             } else if delimiterDepth == 0 {
                 if character == "," { return true }
+                if character == "<", cursor + 1 < end, characters[cursor + 1] == "-" {
+                    cursor += 2
+                    continue
+                }
                 if character == "-", cursor + 1 < end,
                    isDigit(characters[cursor + 1]) {
                     cursor += 1
@@ -3375,22 +3459,22 @@ fileprivate struct Parser: Sendable {
         return true
     }
 
-    mutating func tupleLiteral(depth: Int) throws(LanguageError) -> Value {
+    mutating func tupleExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
         guard depth < 128 else { throw error("Tuple nesting exceeds 128 levels") }
+        let start = position
         position += 1
         skipWhitespace()
-        var elements: [Value] = []
+        var elements: [ParsedExpression] = []
         if position < characters.count, characters[position] == ")" {
             position += 1
-            return .tuple(elements)
+            return .tuple(elements, start)
         }
         while true {
-            let expression = try expressionOperand(depth: depth + 1)
-            elements.append(try evaluateExpression(expression))
+            elements.append(try expressionOperand(depth: depth + 1))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" {
                 position += 1
-                return .tuple(elements)
+                return .tuple(elements, start)
             }
             guard position < characters.count, characters[position] == "," else {
                 throw error("Tuple elements must be separated by commas")
@@ -3401,6 +3485,10 @@ fileprivate struct Parser: Sendable {
                 throw error("A trailing tuple comma requires a value")
             }
         }
+    }
+
+    mutating func tupleLiteral(depth: Int) throws(LanguageError) -> Value {
+        try evaluateExpression(tupleExpression(depth: depth))
     }
 
     mutating func bracketedExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
@@ -3424,6 +3512,21 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func evaluateExpression(_ expression: ParsedExpression) throws(LanguageError) -> Value {
+        try rejectMixedStackOperands(expression)
+        var evaluation = ExpressionEvaluation(stack: stack)
+        let value = try evaluateExpression(expression, evaluation: &evaluation)
+        let poppedPositions = evaluation.popCount == 0
+            ? []
+            : Array((evaluation.values.count - evaluation.popCount)..<evaluation.values.count)
+        for position in (evaluation.consumedPositions.union(poppedPositions)).sorted(by: >) {
+            stack.remove(at: position)
+        }
+        return value
+    }
+
+    mutating func evaluateExpression(
+        _ expression: ParsedExpression, evaluation: inout ExpressionEvaluation
+    ) throws(LanguageError) -> Value {
         let savedStart = instructionStart
         defer { instructionStart = savedStart }
         switch expression {
@@ -3446,22 +3549,46 @@ fileprivate struct Parser: Sendable {
                 scope = parent
             }
             return try variable(named: name, in: scope)
+        case .stack(let selector, let consuming, let start):
+            instructionStart = start
+            guard case .scalar(let index) = selector else {
+                throw error("Stack value operands require a scalar index", code: .typeError)
+            }
+            let position = try stackPosition(
+                index, count: evaluation.values.count, segmentStart: evaluation.segmentStart
+            )
+            if consuming { evaluation.consumedPositions.insert(position) }
+            return evaluation.values[position]
+        case .pop(let start):
+            instructionStart = start
+            let position = evaluation.values.count - 1 - evaluation.popCount
+            guard position >= evaluation.segmentStart else {
+                throw error("Pop needs a value on the stack", code: .stackUnderflow)
+            }
+            evaluation.popCount += 1
+            return evaluation.values[position]
+        case .tuple(let expressions, _):
+            var values: [Value] = []
+            for expression in expressions {
+                values.append(try evaluateExpression(expression, evaluation: &evaluation))
+            }
+            return .tuple(values)
         case .record(let fields, let start):
             var values: [Value: Value] = [:]
             var entries: [(key: Value, value: Value)] = []
             for field in fields {
-                let key = try evaluateExpression(field.key)
+                let key = try evaluateExpression(field.key, evaluation: &evaluation)
                 instructionStart = start
                 guard values[key] == nil else { throw error("Duplicate record key") }
-                let value = try evaluateExpression(field.value)
+                let value = try evaluateExpression(field.value, evaluation: &evaluation)
                 values[key] = value
                 entries.append((key: key, value: value))
             }
             return .record(RecordValue(fields: values, entries: entries))
         case .structConstruction(let type, let input, let start):
             instructionStart = start
-            let target = try evaluateExpression(type)
-            let value = try evaluateExpression(input)
+            let target = try evaluateExpression(type, evaluation: &evaluation)
+            let value = try evaluateExpression(input, evaluation: &evaluation)
             var output = ""
             defer { pendingOutput += output }
             switch target {
@@ -3475,11 +3602,11 @@ fileprivate struct Parser: Sendable {
                 throw error("Construction requires a struct type or shape", code: .typeError)
             }
         case .field(let expression, let name, let start):
-            let source = try evaluateExpression(expression)
+            let source = try evaluateExpression(expression, evaluation: &evaluation)
             instructionStart = start
             return try fieldValue(source, name: name)
         case .binary(let operation, let left, let right, let start):
-            let lhs = try evaluateExpression(left)
+            let lhs = try evaluateExpression(left, evaluation: &evaluation)
             if operation == .and || operation == .or {
                 instructionStart = start
                 guard case .boolean(let boolean) = lhs else {
@@ -3490,16 +3617,58 @@ fileprivate struct Parser: Sendable {
                     return lhs
                 }
             }
-            let rhs = try evaluateExpression(right)
+            let rhs = try evaluateExpression(right, evaluation: &evaluation)
             instructionStart = start
             if operation == .modulo {
                 return try evaluateModulo(lhs, right: rhs)
             }
             return try evaluateOperation(operation, left: lhs, right: rhs)
         case .boolean(let operand, let start):
-            let value = try evaluateExpression(operand)
+            let value = try evaluateExpression(operand, evaluation: &evaluation)
             instructionStart = start
             return try booleanValue(value)
+        }
+    }
+
+    func rejectMixedStackOperands(_ expression: ParsedExpression) throws(LanguageError) {
+        var stack = false
+        var pop = false
+        collectStackOperandStyles(expression, stack: &stack, pop: &pop)
+        guard !(stack && pop) else {
+            throw error(
+                "A value expression cannot mix @ selectors with <- operands",
+                code: .mixedStackOperandStyles
+            )
+        }
+    }
+
+    func collectStackOperandStyles(
+        _ expression: ParsedExpression, stack: inout Bool, pop: inout Bool
+    ) {
+        switch expression {
+        case .stack:
+            stack = true
+        case .pop:
+            pop = true
+        case .tuple(let expressions, _):
+            for expression in expressions {
+                collectStackOperandStyles(expression, stack: &stack, pop: &pop)
+            }
+        case .record(let fields, _):
+            for field in fields {
+                collectStackOperandStyles(field.key, stack: &stack, pop: &pop)
+                collectStackOperandStyles(field.value, stack: &stack, pop: &pop)
+            }
+        case .structConstruction(let type, let input, _):
+            collectStackOperandStyles(type, stack: &stack, pop: &pop)
+            collectStackOperandStyles(input, stack: &stack, pop: &pop)
+        case .field(let source, _, _), .boolean(let source, _):
+            collectStackOperandStyles(source, stack: &stack, pop: &pop)
+        case .binary(_, let left, let right, _):
+            collectStackOperandStyles(left, stack: &stack, pop: &pop)
+            collectStackOperandStyles(right, stack: &stack, pop: &pop)
+        case .literal, .dot, .reference:
+            break
         }
     }
 
@@ -3796,6 +3965,9 @@ fileprivate struct Parser: Sendable {
         }
         var next = 0
         while configuration.repeating || next < configuration.source.count {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
             if !configuration.repeating {
                 child.appendLoopBatch(from: configuration.source, next: &next, limit: configuration.batchSize)
             }
@@ -3966,7 +4138,7 @@ fileprivate struct Parser: Sendable {
             position = seedStart
             seed = body(from: seedStart, to: seedStart)
         }
-        var methods: [String: StructMethod] = [:]
+        var methods: [String: [StructMethod]] = [:]
         skipWhitespace()
         while position < characters.count, characters[position] != "}" {
             guard characters[position] == "{" else { throw error("Expected a struct method") }
@@ -3978,8 +4150,13 @@ fileprivate struct Parser: Sendable {
                options.contains(where: { option in fields.contains(where: { $0.name == option.name }) }) {
                 throw error("Method options cannot shadow struct fields")
             }
-            guard methods[methodName] == nil else { throw error("Duplicate struct method \(methodName)") }
-            methods[methodName] = StructMethod(function: method, options: method.options)
+            let overload = StructMethod(function: method, options: method.options)
+            if methods[methodName]?.contains(where: {
+                methodsHaveSameDispatchContract($0, overload)
+            }) == true {
+                throw error("Duplicate struct method \(methodName)")
+            }
+            methods[methodName, default: []].append(overload)
             skipWhitespace()
         }
         guard position < characters.count, characters[position] == "}" else {
@@ -3995,6 +4172,21 @@ fileprivate struct Parser: Sendable {
             sourceURL: ExecutionSession.DebuggerTrace.current?.currentSourceURL
         )
         return (definition, exported)
+    }
+
+    func methodsHaveSameDispatchContract(
+        _ lhs: StructMethod, _ rhs: StructMethod
+    ) -> Bool {
+        guard let left = lhs.options, let right = rhs.options else {
+            return lhs.options == nil && rhs.options == nil
+        }
+        guard left.count == right.count else { return false }
+        return left.allSatisfy { option in
+            right.contains {
+                $0.name == option.name && $0.typeName == option.typeName
+                    && $0.optional == option.optional
+            }
+        }
     }
 
     mutating func methodOptionContract() throws(LanguageError) -> [StructOption] {
@@ -4283,14 +4475,15 @@ fileprivate struct Parser: Sendable {
 
     mutating func structCall(
         segmentInput: Bool, output: inout String, receiver: StructValue? = nil
-    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+    ) throws(LanguageError) -> StructCallResult {
         switch try prepareStructCall(segmentInput: segmentInput, output: &output, receiver: receiver) {
-        case .notFound: return nil
-        case .cast: return .shared
+        case .notFound: return .notFound
+        case .fallback(let fallback): return .fallback(fallback)
+        case .cast: return .called(.shared)
         case .method(let call):
             try invoke(call.function, callback: nil, segmentInput: segmentInput, output: &output,
                        structContext: .method(call.receiver))
-            return call.function.outputs
+            return .called(call.function.outputs)
         }
     }
 
@@ -4336,12 +4529,19 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) -> PreparedStructCall {
         guard position + 1 < characters.count, characters[position] == "!",
               isIdentifierStart(characters[position + 1]) else { return .notFound }
+        let callStart = position
         var end = position + 1
         while end < characters.count, isIdentifierStart(characters[end]) || isDigit(characters[end]) {
             end += 1
         }
         let name = String(characters[(position + 1)..<end])
-        guard name != "print" else { return .notFound }
+        if name == "print", receiver == nil,
+           !(stack.last.map {
+               guard case .structure(let instance) = $0 else { return false }
+               return instance.definition.methods[name]?.contains(where: \.isPublic) == true
+           } ?? false) {
+            return .notFound
+        }
         let qualified = end < characters.count && characters[end] == ":"
         let binding: Value?
         if qualified {
@@ -4372,27 +4572,28 @@ fileprivate struct Parser: Sendable {
             binding = candidates.first
         }
         let definition: StructDefinition
-        let method: StructMethod?
+        let methodCandidates: [StructMethod]?
         if let receiver {
             definition = receiver.definition
-            guard let found = definition.methods[name] else {
+            guard let found = definition.methods[name], !found.isEmpty else {
                 throw error("Unknown self method \(name)", code: .unknownFunction)
             }
-            method = found
+            methodCandidates = found
         } else if case .structType(let found) = binding {
             definition = found
-            method = nil
+            methodCandidates = nil
         } else {
             guard binding == nil else { return .notFound }
-            if case .structure(let instance) = stack.last,
-               let found = instance.definition.methods[name], found.isPublic {
+            if case .structure(let instance) = stack.last {
+                let found = instance.definition.methods[name]?.filter(\.isPublic) ?? []
+                guard !found.isEmpty else { return .notFound }
                 definition = instance.definition
-                method = found
+                methodCandidates = found
             } else {
                 let candidates = (context.scopes[scopeID]?.bindings.values ?? Dictionary<String, Value>().values)
                     .compactMap { value -> StructDefinition? in
                         guard case .structType(let candidate) = value,
-                              candidate.methods[name]?.isPublic == true else {
+                              candidate.methods[name]?.contains(where: \.isPublic) == true else {
                             return nil
                         }
                         return candidate
@@ -4400,13 +4601,13 @@ fileprivate struct Parser: Sendable {
                 let unique = Set(candidates)
                 guard !unique.isEmpty else { return .notFound }
                 guard unique.count == 1, let found = unique.first else {
-                    throw error("Ambiguous struct method \(name)", code: .typeError)
+                    throw error("Ambiguous struct method \(name)", code: .ambiguousCall)
                 }
                 definition = found
-                method = found.methods[name]
+                methodCandidates = found.methods[name]?.filter(\.isPublic)
             }
         }
-        guard method != nil || !segmentInput else {
+        guard methodCandidates != nil || !segmentInput else {
             throw error("Struct casts do not accept segment input", code: .typeError)
         }
         guard end == characters.count || characters[end] != "%" else {
@@ -4423,8 +4624,9 @@ fileprivate struct Parser: Sendable {
         }
         position = end
         let suppliedOptions: RecordValue
+        let optionsAttached: Bool
         if position < characters.count, characters[position] == "#" {
-            guard let method, method.options != nil else {
+            guard methodCandidates != nil else {
                 throw error("This struct call does not declare options", code: .argumentError)
             }
             let expression = try structInputExpression(depth: 0)
@@ -4432,8 +4634,29 @@ fileprivate struct Parser: Sendable {
                 throw error("Method options require a record", code: .argumentError)
             }
             suppliedOptions = record
+            optionsAttached = true
         } else {
             suppliedOptions = RecordValue([:])
+            optionsAttached = false
+        }
+        let method: StructMethod?
+        if let candidates = methodCandidates {
+            method = try selectStructMethod(
+                named: name, from: candidates, supplied: suppliedOptions,
+                optionsAttached: optionsAttached, receiver: receiver?.definition ?? definition
+            )
+            if method == nil, receiver == nil {
+                return .fallback(PreparedFunctionFallback(
+                    callStart: callStart, optionsEnd: position,
+                    suppliedOptions: suppliedOptions, optionsAttached: optionsAttached
+                ))
+            }
+            if method == nil {
+                throw error("No self method overload \(name) accepts the supplied options",
+                            code: .argumentError)
+            }
+        } else {
+            method = nil
         }
         let instance: StructValue
         if method != nil, case .structure(let existing) = input, existing.definition == definition {
@@ -4473,6 +4696,127 @@ fileprivate struct Parser: Sendable {
         return .method(PreparedMethodCall(function: callable, receiver: instance))
     }
 
+    mutating func selectStructMethod(
+        named name: String, from candidates: [StructMethod],
+        supplied: RecordValue, optionsAttached: Bool,
+        receiver: StructDefinition
+    ) throws(LanguageError) -> StructMethod? {
+        let shapeMatches = candidates.filter {
+            methodOptionsAcceptShape($0, supplied: supplied, optionsAttached: optionsAttached)
+        }
+        if shapeMatches.isEmpty {
+            let uniqueWithKnownKeys = candidates.filter {
+                methodOptionsAcceptKnownKeys($0, supplied: supplied, optionsAttached: optionsAttached)
+            }
+            return uniqueWithKnownKeys.count == 1 ? uniqueWithKnownKeys[0] : nil
+        }
+        if shapeMatches.count == 1 {
+            return shapeMatches[0]
+        }
+
+        let exact = shapeMatches.filter {
+            methodOptionMatchGrade(
+                $0, supplied: supplied, receiver: receiver
+            ) == .exact
+        }
+        if exact.count == 1 { return exact[0] }
+        if exact.count > 1 {
+            throw error("Ambiguous struct method overload \(name)", code: .ambiguousCall)
+        }
+
+        let convertible = shapeMatches.filter {
+            let grade = methodOptionMatchGrade(
+                $0, supplied: supplied, receiver: receiver
+            )
+            return grade == .exact || grade == .convertible
+        }
+        if convertible.count == 1 { return convertible[0] }
+        if convertible.count > 1 {
+            throw error("Ambiguous struct method overload \(name)", code: .ambiguousCall)
+        }
+        return nil
+    }
+
+    func methodOptionsAcceptShape(
+        _ method: StructMethod, supplied: RecordValue, optionsAttached: Bool
+    ) -> Bool {
+        guard let options = method.options else { return !optionsAttached && supplied.fields.isEmpty }
+        guard supplied.fields.keys.allSatisfy({ key in
+            guard case .string(let name) = key else { return false }
+            return options.contains(where: { $0.name == name })
+        }) else {
+            return false
+        }
+        return options.allSatisfy { option in
+            supplied.fields[.string(option.name)] != nil
+                || option.optional || option.literalDefault != nil
+                || option.defaultValue != nil
+        }
+    }
+
+    func methodOptionsAcceptKnownKeys(
+        _ method: StructMethod, supplied: RecordValue, optionsAttached: Bool
+    ) -> Bool {
+        guard let options = method.options else { return !optionsAttached && supplied.fields.isEmpty }
+        return supplied.fields.keys.allSatisfy { key in
+            guard case .string(let name) = key else { return false }
+            return options.contains(where: { $0.name == name })
+        }
+    }
+
+    private enum MethodOptionMatchGrade {
+        case exact
+        case convertible
+        case incompatible
+    }
+
+    private func methodOptionMatchGrade(
+        _ method: StructMethod, supplied: RecordValue, receiver: StructDefinition
+    ) -> MethodOptionMatchGrade {
+        guard let options = method.options else {
+            return supplied.fields.isEmpty ? .exact : .incompatible
+        }
+        var converted = false
+        for (key, value) in supplied.fields {
+            guard case .string(let name) = key,
+                  let option = options.first(where: { $0.name == name }) else {
+                return .incompatible
+            }
+            guard let type = resolvedStructOptionType(
+                option, function: method.function, receiver: receiver
+            ) else {
+                if option.converter != nil {
+                    converted = true
+                    continue
+                }
+                return .incompatible
+            }
+            if type.accepts(value) { continue }
+            guard option.converter != nil else { return .incompatible }
+            converted = true
+        }
+        return converted ? .convertible : .exact
+    }
+
+    func resolvedStructOptionType(
+        _ option: StructOption, function: FunctionValue, receiver: StructDefinition
+    ) -> LanguageType? {
+        if let type = option.type { return type }
+        if option.typeName == receiver.name { return .structure(receiver) }
+        if case .structType(let definition) = function.captured[option.typeName] {
+            return .structure(definition)
+        }
+        if case .structType(let definition) =
+            context.scopes[function.parentScope]?.bindings[option.typeName] {
+            return .structure(definition)
+        }
+        if case .type(let type) =
+            context.scopes[function.parentScope]?.bindings[option.typeName] {
+            return type
+        }
+        return nil
+    }
+
     mutating func prepareMethodOptions(
         _ method: StructMethod, supplied: RecordValue, receiver: StructValue,
         captured: inout [String: Value], output: inout String
@@ -4485,10 +4829,18 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func prepareFunctionOptions(
-        _ function: FunctionValue, output: inout String
+        _ function: FunctionValue,
+        supplied prepared: (RecordValue, attached: Bool)? = nil,
+        output: inout String
     ) throws(LanguageError) -> FunctionValue {
         let supplied: RecordValue
-        if position < characters.count, characters[position] == "#" {
+        if let prepared {
+            guard prepared.attached == false || function.options != nil else {
+                throw error("Function \(function.name ?? "value") does not declare options",
+                            code: .argumentError)
+            }
+            supplied = prepared.0
+        } else if position < characters.count, characters[position] == "#" {
             guard function.options != nil else {
                 throw error("Function \(function.name ?? "value") does not declare options",
                             code: .argumentError)
@@ -6059,7 +6411,7 @@ fileprivate struct Parser: Sendable {
         let body = FunctionBody(
             characters: Array(characters[bodyStart..<bodyEnd]),
             locations: Array(locations[bodyStart...bodyEnd]),
-            base: importBase
+            base: importBase, sourceURL: sourceURL
         )
         var child = Parser(
             body: body,

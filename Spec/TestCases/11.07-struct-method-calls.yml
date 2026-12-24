@@ -12,8 +12,28 @@
 # an omittable key, while option:type~value supplies its default. A bare
 # trailing ~ is not valid. Method options have no seed in which to initialize
 # an omitted option, so omitting one without a default is an initialization
-# error. These cases do not decide unknown-option handling, name collisions, or
-# general method lookup and overload resolution.
+# error. Unknown-option handling is resolved below for overloaded methods.
+#
+# Struct methods may overload a name with different option contracts. A call
+# first collects applicable method candidates, then resolves the supplied
+# options record. Selection uses the record's keys and runtime value types. A
+# required key may not be absent, optional or defaulted keys may be absent, and
+# extra keys are rejected.
+#
+# A unique shape-compatible declaration is selected even when option preparation
+# must convert its values; it then succeeds or fails according to the ordinary
+# method-option rules. When several declarations have the same key shape,
+# declarations whose supplied values already satisfy the option types are
+# preferred. If none is an exact runtime-type match, a uniquely conversion-
+# capable declaration may be selected. Selection must otherwise identify
+# exactly one declaration; it does not rank defaults, declaration order, or
+# convert-only declarations among themselves. Ambiguity reports ambiguous-call.
+#
+# Defaults and converters run only after selection. If no struct method accepts
+# the options shape, resolution continues through the ordinary local and
+# imported function/method lookup paths before reporting a final mismatch as an
+# argument error. Receiver-qualified calls and self calls do not leave their
+# selected receiver.
 #
 # !!name explicitly invokes a method on the current prepared receiver;
 # bare !! retains its existing meaning of current-function recursion.
@@ -43,6 +63,26 @@ code: |
   Greeting#() !greetingText
 error: unknown-function
 stack: [{"struct:Greeting": {}}]
+---
+name: a public print method overrides intrinsic print for a struct receiver
+confidence: medium
+code: |
+  &:console
+  {#Greeting<#();
+    {:print<0 "hello" !console:print}>0
+  }
+  Greeting#() !print
+output: |
+  hello
+stack: []
+---
+name: intrinsic print remains available for non-struct values
+confidence: medium
+code: |
+  42 !print
+output: |
+  42
+stack: []
 ---
 name: private methods can call private siblings
 confidence: medium
@@ -292,6 +332,209 @@ code: |
   three !greaterDoubled#(other: two)
 output:
 stack: [false, true]
+---
+name: method overloads dispatch on supplied option names
+confidence: medium
+code: |
+  {#Orders<#();
+    {:find#(state:string)<0 "state" }>1
+    {:find#(customer:string)<0 "customer" }>1
+  }
+  Orders#() !find#(state: "OR")
+  Orders#() !find#(customer: "Ada")
+output:
+stack: ["state", "customer"]
+---
+name: method overloads dispatch on supplied option types
+confidence: medium
+code: |
+  {#Lookup<#();
+    {:find#(key:string)<0 "text" }>1
+    {:find#(key:integer)<0 "number" }>1
+  }
+  Lookup#() !find#(key: "A-1")
+  Lookup#() !find#(key: 7)
+output:
+stack: ["text", "number"]
+---
+name: overload selection does not consider defaults as specificity
+confidence: medium
+commentary: |
+  Both declarations accept a record containing only `key`. The declaration
+  with the default is not considered more specific.
+code: |
+  {#Lookup<#();
+    {:find#(key:string)<0 "plain" }>1
+    {:find#(key:string, limit:integer~10)<0 "limited" }>1
+  }
+  Lookup#() !find#(key: "A-1")
+output:
+error: ambiguous-call
+stack: [{"struct:Lookup": {}}]
+---
+name: a unique overload is prepared before runtime type validation
+confidence: medium
+commentary: |
+  A single integer method remains a valid name/key-shape match for string
+  input. Its converter runs after selection, just as it did before overloads.
+code: |
+  &:numbers
+  {#Lookup<#();
+    {:find#(key:integer%numbers:parse)<0 key }>1
+  }
+  Lookup#() !find#(key: "42")
+output:
+stack: [42]
+---
+name: a unique overload reports its conversion failure after selection
+confidence: medium
+code: |
+  &:numbers
+  {#Lookup<#();
+    {:find#(key:integer%numbers:parse)<0 key }>1
+  }
+  Lookup#() !find#(key: "nope")
+output:
+error: argument-error
+stack: [{"struct:Lookup": {}}]
+---
+name: runtime type selects before considering option conversion
+confidence: medium
+commentary: |
+  The string overload is an exact runtime-type match. The integer overload's
+  converter does not make it a competing candidate.
+code: |
+  &:numbers
+  {#Lookup<#();
+    {:find#(key:string)<0 "text" }>1
+    {:find#(key:integer%numbers:parse)<0 "number" }>1
+  }
+  Lookup#() !find#(key: "A-1")
+output:
+stack: ["text"]
+---
+name: a uniquely convertible overload is selected when no type is exact
+confidence: medium
+code: |
+  {convert<1 42 }>1
+  {#Lookup<#();
+    {:find#(key:string)<0 "text" }>1
+    {:find#(key:integer%convert)<0 "number" }>1
+  }
+  Lookup#() !find#(key: .true)
+output:
+stack: ["number"]
+---
+name: an overload is selected by the complete supplied key set
+confidence: medium
+commentary: |
+  A broader declaration with a default does not receive a key it does not
+  declare, and the declaration that includes `limit` is therefore selected.
+code: |
+  {#Lookup<#();
+    {:find#(key:string)<0 "plain" }>1
+    {:find#(key:string, limit:integer~10)<0 "limited" }>1
+  }
+  Lookup#() !find#(key: "A-1", limit: 5)
+output:
+stack: ["limited"]
+---
+name: an options record that matches no overload is an argument error
+confidence: medium
+code: |
+  {#Orders<#();
+    {:find#(state:string)<0 "state" }>1
+    {:find#(customer:string)<0 "customer" }>1
+  }
+  Orders#() !find#(postal: "97201")
+output:
+error: argument-error
+stack: [{"struct:Orders": {}}]
+---
+name: a local function name takes precedence over receiver methods
+confidence: medium
+commentary: |
+  Existing lexical lookup remains authoritative: a local function binding is
+  resolved before considering methods on the receiver.
+code: |
+  {#Orders<#();
+    {:find#(state:string)<0 "state" }>1
+  }
+  {find#(customer:string)<1 "customer" }>1
+  Orders#() !find#(customer: "Ada")
+output:
+stack: ["customer"]
+---
+name: an options mismatch can fall through to an imported function
+confidence: medium
+files:
+  lookups.rune: |
+    {:find#(customer:string)<1 "customer" }>1
+code: |
+  &lookups
+  {#Orders<#();
+    {:find#(state:string)<0 "state" }>1
+  }
+  Orders#() !find#(customer: "Ada")
+output:
+stack: ["customer"]
+---
+name: a runtime type that matches no overload is an argument error
+confidence: medium
+code: |
+  {#Lookup<#();
+    {:find#(key:string)<0 "text" }>1
+    {:find#(key:integer)<0 "number" }>1
+  }
+  Lookup#() !find#(key: .true)
+output:
+error: argument-error
+stack: [{"struct:Lookup": {}}]
+---
+name: identical overload option contracts are rejected
+confidence: medium
+code: |
+  {#Lookup<#();
+    {:find#(key:string)<0 "first" }>1
+    {:find#(key:string)<0 "second" }>1
+  }
+output:
+error: syntax-error
+---
+name: a no-options call resolves an overload with an empty accepted shape
+confidence: medium
+code: |
+  {#Orders<#();
+    {:find#(state:string)<0 "state" }>1
+    {:find#(limit:integer~10)<0 "default" }>1
+  }
+  Orders#() !find
+output:
+stack: ["default"]
+---
+name: no-options calls with multiple defaulted overloads are ambiguous
+confidence: medium
+code: |
+  {#Orders<#();
+    {:find#(state:string~"OR")<0 "state" }>1
+    {:find#(limit:integer~10)<0 "limit" }>1
+  }
+  Orders#() !find
+output:
+error: ambiguous-call
+stack: [{"struct:Orders": {}}]
+---
+name: self method calls participate in overload resolution
+confidence: medium
+code: |
+  {#Orders<#();
+    {:render#(state:string)<0 "state" }>1
+    {:render#(customer:string)<0 "customer" }>1
+    {:describe<0 !!render#(state: "OR") }>1
+  }
+  Orders#() !describe
+output:
+stack: ["state"]
 ---
 name: an attached self method call uses the prepared receiver without reseeding
 confidence: medium

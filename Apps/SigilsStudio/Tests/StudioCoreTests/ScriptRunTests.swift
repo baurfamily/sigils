@@ -67,6 +67,22 @@ import Foundation
     #expect(run.diagnostic == nil)
 }
 
+@Test func compositeValuesExposeNestedInspectorChildren() throws {
+    let array = ScriptRun.execute("| 7 #(name: \"Ada\") |<")
+    #expect(array.stack.first?.children.count == 2)
+    #expect(array.stack.first?.children.map(\.label) == ["[0]", "[1]"])
+    #expect(array.stack.first?.children[1].kind == "record")
+    #expect(array.stack.first?.children[1].children.map(\.label) == ["name"])
+
+    let structRun = ScriptRun.execute("""
+    {#Animal<#(sound:string, legs:integer); }
+    Animal#(sound: "Bark", legs: 4) ->animal
+    """)
+    let animal = try #require(structRun.bindings.first { $0.name == "animal" })
+    #expect(animal.children.map(\.label) == ["legs", "sound"])
+    #expect(animal.children.map(\.text).contains("\"Bark\""))
+}
+
 @Test func scriptRunSnapshotsRootBindingsAndDefinitions() {
     let run = ScriptRun.execute("""
     3 ->threshold
@@ -188,6 +204,26 @@ import Foundation
     #expect(!io.isAwaitingInput)
 }
 
+@Test func consoleEvaluationDoesNotInheritCancelledRunIO() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let io = StudioRunIO()
+    let run = Task {
+        await runtime.run(
+            "&:collections\n&:console\n\"> \" !console:prompt",
+            io: io
+        )
+    }
+    while !io.isAwaitingInput { await Task.yield() }
+    io.cancel()
+    _ = await run.value
+
+    let result = await runtime.evaluate(
+        "| 1 2 |< !collections:map%{<1}>1"
+    )
+    #expect(result.diagnostic == nil)
+    #expect(result.stack.map(\.text) == ["[1, 2]"])
+}
+
 @Test func importOutputIsReturnedAsANotice() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -229,6 +265,61 @@ import Foundation
     #expect(run.warningEntries.first?.url == sourceURL)
     #expect(run.warningEntries.first?.line == 2)
     #expect(run.warningEntries.first?.column == 16)
+}
+
+@Test func diagnosticDisplaysIncludeTheirSourceFilename() {
+    let sourceURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ordering.invoke.sigils")
+    let run = ScriptRun.snapshot(
+        stack: [], output: "",
+        diagnostic: "51:12: undefined-variable: Undefined variable user_partial",
+        diagnosticURL: sourceURL, diagnosticLine: 51, diagnosticColumn: 12
+    )
+    #expect(run.displayDiagnostic ==
+        "ordering.invoke.sigils:51:12: undefined-variable: Undefined variable user_partial")
+
+    let warning = ScriptWarning(
+        message: "8:4: argument-error: warning",
+        url: sourceURL, line: 8, column: 4
+    )
+    #expect(warning.displayMessage ==
+        "ordering.invoke.sigils:8:4: argument-error: warning")
+}
+
+@Test func studioRuntimeUsesRunURLWhenDiagnosticLosesItsSource() async {
+    let sourceURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("active-error.sigils")
+    let runtime = StudioRuntime(
+        importRoot: sourceURL.deletingLastPathComponent(),
+        sourceURL: sourceURL
+    )
+    let run = await runtime.run("\"{{missing_value}}\"")
+    #expect(run.diagnosticURL == sourceURL)
+    #expect(run.displayDiagnostic?.hasPrefix(
+        "active-error.sigils:1:4: undefined-variable:"
+    ) == true)
+}
+
+@Test func studioRuntimePrefersImportedRuneURLToRunFallback() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let sourceURL = directory.appendingPathComponent("invoke.sigils")
+    let runeURL = directory.appendingPathComponent("broken.rune")
+    try Data("""
+    {:run<0
+      "{{missing_value}}"
+    }>1
+    """.utf8).write(to: runeURL)
+    let runtime = StudioRuntime(importRoot: directory, sourceURL: sourceURL)
+
+    let run = await runtime.run("&broken\n!broken:run")
+
+    #expect(run.diagnosticURL == runeURL)
+    #expect(run.displayDiagnostic?.hasPrefix(
+        "broken.rune:2:6: undefined-variable:"
+    ) == true)
 }
 
 @Test func successfulOperationsDoNotProduceWarnings() {

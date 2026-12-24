@@ -5,10 +5,14 @@ usage: "parsed !Orders:parseOrders"
 
 &:collections
 &:console
+&:numbers
+&:regex
 
 &Order
 
-{:sortOrders<1
+// not exported, since creating an Orders struct will
+// implicitly sort the orders by numbe
+{sortOrders<1
   ->items
   #items ->count
   | |>sorted
@@ -36,22 +40,31 @@ usage: "parsed !Orders:parseOrders"
   sorted
 }>1
 
-#<(values:) ->OrderCollectionFields
-{#:Orders<OrderCollectionFields
 
-  {:fromState#(state_code:string)<0
+{#:Orders<#(values:)
+    // when initing a new struct, sort our orders
+    values !sortOrders ->values
+  ;
+
+  {:from#(state:string)<0
     values !collections:filter%{<1
       ->order
-      order !inState#(wanted: state_code)
-    }>1 !sortOrders
+      order !inState#(wanted: state)
+    }>1
+    .type#(values: <-)
   }>1
 
-  {:fromDestination#(city_name:string)<0
+  {:from#(user:string)<0
+    "(?i){{user}}" !regex:compile ->username_pattern
     values !collections:filter%{<1
-      ->order
-      order !inCity#(wanted: city_name)
-    }>1 !sortOrders
+      ^@"customer" username_pattern !isMatch
+    }>1
+    .type#(values: <-)
   }>1
+
+  {:find#(number:integer%numbers:parse)
+    values !collections:first%{->v [v.number == number] }
+  }
 
   {:stats<0
     #values ->count
@@ -62,19 +75,18 @@ usage: "parsed !Orders:parseOrders"
     total_cents count / ->average_cents
     #(count, total_cents, average_cents)
   }>1
+
+
+  {:print<0
+    #values ->count
+    (? [count == 0] "No orders." !console:print)
+    (? [count > 0]
+      "Matched {{count}} order(s):" !console:print
+      values (!summary !console:print)
+    )
+  }>0
 }
 
 {:parseOrders<1
-  !Order:parseAll ->values
-  Orders#(values)
+  !Order:parseAll Orders#(values: <-)
 }>1
-
-{:printOrders<1
-  ->orders
-  orders !collections:length ->count
-  (? [count == 0] "No matching orders." !console:print)
-  (? [count > 0]
-    "Matched {{count}} order(s):" !console:print
-    orders (->order order !summary !console:print)
-  )
-}>0

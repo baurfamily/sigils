@@ -132,6 +132,25 @@ acceptance documents.
 
 - Keep ordinary stack inputs, attached option records, and callbacks as
   distinct channels.
+- Explore an invocation seed for functions and methods, analogous to struct
+  seeds and loop initializers. A seed could initialize omitted-prefix options
+  (currently represented temporarily as null) before the ordinary body runs,
+  then require every option to satisfy its declared type.
+  - Keep option defaults as per-field initialization; use the seed for
+    relationships among multiple options or stateful call preparation.
+  - Decide whether the seed receives ordinary inputs or runs before input
+    transfer. Preserve the current guarantee that calls are fully configured
+    before ordinary private inputs are consumed where possible.
+  - Define whether callbacks are validated before or during the seed, and
+    whether the seed may access an attached callback.
+  - Define failure ownership, output, and side effects when input validation or
+    the seed fails.
+  - Specify separate behavior for required options, omitted-prefix options,
+    defaults, converters, and recovery.
+  - Decide whether recursive `!!` calls reuse prepared options without rerunning
+    the seed, matching their current prepared-option behavior.
+  - Treat syntax as provisional; a top-level `;` between a seed and body is one
+    possibility but must be distinguished from nested separators.
 - Decide whether named primary inputs need a declaration form separate from
   option records. A possible shape such as `<(value)` remains theoretical.
 - Decide whether one binding can retain multiple callable clauses and, if so,

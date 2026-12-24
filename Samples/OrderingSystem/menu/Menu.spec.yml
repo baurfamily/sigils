@@ -1,20 +1,20 @@
-name: Menu retries invalid input and dispatches a real callback
+name: Menu retries invalid input and dispatches a record callback
 confidence: medium
 project: true
-stdin: "99\n1\n"
+stdin: "x\ns\n"
 files:
   menu.txt: |
     Choices:
 
-    1 - run
+    s - run
 code: |
   &:console
   &Menu
 
-  | (1, {
+  #(s: {
     "selected" !console:print
     .false
-  }) |< ->choices
+  }) ->choices
 
   Menu#(
     menu_file: file://menu.txt,
@@ -24,12 +24,14 @@ code: |
 output: |
   Choices:
 
-  1 - run
+  s - run
 
-  enter menu choice: Unknown menu choice.
+  enter menu choice: choice: x
+  Unknown menu choice.
   Choices:
 
-  1 - run
+  s - run
 
-  enter menu choice: selected
+  enter menu choice: choice: s
+  selected
 stack: []

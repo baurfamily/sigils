@@ -67,6 +67,22 @@ struct StudioApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!workspace.canStopRun)
                 Divider()
+                Toggle(
+                    "Show Run Warnings",
+                    isOn: Binding(
+                        get: { workspace.showsRunWarnings },
+                        set: workspace.setShowsRunWarnings
+                    )
+                )
+                Divider()
+                Toggle(
+                    "Run Tests on Save",
+                    isOn: Binding(
+                        get: { workspace.automaticallyRunsTestsOnSave },
+                        set: workspace.setAutomaticallyRunsTestsOnSave
+                    )
+                )
+                Divider()
                 Button("Run Project Tests") { workspace.runProjectTests() }
                     .keyboardShortcut("u")
                     .disabled(!workspace.canRunProjectTests)
@@ -128,6 +144,7 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
 
 struct WorkspaceView: View {
     @ObservedObject var workspace: WorkspaceModel
+    @SceneStorage("SigilsStudio.navigatorMode") private var navigatorMode = NavigatorMode.project
     @SceneStorage("SigilsStudio.showNavigator") private var showNavigator = true
     @SceneStorage("SigilsStudio.showInspector") private var showInspector = true
     @SceneStorage("SigilsStudio.showREPL") private var showREPL = true
@@ -463,25 +480,45 @@ struct WorkspaceView: View {
                 .help("Open Project")
             }
             .padding(12)
+            Picker("", selection: $navigatorMode) {
+                Label("Project", systemImage: "folder").tag(NavigatorMode.project)
+                Label("Tests", systemImage: "checkmark.circle").tag(NavigatorMode.tests)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .onChange(of: navigatorMode) { _, mode in
+                workspace.setTestsNavigatorVisible(mode == .tests)
+            }
+            .onAppear {
+                workspace.setTestsNavigatorVisible(navigatorMode == .tests)
+            }
+            .onChange(of: workspace.isTesting) { _, running in
+                if running { navigatorMode = .tests }
+            }
             Divider()
-            ProjectNavigator(
-                root: workspace.root,
-                entries: workspace.entries,
-                selectedURL: workspace.navigatorSelection,
-                renameRequest: workspace.renameRequest,
-                preview: workspace.preview,
-                pin: { workspace.open($0, pinned: true) },
-                select: workspace.selectNavigatorItem,
-                rename: workspace.renameItem,
-                move: workspace.moveItem,
-                duplicate: workspace.duplicateItem,
-                trash: workspace.moveToTrash,
-                reveal: workspace.revealInFinder,
-                newSigilsFile: workspace.newSigilsFileInProject,
-                newRuneFile: workspace.newRuneFileInProject,
-                newSpecFile: workspace.newSpecFileInProject,
-                newFolder: workspace.newFolderInProject
-            )
+            if navigatorMode == .project {
+                ProjectNavigator(
+                    root: workspace.root,
+                    entries: workspace.entries,
+                    selectedURL: workspace.navigatorSelection,
+                    renameRequest: workspace.renameRequest,
+                    preview: workspace.preview,
+                    pin: { workspace.open($0, pinned: true) },
+                    select: workspace.selectNavigatorItem,
+                    rename: workspace.renameItem,
+                    move: workspace.moveItem,
+                    duplicate: workspace.duplicateItem,
+                    trash: workspace.moveToTrash,
+                    reveal: workspace.revealInFinder,
+                    newSigilsFile: workspace.newSigilsFileInProject,
+                    newRuneFile: workspace.newRuneFileInProject,
+                    newSpecFile: workspace.newSpecFileInProject,
+                    newFolder: workspace.newFolderInProject
+                )
+            } else {
+                TestNavigator(workspace: workspace)
+            }
         }
     }
 
@@ -566,14 +603,21 @@ struct WorkspaceView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                     }
+                    .onAppear {
+                        scrollConsoleToEnd(using: proxy)
+                    }
                     .onChange(of: workspace.displayedTranscript) { _, _ in
-                        proxy.scrollTo("console-end", anchor: .bottom)
+                        scrollConsoleToEnd(using: proxy)
+                    }
+                    .onChange(of: workspace.consoleMode) { _, _ in
+                        scrollConsoleToEnd(using: proxy)
                     }
                     .onChange(of: workspace.isRunning) { _, _ in
-                        proxy.scrollTo("console-end", anchor: .bottom)
+                        scrollConsoleToEnd(using: proxy)
                     }
                     .onChange(of: workspace.isAwaitingRunInput) { _, awaitingInput in
                         inputFocused = awaitingInput
+                        scrollConsoleToEnd(using: proxy)
                     }
                 }
                 Divider()
@@ -593,6 +637,13 @@ struct WorkspaceView: View {
                         .disabled(!workspace.canSubmitConsole)
                 }
                 .padding(8)
+            }
+        }
+
+        private func scrollConsoleToEnd(using proxy: ScrollViewProxy) {
+            Task { @MainActor in
+                await Task.yield()
+                proxy.scrollTo("console-end", anchor: .bottom)
             }
         }
     }
@@ -714,12 +765,14 @@ struct WorkspaceView: View {
                     if let stack = result?.stack, !stack.isEmpty {
                         List(stack.indices, id: \.self) { index in
                             let entry = stack[index]
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            HStack(alignment: .top, spacing: 8) {
                                 Text("\(entry.index)")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 24, alignment: .trailing)
+                                    .padding(.top, 3)
                                 RuntimeValue(
-                                    text: entry.text, kind: entry.kind, source: entry.detail
+                                    text: entry.text, kind: entry.kind, source: entry.detail,
+                                    children: entry.children
                                 )
                             }
                         }
@@ -735,6 +788,15 @@ struct WorkspaceView: View {
                             .fontWeight(.medium)
                             .foregroundStyle(.secondary)
                         Spacer()
+                        Toggle(
+                            "Warnings",
+                            isOn: Binding(
+                                get: { workspace.showsRunWarnings },
+                                set: workspace.setShowsRunWarnings
+                            )
+                        )
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
                         Button("Clear") {
                             workspace.consoleMode = .run
                             workspace.clearConsole()
@@ -766,11 +828,11 @@ struct WorkspaceView: View {
                                 if !result.notices.isEmpty {
                                     Text(result.notices).foregroundStyle(.secondary)
                                 }
-                                if !result.warningEntries.isEmpty {
+                                if workspace.showsRunWarnings, !result.warningEntries.isEmpty {
                                     ForEach(Array(result.warningEntries.enumerated()), id: \.offset) { _, warning in
                                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                                             Image(systemName: "exclamationmark.triangle.fill")
-                                            Text("warning: \(warning.message)")
+                                            Text("warning: \(warning.displayMessage)")
                                                 .textSelection(.enabled)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                             if warning.url != nil {
@@ -789,7 +851,7 @@ struct WorkspaceView: View {
                                 if !result.standardError.isEmpty {
                                     Text(result.standardError).foregroundStyle(.red)
                                 }
-                                if let diagnostic = result.diagnostic {
+                                if let diagnostic = result.displayDiagnostic {
                                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                                         Image(systemName: "exclamationmark.triangle.fill")
                                         Text(diagnostic)
@@ -810,7 +872,7 @@ struct WorkspaceView: View {
                                 if result.output.isEmpty,
                                    result.standardError.isEmpty,
                                    result.notices.isEmpty,
-                                   result.warnings.isEmpty,
+                                   (!workspace.showsRunWarnings || result.warningEntries.isEmpty),
                                    result.diagnostic == nil {
                                     EmptyInspectorText("No output")
                                 }
@@ -845,7 +907,8 @@ struct WorkspaceView: View {
                         ForEach(bindings, id: \.name) { entry in
                             RuntimeDataRow(
                                 name: entry.name, detail: entry.text,
-                                kind: entry.kind, source: entry.detail
+                                kind: entry.kind, source: entry.detail,
+                                children: entry.children
                             )
                         }
                     } else {
@@ -1106,10 +1169,25 @@ struct WorkspaceView: View {
         let detail: String
         let kind: String
         var source: String? = nil
+        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
+            if children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
@@ -1181,10 +1259,25 @@ struct WorkspaceView: View {
         let text: String
         let kind: String
         var source: String? = nil
+        var children: [InspectorValue] = []
         @Environment(\.colorScheme) private var colorScheme
         @State private var showsPopover = false
 
         var body: some View {
+            if children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text)
                     .font(.system(.body, design: .monospaced))
@@ -1221,6 +1314,33 @@ struct WorkspaceView: View {
             }
         }
 
+    }
+
+    private struct RuntimeChildValue: View {
+        let value: InspectorValue
+
+        var body: some View {
+            if value.children.isEmpty {
+                row
+            } else {
+                DisclosureGroup {
+                    ForEach(value.children) { child in
+                        RuntimeChildValue(value: child)
+                    }
+                } label: {
+                    row
+                }
+            }
+        }
+
+        private var row: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value.label)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                RuntimeValue(text: value.text, kind: value.kind)
+            }
+        }
     }
 
     private struct EmptyInspectorText: View {
@@ -1268,6 +1388,291 @@ struct WorkspaceView: View {
         .font(.caption)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+private enum NavigatorMode: String, CaseIterable {
+    case project
+    case tests
+}
+
+private struct TestNavigator: View {
+    @ObservedObject var workspace: WorkspaceModel
+    @State private var collapsedFiles: Set<String> = []
+
+    var body: some View {
+        Group {
+            if workspace.projectTests.isEmpty {
+                ContentUnavailableView(
+                    "No Tests",
+                    systemImage: "checkmark.circle",
+                    description: Text("Add a .spec.yml or .spec.yaml file to this project.")
+                )
+            } else {
+                List {
+                    if workspace.isTesting {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Running tests...")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let report = workspace.testReport {
+                        HStack {
+                            Label("\(report.passed + report.lowPassed) passed",
+                                  systemImage: "checkmark.circle")
+                                .foregroundStyle(.green)
+                            Spacer()
+                            if report.failed + report.lowFailed > 0 {
+                                Label("\(report.failed + report.lowFailed) failed",
+                                      systemImage: "xmark.circle")
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .font(.caption)
+                    }
+                    ForEach(testGroups, id: \.id) { group in
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { !collapsedFiles.contains(group.id) },
+                                set: { expanded in
+                                    if expanded { collapsedFiles.remove(group.id) }
+                                    else { collapsedFiles.insert(group.id) }
+                                }
+                            )
+                        ) {
+                            ForEach(group.tests) { test in
+                                TestNavigatorRow(workspace: workspace, test: test)
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "folder")
+                                Text(group.label)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                                Spacer()
+                                Text(group.tests.count.formatted())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline.weight(.medium))
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+            }
+        }
+        .task(id: workspace.entries) {
+            workspace.refreshProjectTests()
+        }
+    }
+
+    private var testGroups: [ProjectTestGroup] {
+        Dictionary(grouping: workspace.projectTests, by: \.url.path)
+            .compactMap { path, tests in
+                guard let first = tests.first else { return nil }
+                return ProjectTestGroup(
+                    id: path,
+                    label: relativeTestPath(first.url),
+                    tests: tests.sorted { $0.document < $1.document }
+                )
+            }
+            .sorted { $0.label < $1.label }
+    }
+
+    private func relativeTestPath(_ url: URL) -> String {
+        guard let root = workspace.root,
+              url.path.hasPrefix(root.path + "/") else {
+            return url.lastPathComponent
+        }
+        return String(url.path.dropFirst(root.path.count + 1))
+    }
+}
+
+private struct ProjectTestGroup {
+    let id: String
+    let label: String
+    let tests: [ProjectTestCase]
+}
+
+private struct TestNavigatorRow: View {
+    @ObservedObject var workspace: WorkspaceModel
+    let test: ProjectTestCase
+    @State private var showingDetail = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                workspace.openProjectTest(test)
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: statusSymbol)
+                        .foregroundStyle(statusColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(test.name)
+                                .lineLimit(1)
+                            if test.lowConfidence {
+                                Text("LOW")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(test.url.lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if let detail = test.detail {
+                            Text(detail)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .layoutPriority(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.plain)
+            if let detail = test.detail {
+                Button {
+                    showingDetail = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Show full expected and received values")
+                .popover(isPresented: $showingDetail) {
+                    TestFailurePopover(test: test, detail: detail)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var statusSymbol: String {
+        switch test.status {
+        case .notRun: "circle"
+        case .passed: "checkmark.circle.fill"
+        case .failed: "xmark.circle.fill"
+        }
+    }
+
+    private var statusColor: Color {
+        switch test.status {
+        case .notRun: .secondary
+        case .passed: .green
+        case .failed: .red
+        }
+    }
+}
+
+private struct TestFailurePopover: View {
+    let test: ProjectTestCase
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                Text(test.name)
+                    .font(.headline)
+            }
+            Text(test.url.lastPathComponent)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(test.comparisons) { comparison in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(comparison.title)
+                                .font(.headline)
+                            HStack(alignment: .top, spacing: 12) {
+                                comparisonColumn(
+                                    title: "Expected", text: comparison.expected,
+                                    color: .green
+                                )
+                                Divider()
+                                comparisonColumn(
+                                    title: "Received", text: comparison.received,
+                                    color: .red
+                                )
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    if test.comparisons.isEmpty {
+                        Text(detail)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .frame(width: 760, height: 300)
+            HStack {
+                Spacer()
+                Button("Copy Details") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(
+                        "\(test.name)\n\(test.url.path)\n\n\(detail)",
+                        forType: .string
+                    )
+                }
+            }
+        }
+        .padding()
+    }
+
+    private func comparisonColumn(title: String, text: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(color)
+            ReadOnlyText(text.isEmpty ? "(empty)" : text)
+                .frame(minHeight: 80, maxHeight: 160)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct ReadOnlyText: NSViewRepresentable {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let textView = NSTextView()
+        PlainNSTextView.disableSmartTypography(on: textView)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textContainerInset = .zero
+        textView.string = text
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let textView = scroll.documentView as? NSTextView,
+              textView.string != text else { return }
+        textView.string = text
     }
 }
 
@@ -1793,15 +2198,25 @@ private struct PaneDivider: View {
     let onEnd: () -> Void
     let onStart: () -> Void
     @State private var started = false
+    @State private var hovered = false
 
     var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+            Capsule()
+                .fill(Color.secondary.opacity(hovered ? 0.9 : 0.55))
+                .frame(
+                    width: axis == .horizontal ? 2 : 24,
+                    height: axis == .vertical ? 2 : 24
+                )
+        }
             .frame(
-                width: axis == .horizontal ? 6 : nil,
-                height: axis == .vertical ? 6 : nil
+                width: axis == .horizontal ? 8 : nil,
+                height: axis == .vertical ? 8 : nil
             )
             .contentShape(Rectangle())
+            .onHover { hovered = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -1969,6 +2384,10 @@ struct DocumentEditor: View {
     private var editorTheme: Theme {
         var theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
         theme.fontSize = fontSize
+        if document.language.name == "YAML" {
+            theme.fieldColour = theme.textColour
+            theme.numberColour = theme.textColour
+        }
         return theme
     }
 }

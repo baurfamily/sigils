@@ -14,7 +14,7 @@ public enum SigilsLanguage {
             name: "Sigils",
             supportsSquareBrackets: true,
             supportsCurlyBrackets: true,
-            stringRegex: /"(?:\\.|[^"\\\n])*"?/,
+            stringRegex: #/(?:"(?:\\.|[^"\\\n])*"?|[A-Za-z_][A-Za-z0-9_.+-]*://[^\s;)\]}]+)/#,
             characterRegex: nil,
             numberRegex: /-?[0-9]+(?:\.[0-9]+)?/,
             singleLineComment: "//",
@@ -29,6 +29,254 @@ public enum SigilsLanguage {
             ],
             languageService: service
         )
+    }
+}
+
+public enum YAMLLanguage {
+    public static let supportedExtensions: Set<String> = ["yml", "yaml"]
+
+    public static func configuration(service: YAMLLanguageService) -> LanguageConfiguration {
+        LanguageConfiguration(
+            name: "YAML",
+            supportsSquareBrackets: true,
+            supportsCurlyBrackets: true,
+            indentationSensitiveScoping: true,
+            stringRegex: /(?:"(?:\\.|[^"\\\n])*"?|'(?:''|[^'\n])*'?)/,
+            characterRegex: nil,
+            numberRegex: /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/,
+            singleLineComment: "#",
+            nestedComment: nil,
+            identifierRegex: /[A-Za-z_][A-Za-z0-9_.-]*/,
+            operatorRegex: /---|\.\.\.|[|>+\-~]|[&*!%?:\[\]{},]+/,
+            reservedIdentifiers: [
+                "true", "false", "null", "True", "False", "Null", "TRUE", "FALSE", "NULL",
+                "yes", "no", "Yes", "No", "YES", "NO", "on", "off", "On", "Off", "ON", "OFF",
+                "~",
+            ],
+            reservedOperators: [
+                "---", "...", "-", "?", ":", "|", ">", "&", "*", "!", "%", "~",
+                "[", "]", "{", "}", ",",
+            ],
+            languageService: service
+        )
+    }
+}
+
+public final class YAMLLanguageService: LanguageService, @unchecked Sendable {
+    public let events = PassthroughSubject<LanguageServiceEvent, Never>()
+    public let diagnostics = CurrentValueSubject<Set<TextLocated<Message>>, Never>([])
+    public let completionTriggerCharacters = CurrentValueSubject<[Character], Never>([])
+    public let extraActions = CurrentValueSubject<[ExtraAction], Never>([])
+
+    private let lock = NSLock()
+    private var source = ""
+    private var open = false
+
+    public var isOpen: Bool { lock.withLock { open } }
+
+    public init() {}
+
+    public func openDocument(
+        with text: String, locationService: LocationService
+    ) async throws {
+        lock.withLock {
+            source = text
+            open = true
+        }
+        events.send(.tokensAvailable(lineRange: nil))
+    }
+
+    public func documentDidChange(
+        position changeLocation: Int,
+        changeInLength delta: Int,
+        lineChange deltaLine: Int,
+        columnChange deltaColumn: Int,
+        newText text: String
+    ) async throws {
+        try lock.withLock {
+            let nsSource = source as NSString
+            let replacementLength = text.utf16.count - delta
+            guard changeLocation >= 0,
+                  replacementLength >= 0,
+                  changeLocation + replacementLength <= nsSource.length else {
+                throw StudioLanguageServiceError.invalidEdit
+            }
+            source = nsSource.replacingCharacters(
+                in: NSRange(location: changeLocation, length: replacementLength),
+                with: text
+            )
+        }
+        events.send(.tokensAvailable(lineRange: nil))
+    }
+
+    public func closeDocument() async throws {
+        lock.withLock { open = false }
+    }
+
+    public func completions(
+        at location: Int, reason: CompletionTriggerReason
+    ) async throws -> Completions {
+        Completions(isIncomplete: false, items: [])
+    }
+
+    public func tokens(
+        for lineRange: Range<Int>
+    ) async throws -> [[(token: LanguageConfiguration.Token, range: NSRange)]] {
+        let source = lock.withLock { self.source }
+        let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let all = yamlSemanticTokens(in: lines)
+        return lineRange.map { line in
+            all.indices.contains(line) ? all[line] : []
+        }
+    }
+
+    public func info(
+        at location: Int
+    ) async throws -> (view: any View, anchor: NSRange?)? {
+        nil
+    }
+
+    public func capabilities() async throws -> (any View)? {
+        Text("YAML highlighting with Sigils highlighting in spec code blocks")
+    }
+
+    private func yamlSemanticTokens(
+        in lines: [String]
+    ) -> [[(token: LanguageConfiguration.Token, range: NSRange)]] {
+        var result = Array(
+            repeating: [(token: LanguageConfiguration.Token, range: NSRange)](),
+            count: lines.count
+        )
+        var blockScalar: (indent: Int, sigils: Bool)?
+        for (lineIndex, line) in lines.enumerated() {
+            let indentation = line.prefix(while: { $0 == " " || $0 == "\t" }).utf16.count
+            if let block = blockScalar {
+                if line.isEmpty || indentation > block.indent {
+                    if block.sigils {
+                        result[lineIndex] = SigilsTokenization.tokens(in: line).map {
+                            ($0.kind.languageToken, $0.range)
+                        }
+                    } else if !line.isEmpty {
+                        result[lineIndex] = SigilsTokenization.tokens(in: line).map {
+                            (.identifier(.property), $0.range)
+                        }
+                    }
+                    continue
+                }
+                blockScalar = nil
+            }
+
+            guard let colon = yamlMappingColon(in: line) else {
+                if let value = yamlListValue(in: line) {
+                    result[lineIndex].append((.string, value))
+                }
+                continue
+            }
+            let nsLine = line as NSString
+            let keyStart = line[..<line.index(line.startIndex, offsetBy: colon)]
+                .firstIndex(where: { !$0.isWhitespace && $0 != "-" })
+                .map { line.distance(from: line.startIndex, to: $0) } ?? indentation
+            let keyEnd = colon
+            if keyEnd > keyStart {
+                result[lineIndex].append((
+                    .identifier(.type(.enum)),
+                    NSRange(location: keyStart, length: keyEnd - keyStart)
+                ))
+            }
+
+            let key = nsLine.substring(
+                with: NSRange(location: keyStart, length: max(0, keyEnd - keyStart))
+            ).trimmingCharacters(in: .whitespaces)
+            let valueStart = min(colon + 1, nsLine.length)
+            let rawValue = nsLine.substring(from: valueStart)
+            let leadingWhitespace = rawValue.prefix(while: \.isWhitespace).utf16.count
+            let contentStart = valueStart + leadingWhitespace
+            let content = rawValue.dropFirst(leadingWhitespace)
+            if let contentRange = yamlPlainValueRange(in: line, from: contentStart) {
+                result[lineIndex].append((
+                    .identifier(.type(.enum)),
+                    contentRange
+                ))
+            }
+            let trimmed = String(content).trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("|") || trimmed.hasPrefix(">") {
+                blockScalar = (
+                    indentation,
+                    key == "code" || key.hasSuffix(".sigils") || key.hasSuffix(".rune")
+                )
+            } else if trimmed.isEmpty, key == "output" {
+                blockScalar = (indentation, false)
+            }
+        }
+        return result
+    }
+
+    private func yamlMappingColon(in line: String) -> Int? {
+        let nsLine = line as NSString
+        var quote: Character?
+        var bracketDepth = 0
+        for index in 0..<nsLine.length {
+            let character = Character(nsLine.substring(with: NSRange(location: index, length: 1)))
+            if let activeQuote = quote {
+                if character == activeQuote, (index == 0
+                    || nsLine.substring(with: NSRange(location: index - 1, length: 1)) != "\\") {
+                    quote = nil
+                }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "[" || character == "{" {
+                bracketDepth += 1
+            } else if character == "]" || character == "}" {
+                bracketDepth -= 1
+            } else if character == ":" && bracketDepth == 0 {
+                return index
+            } else if character == "#" {
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func yamlPlainValueRange(in line: String, from start: Int) -> NSRange? {
+        let nsLine = line as NSString
+        guard start < nsLine.length else { return nil }
+        let first = nsLine.substring(with: NSRange(location: start, length: 1))
+        guard first != "\"", first != "'", first != "[", first != "{",
+              first != "|", first != ">", first != "#" else {
+            return nil
+        }
+        var end = nsLine.length
+        let comment = nsLine.range(of: " #").location
+        if comment != NSNotFound, comment >= start {
+            end = comment
+        }
+        while end > start,
+              nsLine.substring(with: NSRange(location: end - 1, length: 1))
+                .trimmingCharacters(in: .whitespaces).isEmpty {
+            end -= 1
+        }
+        return end > start ? NSRange(location: start, length: end - start) : nil
+    }
+
+    private func yamlListValue(in line: String) -> NSRange? {
+        let nsLine = line as NSString
+        var index = 0
+        while index < nsLine.length,
+              nsLine.substring(with: NSRange(location: index, length: 1))
+                .trimmingCharacters(in: .whitespaces).isEmpty {
+            index += 1
+        }
+        guard index < nsLine.length,
+              nsLine.substring(with: NSRange(location: index, length: 1)) == "-" else {
+            return nil
+        }
+        index += 1
+        while index < nsLine.length,
+              nsLine.substring(with: NSRange(location: index, length: 1))
+                .trimmingCharacters(in: .whitespaces).isEmpty {
+            index += 1
+        }
+        return yamlPlainValueRange(in: line, from: index)
     }
 }
 

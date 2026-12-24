@@ -35,11 +35,17 @@ public actor StudioRuntime {
             completeStandardError: io?.flushedStandardError ?? "",
             diagnosticURL: result.error?.sourceURL,
             diagnosticLine: result.error?.line,
-            diagnosticColumn: result.error?.column
+            diagnosticColumn: result.error?.column,
+            fallbackSourceURL: interpreter.sourceURL
         )
     }
 
     public func evaluate(_ source: String) -> ScriptRun {
+        interpreter.standardInput = ""
+        interpreter.standardInputReader = nil
+        interpreter.standardOutputFlusher = nil
+        interpreter.standardErrorFlusher = nil
+        interpreter.standardInputCancellation = nil
         let result = interpreter.executeInteractive(source)
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
@@ -47,7 +53,8 @@ public actor StudioRuntime {
             notices: result.diagnostics, warnings: result.warnings,
             handledErrors: result.handledErrors,
             diagnosticURL: result.error?.sourceURL,
-            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column
+            diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column,
+            fallbackSourceURL: interpreter.sourceURL
         )
     }
 }

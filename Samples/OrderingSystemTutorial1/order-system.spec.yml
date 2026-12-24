@@ -1,0 +1,12 @@
+name: ordering system wires parsing ordering and menu modules
+confidence: medium
+project: true
+stdin:
+  - "1"
+  - OR
+  - "4"
+invoke: true
+output_matches:
+  - '#1019 \| Alan Turing \| \$8\.75 \| Portland, OR 97205'
+  - '#1031 \| Annie Easley \| \$15\.75 \| Portland, OR 97214'
+stack: []

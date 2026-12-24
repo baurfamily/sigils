@@ -24,7 +24,7 @@ public struct REPLLineEditor {
         case exit
     }
 
-    private(set) var history: [String] = []
+    public private(set) var history: [String] = []
     private(set) var characters: [Character] = []
     public private(set) var cursor = 0
 
@@ -56,6 +56,10 @@ public struct REPLLineEditor {
     }
 
     public init() {}
+
+    public mutating func loadHistory(_ entries: [String]) {
+        history = entries
+    }
 
     public mutating func takeSubmittedLine() -> String {
         let line = text

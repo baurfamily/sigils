@@ -86,6 +86,46 @@ import Testing
     #expect(!output.contains("\u{1B}[?2004h"))
 }
 
+@Test func replHelpAndPersistentHistoryWorkAcrossProcesses() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let state = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-repl-history-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: state) }
+
+    func run(input: Data) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        process.arguments = [
+            "-q",
+            "/dev/null",
+            "/bin/sh",
+            "-c",
+            "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl",
+        ]
+        let standardInput = Pipe()
+        let standardOutput = Pipe()
+        process.standardInput = standardInput
+        process.standardOutput = standardOutput
+        process.standardError = Pipe()
+        try process.run()
+        usleep(500_000)
+        try standardInput.fileHandleForWriting.write(contentsOf: input)
+        standardInput.fileHandleForWriting.closeFile()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        return String(
+            decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+            as: UTF8.self
+        )
+    }
+
+    let first = try run(input: Data("1 2 +\r\u{4}".utf8))
+    #expect(first.contains("STACK  (1)"))
+    let second = try run(input: Data("/help\r\u{1B}[A\r\u{4}".utf8))
+    #expect(second.contains("/save <name>"))
+    #expect(second.contains("> 1 2 +"))
+}
+
 @Test func terminalREPLCollectsAndExecutesMultilineSubmissions() throws {
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()

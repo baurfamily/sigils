@@ -80,6 +80,16 @@ func runREPL() {
 func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interpreter) {
     var editor = REPLLineEditor()
     var pendingLines: [String] = []
+    var persistence: REPLPersistence?
+    do {
+        persistence = try REPLPersistence()
+        if let history = try persistence?.loadHistory() {
+            editor.loadHistory(history)
+        }
+    } catch {
+        persistence = nil
+        writeError("Unable to load REPL history: \(error)\n")
+    }
     let sidebar = REPLStackSidebar(terminal: terminal)
     defer { terminal.restore() }
     defer { sidebar.clear() }
@@ -118,6 +128,20 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             writeOutput("^C\n")
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
+            if pendingLines.isEmpty, let parsed = REPLMetaCommand.parse(source) {
+                switch parsed {
+                case .success(.help):
+                    writeOutput("\r\u{1B}[2K> \(source)\n\(REPLMetaCommand.helpText)\n")
+                case .success:
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\nSession persistence is not available yet.\n"
+                    )
+                case .failure(let message):
+                    writeError("\(message)\n")
+                }
+                redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+                continue
+            }
             let sourceLines = pendingLines + [source]
             let joined = sourceLines.joined(separator: "\n")
             let completeness = SourceCompletenessChecker.classify(joined)
@@ -138,6 +162,10 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             }
             pendingLines.removeAll()
             editor.recordSubmission(joined)
+            if let persistence {
+                do { try persistence.saveHistory(editor.history) }
+                catch { writeError("Unable to save REPL history: \(error)\n") }
+            }
             sidebar.clear()
             writeOutput(
                 "\r\u{1B}[2K"

@@ -52,11 +52,17 @@ Interactive terminals provide normal line editing:
 | Ctrl-L | Clear and redraw the terminal |
 | Ctrl-D | Exit on an empty line; otherwise delete at the cursor |
 
-History is session-local and is not written to disk. Consecutive duplicate
-submissions are suppressed. Pasted newlines are normalized to spaces for this
-single-line editing slice rather than being evaluated as multiple submissions.
-Redirected standard input continues to use the existing simple line-at-a-time
-fallback.
+Consecutive duplicate submissions are suppressed. Pasted newlines are
+normalized to spaces for this single-line editing slice rather than being
+evaluated as multiple submissions. Redirected standard input continues to use
+the existing simple line-at-a-time fallback.
+
+History is persisted under the platform state directory and loaded into later
+REPL sessions. `SIGILS_STATE_DIR` can override the state root. History stores
+source only; it never replays commands or restores interpreter state.
+
+Lines beginning with `/` are terminal REPL commands rather than Sigils source.
+Run `/help` to list the available session commands.
 
 The interactive terminal supports multiline submissions. A structurally open
 function, loop, record, tuple, bracket, block comment, regex, or triple-quoted

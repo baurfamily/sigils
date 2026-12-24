@@ -1,5 +1,6 @@
 import Foundation
 import Sigils
+import SigilsCLICore
 import SigilsSpecRunner
 #if canImport(Darwin)
 import Darwin
@@ -62,29 +63,312 @@ func readStandardInput() throws -> String {
 }
 
 func runREPL() {
-    var interpreter = Interpreter()
+    startREPL(.fresh)
+}
+
+enum REPLStartup {
+    case fresh
+    case resumeLast
+    case named(String)
+}
+
+func startREPL(_ startup: REPLStartup) {
+    let persistence: REPLPersistence
+    do { persistence = try REPLPersistence() }
+    catch {
+        writeError("Unable to initialize REPL persistence: \(error)\n")
+        return
+    }
+    var interpreter: Interpreter
+    var sessionName: String?
+    switch startup {
+    case .fresh:
+        interpreter = Interpreter()
+        sessionName = nil
+    case .resumeLast:
+        do {
+            guard let data = try persistence.loadLastSession() else {
+                writeError("No last Sigils session is available.\n")
+                return
+            }
+            interpreter = try Interpreter(restoringSession: data)
+            sessionName = try Interpreter.sessionName(in: data)
+        } catch {
+            writeError("Unable to resume last session: \(error)\n")
+            return
+        }
+    case .named(let name):
+        sessionName = name
+        do {
+            interpreter = try Interpreter(restoringSession: persistence.loadSession(name: name))
+        } catch let failure as REPLPersistence.Failure {
+            if case .missingSession = failure {
+                interpreter = Interpreter()
+            } else {
+                writeError("Unable to resume session \(name): \(failure)\n")
+                return
+            }
+        } catch {
+            writeError("Unable to resume session \(name): \(error)\n")
+            return
+        }
+    }
+    if case .fresh = startup {
+        let preload = interpreter.executeInteractive("&:stack")
+        if let error = preload.error {
+            writeError("Unable to preload stack helpers: \(error.description)\n")
+            return
+        }
+    } else if case .named = startup, interpreter.variables["stack"] == nil {
+        let preload = interpreter.executeInteractive("&:stack")
+        if let error = preload.error {
+            writeError("Unable to preload stack helpers: \(error.description)\n")
+            return
+        }
+    }
     writeOutput("Sigils REPL. Enter code; EOF exits.\n")
+    if let terminal = REPLTerminal() {
+        runTerminalREPL(
+            using: terminal, interpreter: &interpreter,
+            persistence: persistence, sessionName: &sessionName
+        )
+    } else {
+        runSimpleREPL(interpreter: &interpreter)
+    }
+}
+
+func runTerminalREPL(
+    using terminal: REPLTerminal, interpreter: inout Interpreter,
+    persistence: REPLPersistence, sessionName: inout String?
+) {
+    var editor = REPLLineEditor()
+    var pendingLines: [String] = []
+    do { editor.loadHistory(try persistence.loadHistory()) }
+    catch { writeError("Unable to load REPL history: \(error)\n") }
+    let sidebar = REPLStackSidebar(terminal: terminal)
+    defer { terminal.restore() }
+    defer { sidebar.clear() }
+    defer {
+        do { try saveCurrentSession(interpreter, name: sessionName, persistence: persistence) }
+        catch { writeError("Unable to autosave REPL session: \(error)\n") }
+    }
+    redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+    while true {
+        let input = terminal.readInput()
+        guard case .command(let command) = input else {
+            writeOutput("\n")
+            return
+        }
+        if command == .endOfTransmission,
+           !pendingLines.isEmpty, editor.text.isEmpty {
+            pendingLines.removeAll()
+            _ = editor.handle(.cancel)
+            writeOutput("\n")
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+            continue
+        }
+        let result: REPLLineEditor.Result
+        if command == .submit {
+            result = .submitted(editor.takeSubmittedLine())
+        } else {
+            result = editor.handle(command)
+        }
+        switch result {
+        case .updated:
+            if command == .clear {
+                writeOutput("\u{1B}[2J\u{1B}[H")
+            }
+            redrawREPLLine(
+                editor, sidebar: sidebar, interpreter: interpreter,
+                prompt: pendingLines.isEmpty ? "> " : "... "
+            )
+        case .cancelled:
+            pendingLines.removeAll()
+            writeOutput("^C\n")
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+        case .submitted(let source):
+            if pendingLines.isEmpty, let parsed = REPLMetaCommand.parse(source) {
+                switch parsed {
+                case .success(.help):
+                    writeOutput("\r\u{1B}[2K> \(source)\n\(REPLMetaCommand.helpText)\n")
+                case .success(.save(let requestedName)):
+                    let name = requestedName ?? sessionName
+                    guard let name else {
+                        writeError("/save requires a session name for an unnamed session.\n")
+                        break
+                    }
+                    do {
+                        try saveCurrentSession(
+                            interpreter, name: name, persistence: persistence
+                        )
+                        sessionName = name
+                        writeOutput("\r\u{1B}[2K> \(source)\nSaved session \(name).\n")
+                    } catch {
+                        writeError("Unable to save session \(name): \(error)\n")
+                    }
+                case .success(.sessions):
+                    do {
+                        let names = try persistence.listSessions()
+                        let lastName = try persistence.loadLastSession().flatMap {
+                            try Interpreter.sessionName(in: $0)
+                        }
+                        let list = names.map {
+                            $0 == lastName ? "\($0) (last)" : $0
+                        }.joined(separator: "\n")
+                        writeOutput(
+                            "\r\u{1B}[2K> \(source)\n"
+                                + (list.isEmpty ? "(no named sessions)" : list) + "\n"
+                        )
+                    } catch {
+                        writeError("Unable to list sessions: \(error)\n")
+                    }
+                case .success(.delete(let name)):
+                    do {
+                        try persistence.deleteSession(name: name)
+                        if sessionName == name { sessionName = nil }
+                        writeOutput(
+                            "\r\u{1B}[2K> \(source)\nDeleted session \(name).\n"
+                        )
+                    } catch {
+                        writeError("Unable to delete session \(name): \(error)\n")
+                    }
+                case .success(.resume(let name)):
+                    do {
+                        try saveCurrentSession(
+                            interpreter, name: sessionName, persistence: persistence
+                        )
+                        let restored = try Interpreter(
+                            restoringSession: persistence.loadSession(name: name)
+                        )
+                        interpreter = restored
+                        sessionName = name
+                        try saveCurrentSession(
+                            interpreter, name: name, persistence: persistence
+                        )
+                        pendingLines.removeAll()
+                        writeOutput(
+                            "\r\u{1B}[2K> \(source)\nResumed session \(name).\n"
+                        )
+                    } catch {
+                        writeError("Unable to resume session \(name): \(error)\n")
+                    }
+                case .failure(let message):
+                    writeError("\(message)\n")
+                }
+                redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+                continue
+            }
+            let sourceLines = pendingLines + [source]
+            let joined = sourceLines.joined(separator: "\n")
+            let completeness = SourceCompletenessChecker.classify(joined)
+            if case .incomplete = completeness {
+                pendingLines = sourceLines
+                writeOutput(
+                    "\r\u{1B}[2K"
+                        + (sourceLines.count > 1 ? "... " : "> ")
+                        + REPLStackDisplay.highlightedCommand(
+                            source, enabled: terminal.supportsColor()
+                        )
+                        + "\n"
+                )
+                redrawREPLLine(
+                    editor, sidebar: sidebar, interpreter: interpreter, prompt: "... "
+                )
+                continue
+            }
+            pendingLines.removeAll()
+            editor.recordSubmission(joined)
+            do { try persistence.saveHistory(editor.history) }
+            catch { writeError("Unable to save REPL history: \(error)\n") }
+            sidebar.clear()
+            writeOutput(
+                "\r\u{1B}[2K"
+                    + (sourceLines.count > 1 ? "... " : "> ")
+                    + REPLStackDisplay.highlightedCommand(
+                        source, enabled: terminal.supportsColor()
+                    )
+                    + "\n"
+            )
+            let result = interpreter.executeInteractive(joined)
+            displayREPLResult(
+                result,
+                interpreter: &interpreter,
+                includeInlineStack: !sidebar.isVisible,
+                colors: terminal.supportsColor()
+            )
+            do {
+                try saveCurrentSession(
+                    interpreter, name: sessionName, persistence: persistence
+                )
+            } catch {
+                writeError("Unable to autosave REPL session: \(error)\n")
+            }
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+        case .exit:
+            writeOutput("\n")
+            return
+        }
+
+    }
+}
+
+func saveCurrentSession(
+    _ interpreter: Interpreter, name: String?,
+    persistence: REPLPersistence
+) throws {
+    let data = try interpreter.sessionSnapshotData(name: name)
+    if let name { try persistence.saveSession(data, name: name) }
+    try persistence.saveLastSession(data)
+}
+
+func runSimpleREPL(interpreter: inout Interpreter) {
     while true {
         writeOutput("> ")
         guard let line = readLine() else {
             writeOutput("\n")
             return
         }
-        let result = interpreter.executeInteractive(line)
-        if !result.diagnostics.isEmpty {
-            FileHandle.standardError.write(Data(result.diagnostics.utf8))
-        }
-        if !result.standardError.isEmpty {
-            FileHandle.standardError.write(Data(result.standardError.utf8))
-        }
-        writeOutput(result.output)
-        let values = interpreter.stack.map { value in
-            if case .string(let text) = value { return String(reflecting: text) }
-            return value.description
-        }
-        writeOutput("stack: [\(values.joined(separator: ", "))]\n")
-        if let error = result.error { writeError(error.description) }
+        displayREPLResult(interpreter.executeInteractive(line), interpreter: &interpreter)
     }
+}
+
+func redrawREPLLine(
+    _ editor: REPLLineEditor, sidebar: REPLStackSidebar, interpreter: Interpreter,
+    prompt: String = "> "
+) {
+    writeOutput("\r\u{1B}[2K\(prompt)")
+    writeOutput(editor.displayTextBeforeCursor)
+    writeOutput("\u{1B}7")
+    writeOutput(editor.displayTextAfterCursor)
+    writeOutput("\u{1B}[K\u{1B}8")
+    sidebar.render(interpreter.stack)
+}
+
+func displayREPLResult(
+    _ result: ExecutionResult, interpreter: inout Interpreter, includeInlineStack: Bool = true,
+    colors: Bool = false
+) {
+    if !result.diagnostics.isEmpty {
+        FileHandle.standardError.write(Data(result.diagnostics.utf8))
+    }
+    if !result.standardError.isEmpty {
+        FileHandle.standardError.write(Data(result.standardError.utf8))
+    }
+    writeOutput(result.output)
+    let values = interpreter.stack.map { value in
+        let text = if case .string(let string) = value {
+            String(reflecting: string)
+        } else {
+            value.description
+        }
+        return REPLStackDisplay.style(
+            text, kind: REPLStackDisplay.colorKind(of: value), enabled: colors
+        )
+    }
+    if includeInlineStack {
+        writeOutput("stack: [\(values.joined(separator: ", "))]\n")
+    }
+    if let error = result.error { writeError(error.description) }
 }
 
 func standardInputIsTerminal() -> Bool {
@@ -101,11 +385,16 @@ func standardInputIsTerminal() -> Bool {
 let usage = """
 Usage:
   sigils repl                  Interactive, persistent stack
+  sigils repl --resume         Resume the last saved session
+  sigils repl --session NAME   Open or create a named session
+  sigils session list          List named sessions
+  sigils session delete NAME   Delete a named session
   sigils run <file|->           Execute a UTF-8 file or STDIN
   sigils <file>                 Execute a UTF-8 file
   sigils -                     Execute STDIN
   sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
   sigils runes [paths ...]      List runes below the current directory and Grimoire
+  sigils --version             Print the Sigils version
   sigils --help
 
 Without arguments, start a REPL on a terminal, otherwise execute STDIN.
@@ -124,9 +413,41 @@ func main() throws -> Bool {
     case "--help", "-h":
         guard arguments.count == 1 else { throw CLIError(description: usage) }
         writeOutput(usage + "\n")
-    case "repl":
+    case "--version":
         guard arguments.count == 1 else { throw CLIError(description: usage) }
-        runREPL()
+        writeOutput(
+            "Sigils language \(SigilsVersion.language)\n"
+                + "Sigils tooling \(SigilsVersion.tooling)\n"
+        )
+    case "repl":
+        switch arguments.count {
+        case 1:
+            startREPL(.fresh)
+        case 2 where arguments[1] == "--resume":
+            startREPL(.resumeLast)
+        case 3 where arguments[1] == "--session":
+            startREPL(.named(arguments[2]))
+        default:
+            throw CLIError(description: usage)
+        }
+    case "session":
+        guard arguments.count >= 2 else { throw CLIError(description: usage) }
+        let persistence = try REPLPersistence()
+        switch (arguments[1], arguments.count) {
+        case ("list", 2):
+            let names = try persistence.listSessions()
+            let lastName = try persistence.loadLastSession().flatMap {
+                try Interpreter.sessionName(in: $0)
+            }
+            for name in names {
+                writeOutput(name + (name == lastName ? " (last)\n" : "\n"))
+            }
+        case ("delete", 3):
+            try persistence.deleteSession(name: arguments[2])
+            writeOutput("Deleted session \(arguments[2]).\n")
+        default:
+            throw CLIError(description: usage)
+        }
     case "spec":
         let report = try SpecRunner.run(paths: arguments.count == 1
                                        ? ["Spec/TestCases"] : Array(arguments.dropFirst()))

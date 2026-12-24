@@ -268,6 +268,20 @@ error.message
 error.context.order_id
 ```
 
+Built-in error identifiers can be raised directly without a custom declaration.
+`message` is required; every other supplied field becomes writable context:
+
+```sigils
+!$argument-error#(
+  message: "count must be nonnegative",
+  count: count
+)
+```
+
+The result preserves the standard `argument-error` identifier while exposing
+`error.message` and `error.context.count`. Custom identifiers still require a
+matching declaration.
+
 A handler can be registered lexically with `%`:
 
 ```sigils

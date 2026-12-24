@@ -20,6 +20,8 @@ change meaning when separated or combined.
 | `^` | `"hello"^` | expose/raise a value into its sequence components |
 | `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
 | `#` | `1 2 3 #`, `#items`, `#"hello"` | count a stack segment, composite value, or string |
+| `##` | `99 | 1 2 ##` | count values across the complete stack, excluding boundaries |
+| `?|` | `99 | ?|` | ask whether the current top is immediately at a boundary |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `#<()` | `#<(name:string)` | construct a reusable record shape |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
@@ -42,7 +44,7 @@ change meaning when separated or combined.
 | `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5`, `.null ~fallback` | lazy default; invoke one callable result |
 | `~!` | `5 ~!prepare` | eagerly invoke and attach the result as a fallback |
-| `!$` | `!$lookup-failure#(id: 5)` | raise a declared structured error |
+| `!$` | `!$lookup-failure#(id: 5)` | raise a declared or standard structured error |
 | `$` on a call | `value !parse$0` | lazily recover from an invocation failure |
 | `$` on construction | `Order#record$.null` | replace a failed struct construction |
 | `$` with callable | `value !lookup$recover` | lazily invoke a recovery callable after failure |
@@ -52,9 +54,11 @@ change meaning when separated or combined.
 | `$type%handler` | `$lookup-failure%recover` | register a lexical error handler |
 | `$*` on a call | `work$*recoverAny` | attach catch-all recovery to one invocation |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
+| `[#]` | `[#]`, `[# < ##]` | use segment and whole-stack counts as expression operands |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |
 | `(*` | `(* body)` | repetition loop |
+| `(*|` | `(*| body)` | repetition on the caller's live/shared stack |
 | `?[]` | `?[count < 10]` | loop continuation test |
 | `;` | `(seed; body)>1`, `{#Pet<#(name:string); ...}` | separate a loop initializer or struct seed from its body |
 | `&&` | `[a && b]` | logical and |

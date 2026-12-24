@@ -1,0 +1,91 @@
+---
+author: Sigils
+description: Portable active-stack inspection and manipulation.
+usage:
+  - "&:stack"
+  - "!stack:clear"
+  - "!stack:duplicate"
+  - "!stack:wrap"
+  - "!stack:peek"
+---
+
+&:collections
+
+{requireOne<1
+}>0
+
+{requireTwo<2
+}>0
+
+{:clear
+  |< ->discarded
+}
+
+{:clearAll
+  (*|
+    |< <-
+    ?| ->hasBoundary
+    ?[[## > 0] || hasBoundary]
+  )
+}
+
+{:drop
+  <-
+}
+
+{:duplicate
+  (? [# == 0] !requireOne)
+  (? [# > 0] ?@0)
+}
+
+{:swap
+  (? [# < 2] !requireTwo)
+  (? [# >= 2] @1)
+}
+
+{:reverse
+  |< !collections:reverse <|
+}
+
+{:depth
+  #
+}
+
+{:wrap#(count:integer~1)
+  (? [count < 0]
+    !$argument-error#(
+      message: "stack wrap count must be nonnegative",
+      count: count
+    )
+  )
+  {pack?<|
+    count ->remaining
+    | |< ->wrapped
+    (*|
+      ?[remaining > 0]
+      ->value
+      wrapped value !collections:prepend ->wrapped
+      remaining 1 - ->remaining
+    )
+    wrapped
+  }>1
+  |!pack ->wrapped
+  count ->remaining
+  (*|
+    ?[remaining > 0]
+    <-
+    remaining 1 - ->remaining
+  )
+  wrapped
+}
+
+{:peek
+  (? [# == 0] "<empty stack>" !print)
+  (? [# > 0] ?@0 !toString stdio://out !print)
+}
+
+{:print
+  {capture?<| |<}>1
+  |!capture ->snapshot
+  snapshot !toString stdio://out !print
+}

@@ -127,6 +127,17 @@ import Foundation
     #expect(run.result.stack.map(\.text) == ["10"])
 }
 
+@Test func studioDebugConsolePreloadsStackHelpers() async {
+    let session = StudioDebugSession(
+        source: "1 2",
+        importRoot: nil
+    )
+    _ = await session.continueExecution()
+    let result = await session.evaluate("!stack:duplicate")
+    #expect(result.diagnostic == nil)
+    #expect(result.stack.map(\.text) == ["2", "2", "1"])
+}
+
 @Test func studioDebugSessionStepsContinuesAndRunsToCursor() async {
     let session = StudioDebugSession(source: "1 2 +\n3 *\n!print", importRoot: nil)
     var snapshot = await session.snapshot()

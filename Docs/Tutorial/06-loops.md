@@ -229,6 +229,79 @@ x
 If the test is false on entry, the remaining body never runs. The example
 prints `0`, `1`, and `2`, then leaves `x` bound to `3`.
 
+### Shared-stack repetition
+
+`(*| body)` repeats on the caller's live stack. Unlike `(* body)`, it has no
+private loop stack, seed, carry, or return-count contract. Body operations
+persist immediately, including stack consumption and structural boundary
+movement:
+
+```sigils
+{:clearAll
+  (*|
+    |< <-
+    ?| ->hasBoundary
+    ?[[## > 0] || hasBoundary]
+  )
+}
+```
+
+The loop still uses the normal repetition tests and labels. A false test or
+body failure does not roll back effects already performed.
+
+There is no cursor within a shared-stack loop. Every iteration sees the
+current top, and every value the body pushes becomes part of the next
+iteration's live stack. Accumulate output elsewhere when the transformed
+values should not immediately become new input.
+
+For example, double every value in one active segment:
+
+```sigils
+&:collections
+
+| 1 2 3
+| |< ->results
+(*|
+  ?[# > 0]
+  ->value
+  results value 2 * !collections:prepend ->results
+)
+|< <-
+results <|
+```
+
+This leaves `2 4 6` on the stack. Each iteration removes one original value,
+computes its replacement, and prepends that replacement to the bound results
+array. The replacement never enters the live input segment.
+
+The same pattern can zip adjacent stack values into tuples:
+
+```sigils
+&:collections
+
+| 1 "a" 2 "b" 3 "c"
+| |< ->pairs
+(*|
+  ?[# >= 2]
+  ->right ->left
+  pairs left right , !collections:prepend ->pairs
+)
+|< <-
+pairs
+```
+
+Because the top two values are `3` and `"c"` on the first iteration, the first
+storage names them in reverse stack order: `->right` then `->left`. Prepending
+the new pair restores bottom-to-top source order, producing:
+
+```sigils
+[(1, "a"), (2, "b"), (3, "c")]
+```
+
+This explicit accumulator pattern avoids a live loop accidentally processing
+its own output. Runnable versions are available in
+[Samples/SharedStack](../../Samples/SharedStack).
+
 ### Post-test repetition
 
 Place the test last to get `do ... while`-style behavior:

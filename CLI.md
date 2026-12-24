@@ -8,6 +8,10 @@ swift build
 bin/sigils repl
 ```
 
+CI exercises the full package and interactive PTY REPL tests on macOS and
+Linux. Windows compilation and terminal behavior are still manual acceptance
+until a supported Swift Windows runner is available.
+
 ## Commands
 
 | Command | Purpose |
@@ -19,6 +23,7 @@ bin/sigils repl
 | `bin/sigils run -` | Explicit long form for standard-input execution |
 | `bin/sigils spec [paths ...]` | Run YAML behavior cases |
 | `bin/sigils runes [paths ...]` | Discover rune libraries and metadata |
+| `bin/sigils --version` | Print separate language and tooling versions |
 | `bin/sigils --help` | Print the command summary |
 
 Examples:
@@ -38,6 +43,68 @@ Redirected input without arguments is executed as one program.
 The REPL evaluates one submission at a time. It retains the stack and bindings
 between submissions and displays the resulting stack bottom-to-top after each
 line. EOF—usually Ctrl-D on Unix—exits.
+
+Interactive terminals provide normal line editing:
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Move one extended grapheme cluster |
+| Home / Ctrl-A | Move to the beginning of the line |
+| End / Ctrl-E | Move to the end of the line |
+| Up / Down | Browse session history and restore the current draft |
+| Backspace / Delete | Delete before or at the cursor |
+| Ctrl-C | Cancel the current line without leaving the REPL |
+| Ctrl-L | Clear and redraw the terminal |
+| Ctrl-D | Exit on an empty primary line; cancel an empty continuation; otherwise delete at the cursor |
+
+Consecutive duplicate submissions are suppressed. Pasted newlines are
+normalized to spaces for this single-line editing slice rather than being
+evaluated as multiple submissions. Redirected standard input continues to use
+the existing simple line-at-a-time fallback.
+
+History is persisted under the platform state directory and loaded into later
+REPL sessions. `SIGILS_STATE_DIR` can override the state root. History stores
+source only; it never replays commands or restores interpreter state.
+
+Lines beginning with `/` are terminal REPL commands rather than Sigils source.
+Run `/help` to list the available session commands.
+
+The REPL autosaves the single last-session snapshot after successful
+submissions and clean exit. Resume it with `bin/sigils repl --resume`. Named
+state is durable:
+
+```sh
+bin/sigils repl --session design
+bin/sigils session list
+bin/sigils session delete design
+```
+
+Inside an interactive REPL, `/save design`, `/sessions`, `/resume design`, and
+`/delete design` manage named snapshots. Restores are direct state loads—source
+is not replayed and side effects are not repeated. Sessions containing live
+file/stdio handles or unsupported resources report a save error explicitly.
+
+The interactive terminal supports multiline submissions. A structurally open
+function, loop, record, tuple, bracket, block comment, regex, or triple-quoted
+string continues at the `... ` prompt. Enter preserves a newline between lines,
+and complete source is evaluated once. Malformed complete input reports its
+error immediately. Ctrl-C discards all pending lines; Ctrl-D on an empty
+continuation cancels back to `> `.
+
+Completed multiline submissions are one history item with embedded newlines.
+Diagnostics use line numbers from the complete joined submission. The editor
+remains single-line per interaction, so editing earlier continuation lines is
+not yet supported.
+
+On terminals at least 100 columns wide, the REPL shows the stack as a
+32-column sidebar. Entries are top-first and include their index, runtime type,
+and a truncated display value. A short terminal shows a `+N more` row for
+entries that do not fit. The sidebar is noninteractive and is redrawn after
+changes; the ordinary inline stack output returns on narrow terminals.
+Interactive stack displays use ANSI colors matching Studio's semantic type
+hints when stdout supports color. Submitted command lines use matching syntax
+colors in the terminal transcript. Set `NO_COLOR=1` or `CLICOLOR=0` to disable
+them. Redirected output and saved history remain uncolored.
 
 A script or standard-input run starts with an empty stack and bindings and emits
 only explicitly produced output. Imports resolve relative to the executing file;

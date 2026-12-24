@@ -4,6 +4,7 @@ import Sigils
 public actor StudioRuntime {
     private var interpreter = Interpreter()
     private let allowsFrontmatter: Bool
+    private var consolePreloaded = false
 
     public init(importRoot: URL, sourceURL: URL? = nil, allowsFrontmatter: Bool = false) {
         interpreter.importRoot = importRoot
@@ -26,6 +27,7 @@ public actor StudioRuntime {
         freshInterpreter.standardInputCancellation = io.map { io in { io.isCancelled } }
         let result = freshInterpreter.evaluate(source)
         interpreter = freshInterpreter
+        consolePreloaded = false
         return ScriptRun.snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             standardError: result.standardError, diagnostic: result.error?.description,
@@ -41,6 +43,14 @@ public actor StudioRuntime {
     }
 
     public func evaluate(_ source: String) -> ScriptRun {
+        if !consolePreloaded {
+            let preload = interpreter.executeInteractive("&:stack")
+            precondition(
+                preload.error == nil,
+                "The bundled stack library must load: \(preload.error?.description ?? "")"
+            )
+            consolePreloaded = true
+        }
         interpreter.standardInput = ""
         interpreter.standardInputReader = nil
         interpreter.standardOutputFlusher = nil

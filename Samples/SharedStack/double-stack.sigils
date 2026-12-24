@@ -1,0 +1,13 @@
+&:collections
+
+// Keep transformed values away from the live input being consumed.
+| 1 2 3
+| |< ->results
+(*|
+  ?[# > 0]
+  ->value
+  results value 2 * !collections:prepend ->results
+)
+|< <-
+
+results (->value value !print)

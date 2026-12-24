@@ -267,6 +267,26 @@ public struct Interpreter {
         if let error = result.error { stack.append(.error(error)) }
         return result
     }
+
+    public func sessionSnapshotData(name: String? = nil) throws -> Data {
+        try SessionSnapshotCodec.encode(
+            name: name, stack: stack, variables: variables, context: context,
+            importRoot: importRoot, sourceURL: sourceURL
+        )
+    }
+
+    public init(restoringSession data: Data) throws {
+        let decoded = try SessionSnapshotCodec.decode(data)
+        stack = decoded.stack
+        variables = decoded.variables
+        context = decoded.context
+        importRoot = decoded.importRoot
+        sourceURL = decoded.sourceURL
+    }
+
+    public static func sessionName(in data: Data) throws -> String? {
+        try SessionSnapshotCodec.decode(data).name
+    }
 }
 
 public struct SourceLocation: Hashable, Sendable {
@@ -673,6 +693,7 @@ fileprivate struct LoopConfiguration {
     let end: Int
     let separator: Int?
     let repeating: Bool
+    let sharedStack: Bool
     let label: String?
     let batchSize: Int
     let returns: FunctionValue.FunctionOutputs
@@ -881,6 +902,9 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
+            } else if position < characters.count, characters[position] == "|" {
+                position += 1
+                stack.append(.boolean(stack.values.last == .boundary))
             } else if position < characters.count, characters[position] == "@" {
                 try accessStack(consuming: false)
             } else if position + 1 < characters.count,
@@ -2206,7 +2230,10 @@ fileprivate struct Parser: Sendable {
     mutating func cardinality() throws(LanguageError) {
         position += 1
         let count: Int
-        if position < characters.count {
+        if position < characters.count, characters[position] == "#" {
+            position += 1
+            count = stack.values.count { $0 != .boundary }
+        } else if position < characters.count {
             if position + 1 < characters.count,
                characters[position] == "#", characters[position + 1] == "(" {
                 throw error("Count and record construction require separate instructions")
@@ -3252,6 +3279,15 @@ fileprivate struct Parser: Sendable {
             expression = try bracketedExpression(depth: depth)
         } else if characters[position] == "(" {
             expression = try tupleExpression(depth: depth)
+        } else if characters[position] == "#", allowStackPeek,
+                  (position + 1 == characters.count
+                    || characters[position + 1].isWhitespace
+                    || characters[position + 1] == "#"
+                    || characters[position + 1] == "]"
+                    || "+-*/%<>=&".contains(characters[position + 1])) {
+            let wholeStack = position + 1 < characters.count && characters[position + 1] == "#"
+            position += wholeStack ? 2 : 1
+            expression = .stackCount(wholeStack, start)
         } else if characters[position] == "#" {
             expression = position + 1 < characters.count && characters[position + 1] == "<"
                 ? .literal(.shape(try shapeLiteral(depth: depth)), start)
@@ -3444,6 +3480,7 @@ fileprivate struct Parser: Sendable {
             } else if delimiterDepth == 0 {
                 if character == "," { return true }
                 if character == "<", cursor + 1 < end, characters[cursor + 1] == "-" {
+                    if cursor + 2 < end, isDigit(characters[cursor + 2]) { return false }
                     cursor += 2
                     continue
                 }
@@ -3559,6 +3596,12 @@ fileprivate struct Parser: Sendable {
             )
             if consuming { evaluation.consumedPositions.insert(position) }
             return evaluation.values[position]
+        case .stackCount(let wholeStack, let start):
+            instructionStart = start
+            let count = wholeStack
+                ? evaluation.values.count { $0 != .boundary }
+                : evaluation.values.count - evaluation.segmentStart
+            return .number(Double(count))
         case .pop(let start):
             instructionStart = start
             let position = evaluation.values.count - 1 - evaluation.popCount
@@ -3646,7 +3689,7 @@ fileprivate struct Parser: Sendable {
         _ expression: ParsedExpression, stack: inout Bool, pop: inout Bool
     ) {
         switch expression {
-        case .stack:
+        case .stack, .stackCount:
             stack = true
         case .pop:
             pop = true
@@ -3862,6 +3905,8 @@ fileprivate struct Parser: Sendable {
         position += 1
         let repeating = position < end && characters[position] == "*"
         if repeating { position += 1 }
+        let sharedStack = repeating && position < end && characters[position] == "|"
+        if sharedStack { position += 1 }
         guard !segmentInput || !repeating else {
             throw error("Repetition loops do not select a collection source")
         }
@@ -3907,9 +3952,15 @@ fileprivate struct Parser: Sendable {
                 cursor += 1
             }
         }
+        guard !sharedStack || separator == nil else {
+            throw error("Shared-stack repetition does not accept initialization", code: .syntaxError)
+        }
         position = end + 1
         var returns: FunctionValue.FunctionOutputs = .shared
         if position < characters.count, characters[position] == ">" {
+            guard !sharedStack else {
+                throw error("Shared-stack repetition does not declare outputs", code: .syntaxError)
+            }
             position += 1
             if position < characters.count, characters[position] == "|" {
                 position += 1
@@ -3933,13 +3984,18 @@ fileprivate struct Parser: Sendable {
         }
         return LoopConfiguration(
             savedStart: savedStart, finish: finish, start: start, end: end, separator: separator,
-            repeating: repeating, label: label, batchSize: batchSize, returns: returns, source: source
+            repeating: repeating, sharedStack: sharedStack, label: label, batchSize: batchSize,
+            returns: returns, source: source
         )
     }
 
     mutating func executeLoop(
         _ configuration: LoopConfiguration, segmentInput: Bool, output: inout String
     ) throws(LanguageError) {
+        if configuration.sharedStack {
+            try executeSharedStackLoop(configuration, output: &output)
+            return
+        }
         var child = Parser(
             body: FunctionBody(
                 characters: characters, locations: locations, base: importBase
@@ -3986,6 +4042,32 @@ fileprivate struct Parser: Sendable {
         } else {
             try returnValues(child.stack, outputs: configuration.returns, segmentOutput: segmentInput)
         }
+    }
+
+    mutating func executeSharedStackLoop(
+        _ configuration: LoopConfiguration, output: inout String
+    ) throws(LanguageError) {
+        loops.append(LoopFrame(label: configuration.label, repeating: true))
+        controlDepth += 1
+        let frame = loops.count - 1
+        defer {
+            loops.removeLast()
+            controlDepth -= 1
+            position = configuration.finish
+            instructionStart = configuration.savedStart
+        }
+        while true {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
+            try executeBody(configuration.start..<configuration.end, output: &output)
+            if let transfer = loopTransfer, transfer.target != frame {
+                return
+            }
+            if case .stop = loopTransfer { break }
+            loopTransfer = nil
+        }
+        loopTransfer = nil
     }
 
     // Keep batch parsing and slicing temporaries off the recursive loop execution frame.
@@ -5445,7 +5527,10 @@ fileprivate struct Parser: Sendable {
         }
         let name = errorIdentifier()
         let declared = try? unqualifiedValue(named: name)
-        guard case .errorType(let definition) = declared else {
+        let standardCode = ErrorCode(rawValue: name)
+        guard standardCode != nil || declared.map({
+            if case .errorType = $0 { true } else { false }
+        }) == true else {
             let location = locations[instructionStart]
             throw LanguageError(
                 code: .undefinedVariable, line: location.line, column: location.column,
@@ -5462,6 +5547,21 @@ fileprivate struct Parser: Sendable {
             supplied = record
         }
         var fields: [Value: Value] = [:]
+        if let standardCode {
+            guard case .string(let message) = supplied.fields[.string("message")] else {
+                throw error("Standard error requires a string message", code: .argumentError)
+            }
+            var context = supplied.fields
+            context.removeValue(forKey: .string("message"))
+            let location = locations[instructionStart]
+            throw LanguageError(
+                code: standardCode, line: location.line, column: location.column,
+                message: message, sourceURL: sourceURL, context: RecordValue(context)
+            )
+        }
+        guard case .errorType(let definition) = declared else {
+            preconditionFailure("Custom error validation changed")
+        }
         for field in definition.context.fields {
             guard let value = supplied.fields[.string(field.name)] else {
                 throw LanguageError(

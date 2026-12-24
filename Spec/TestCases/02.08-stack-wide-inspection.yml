@@ -1,0 +1,180 @@
+# Whole-stack inspection behavior.
+#
+# # counts values in the active segment. ## counts values across the complete
+# current stack, excluding structural boundaries. ?| pushes true when the
+# current top position is immediately at a stack boundary, otherwise false.
+# In other words, it is true when the active segment is empty and has an
+# enclosing boundary. Both operations append one query result without consuming
+# existing values or moving a boundary. Inside bracketed expressions, # and ##
+# are non-consuming numeric operands and use the same original stack snapshot
+# as ?@index stack peeks.
+---
+name: whole stack count includes enclosing segment values
+confidence: high
+code: |
+  99 | 1 2 ## ->total
+  |>values
+  total values
+output:
+stack: [99, 3, [1, 2]]
+---
+name: whole stack count excludes structural boundaries
+confidence: high
+code: |
+  10 | | 20 ## ->total
+  |>top
+  top |< ->empty
+  empty total
+output:
+stack: [10, [[20]], 2]
+---
+name: whole stack count reports zero on an empty stack
+confidence: high
+code: |
+  ##
+output:
+stack: [0]
+---
+name: whole stack count reports values below an empty active segment
+confidence: high
+code: |
+  10 | ## ->total
+  |>values
+  total values
+output:
+stack: [10, 1, []]
+---
+name: boundary query reports true at an active boundary
+confidence: high
+code: |
+  10 | ?| ->present
+  |>values
+  present values
+output:
+stack: [10, true, []]
+---
+name: boundary query reports false at the stack bottom
+confidence: high
+code: |
+  10 ?|
+output:
+stack: [10, false]
+---
+name: boundary query reports false when a value sits above a boundary
+confidence: high
+code: |
+  | 10 ?| ->present
+  |>values
+  present values
+output:
+stack: [false, [10]]
+---
+name: boundary query reports false on an entirely empty stack
+confidence: high
+code: |
+  ?|
+output:
+stack: [false]
+---
+name: boundary query observes boundaries after the nearer segment is consumed
+confidence: high
+code: |
+  10 | | ?| ->near
+  |< ->first
+  ?| ->far
+  |< ->second
+  first second near far
+output:
+stack: [10, [], [], true, true]
+---
+name: active and whole counts can be compared without clearing bindings
+confidence: high
+code: |
+  10 | 20 ##
+  ->whole
+  #
+  ->active
+  |>values
+  active whole values
+output:
+stack: [10, 1, 2, [20]]
+---
+name: bracketed active depth coerces nonempty segments to true
+confidence: high
+code: |
+  10 20 [#]
+output:
+stack: [10, 20, true]
+---
+name: bracketed active depth coerces an empty segment to false
+confidence: high
+code: |
+  10 | [#] |>values
+  values
+output:
+stack: [10, [false]]
+---
+name: bracketed whole depth ignores the active boundary
+confidence: high
+code: |
+  10 | [##] |>values
+  values
+output:
+stack: [10, [true]]
+---
+name: bracketed whole depth coerces an entirely empty stack to false
+confidence: high
+code: |
+  [##]
+output:
+stack: [false]
+---
+name: bracketed counts compare active depth with whole depth
+confidence: high
+code: |
+  10 | 20 [# < ##] |>values
+  values
+output:
+stack: [10, [20, true]]
+---
+name: bracketed counts see the same stack snapshot
+confidence: high
+commentary: |
+  Evaluating # and ## in one expression must not consume values, so both
+  operands observe the original stack rather than one count feeding the other.
+code: |
+  10 | 20 [## - #] |>values
+  values
+output:
+stack: [10, [20, 1]]
+---
+name: bracketed active depth ignores values below a boundary
+confidence: high
+code: |
+  10 20 | 30 [#] |>values
+  values
+output:
+stack: [10, 20, [30, true]]
+---
+name: bracketed counts preserve their original stack values
+confidence: high
+code: |
+  10 | 20 30 [[## + #] - 1] |>values
+  values
+output:
+stack: [10, [20, 30, 4]]
+---
+name: count expressions reject attached identifiers
+confidence: high
+code: |
+  10 [##name]
+error: syntax-error
+stack: [10]
+---
+name: active and whole count operands can be mixed with stack peeks
+confidence: high
+code: |
+  10 | 20 30 [[[?@0 + ?@1] - 47] == ##] |>values
+  values
+output:
+stack: [10, [20, 30, true]]

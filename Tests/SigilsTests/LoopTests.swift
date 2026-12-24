@@ -254,6 +254,23 @@ func loopNestingLimitIsEnforcedWithoutNativeStackOverflow(depth: Int, batchSize:
     ])
 }
 
+@Test func sharedStackSamplesTransformAndZipWithoutRecyclingOutput() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let folder = root.appendingPathComponent("Samples/SharedStack")
+    let doubled = try String(
+        contentsOf: folder.appendingPathComponent("double-stack.sigils"), encoding: .utf8
+    )
+    let zipped = try String(
+        contentsOf: folder.appendingPathComponent("zip-stack.sigils"), encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    #expect(try interpreter.execute(doubled) == "2\n4\n6\n")
+    #expect(interpreter.stack.isEmpty)
+    #expect(try interpreter.execute(zipped) == "(1, \"a\")\n(2, \"b\")\n(3, \"c\")\n")
+    #expect(interpreter.stack.isEmpty)
+}
+
 @Test(arguments: ["fibonacci", "factorial"], ["loop", "recursive"])
 func numericStatelessSamplesPrintSequencesAndSupportIndependentCalls(
     name: String, style: String

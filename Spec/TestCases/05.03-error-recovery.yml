@@ -30,6 +30,9 @@
 # The nearest attached, scoped, or lexical handler wins. A successful handler
 # satisfies the failed invocation's output contract, execution resumes after that
 # invocation, and the failed function does not resume.
+# Standard runtime identifiers can be raised directly with
+# !$argument-error#(message: "...", count: count); message is required and all
+# other fields become structured error.context.
 ---
 name: declared error accepts its shaped context
 confidence: medium

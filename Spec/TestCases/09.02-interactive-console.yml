@@ -15,10 +15,6 @@
 # stdio://in. EOF returns .null. There is deliberately no newline after the
 # prompt; callers may include their own space.
 #
-# console:debug prints the current top stack value with the ordinary console
-# print rendering and appends a newline without consuming the value.
-# console:debugStack snapshots the complete current stack, prints its array
-# representation with a newline, and restores the original stack order.
 ---
 name: random integer stays inside an inclusive positive range
 confidence: low
@@ -125,70 +121,3 @@ output: "> "
 stderr: warning
 stack: ["ok"]
 ---
-name: console debug prints the top value without consuming it
-confidence: medium
-code: |
-  &:console
-  "below" #(name: "Ada") !console:debug
-output: |
-  #(name: "Ada")
-stack: ["below", {record: {name: "Ada"}}]
----
-name: console debug reports an empty stack
-confidence: medium
-code: |
-  &:console
-  !console:debug
-output: |
-  <empty stack>
-stack:
----
-name: console debug prints composite top values without consuming them
-confidence: medium
-code: |
-  &:console
-  | 1 "two" |< ->value
-  value !console:debug
-output: |
-  [1, "two"]
-stack: [[1, "two"]]
----
-name: console debugStack prints and preserves the complete stack
-confidence: medium
-code: |
-  &:console
-  99 "two" #(active: .true) !console:debugStack
-output: |
-  [99, "two", #(active: .true)]
-stack: [99, "two", {record: {active: true}}]
----
-name: console debugStack preserves an active stack boundary
-confidence: medium
-code: |
-  &:console
-  99 | 1 2
-  !console:debugStack
-  |>values
-  values
-output: |
-  [1, 2]
-stack: [99, [1, 2]]
----
-name: console debugStack supports an empty stack
-confidence: medium
-code: |
-  &:console
-  !console:debugStack
-output: |
-  []
-stack:
----
-name: console debugStack handles stacks beyond recursive call depth
-confidence: medium
-code: |
-  &:console
-  1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
-  !console:debugStack
-output: |
-  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-stack: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

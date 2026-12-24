@@ -41,9 +41,9 @@ proposal.
   Preserve redirected input, EOF, Unicode, and terminal restoration.
 - Evaluate line-editing dependencies per platform rather than assuming a macOS
   library also works on Linux or Windows.
-- Consider implementing the approved `!stack:clear` language operation. It
-  should clear stack entries, including stored errors, without clearing
-  bindings or producing output. An empty stack should remain valid.
+- The bundled `stack` library provides self-hosted active-stack inspection and
+  manipulation for the console. Interactive consoles preload it; normal source
+  explicitly imports `&:stack`.
 - Decide how multiline input should be delimited for functions, loops, and
   structured literals.
 - Other namespaced console operations require separate discussion rather than

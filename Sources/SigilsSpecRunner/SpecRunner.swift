@@ -155,6 +155,31 @@ public enum SpecRunner {
                         received: receivedError
                     ))
                 }
+                if let expectedMessage = spec.errorMessage,
+                   execution.error?.message != expectedMessage {
+                    differences.append(
+                        "error message expected \(String(reflecting: expectedMessage)), "
+                            + "got \(String(reflecting: execution.error?.message ?? "none"))"
+                    )
+                    comparisons.append(SpecComparison(
+                        id: "error-message", title: "Error message",
+                        expected: expectedMessage, received: execution.error?.message ?? "none"
+                    ))
+                }
+                if let expectedContext = spec.errorContext,
+                   !expectedContext.matches(.record(execution.error?.context ?? RecordValue([:]))) {
+                    differences.append(
+                        "error context expected \(expectedContext.description), "
+                            + "got \(Value.record(execution.error?.context ?? RecordValue([:])).description)"
+                    )
+                    comparisons.append(SpecComparison(
+                        id: "error-context", title: "Error context",
+                        expected: expectedContext.description,
+                        received: Value.record(
+                            execution.error?.context ?? RecordValue([:])
+                        ).description
+                    ))
+                }
                 if let expectedSource = spec.errorSource {
                     let actualSource = execution.error?.sourceURL?.path ?? ""
                     if !actualSource.hasSuffix(expectedSource) {
@@ -258,6 +283,8 @@ public enum SpecRunner {
         let exactOutput: Bool
         let stack: [ExpectedValue]?
         let error: String?
+        let errorMessage: String?
+        let errorContext: ExpectedValue?
         let confidence: Confidence
         let files: [String: String]
         let project: Bool
@@ -406,13 +433,70 @@ public enum SpecRunner {
             throw invalid("Specify exactly one of code or invoke")
         }
         let expectedError: String?
+        let expectedErrorMessage: String?
+        let expectedErrorContext: ExpectedValue?
         if let error = node["error"] {
-            guard error.tag == Tag(.str), let text = error.string,
-                  isErrorIdentifier(text) else {
-                throw invalid("error must be a built-in or custom error identity")
+            if error.tag == Tag(.str), let text = error.string,
+               isErrorIdentifier(text) {
+                expectedError = text
+                expectedErrorMessage = nil
+                expectedErrorContext = nil
+            } else if error.tag == Tag(.map), let mapping = error.mapping {
+                var fields: Set<String> = []
+                for pair in mapping {
+                    guard pair.key.tag == Tag(.str), let name = pair.key.string else {
+                        throw invalid("error mapping fields require string names")
+                    }
+                    guard fields.insert(name).inserted else {
+                        throw invalid("Duplicate error mapping field \(name)")
+                    }
+                }
+                guard fields == Set(["type"])
+                    || fields == Set(["type", "message"])
+                    || fields == Set(["type", "context"])
+                    || fields == Set(["type", "message", "context"]) else {
+                    throw invalid("error mapping requires type and only optional message and context")
+                }
+                guard let typeNode = error["type"], typeNode.tag == Tag(.str),
+                      let type = typeNode.string, isErrorIdentifier(type) else {
+                    throw invalid("error.type must be a built-in or custom error identity")
+                }
+                expectedError = type
+                if let message = error["message"] {
+                    guard message.tag == Tag(.str), let text = message.string else {
+                        throw invalid("error.message must be a string")
+                    }
+                    expectedErrorMessage = text
+                } else {
+                    expectedErrorMessage = nil
+                }
+                if let context = error["context"] {
+                    guard context.tag == Tag(.map) else {
+                        throw invalid("error.context must be a record mapping")
+                    }
+                    guard let entries = context.mapping else {
+                        throw invalid("error.context must be a record mapping")
+                    }
+                    var fields: [ExpectedField] = []
+                    for entry in entries {
+                        let key = try value(entry.key)
+                        guard !fields.contains(where: { $0.key == key }) else {
+                            throw invalid("Duplicate error.context field")
+                        }
+                        fields.append(ExpectedField(key: key, value: try value(entry.value)))
+                    }
+                    expectedErrorContext = .record(fields)
+                } else {
+                    expectedErrorContext = nil
+                }
+            } else {
+                throw invalid("error must be an identity string or detailed mapping")
             }
-            expectedError = text
-        } else { expectedError = nil }
+        } else {
+            expectedError = nil
+            expectedErrorMessage = nil
+            expectedErrorContext = nil
+        }
         let outputText: String?
         if let output = node["output"] {
             if output.tag == Tag(.null) { outputText = "" }
@@ -524,7 +608,9 @@ public enum SpecRunner {
             name: nameText, code: source, invoke: invoke,
             output: outputText, outputMatches: outputMatches,
             exactOutput: style == .literal || style == .folded, stack: stack,
-            error: expectedError, confidence: confidence, files: files, project: project,
+            error: expectedError, errorMessage: expectedErrorMessage,
+            errorContext: expectedErrorContext, confidence: confidence,
+            files: files, project: project,
             stdin: stdin, timeout: timeout,
             standardError: standardError, errorSource: errorSource
         )

@@ -23,8 +23,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "SigilsCLI",
-            dependencies: ["Sigils", "SigilsSpecRunner"]
+            dependencies: ["Sigils", "SigilsCLICore", "SigilsSpecRunner"]
+        ),
+        .target(
+            name: "SigilsCLICore",
+            dependencies: []
         ),
         .testTarget(name: "SigilsTests", dependencies: ["Sigils", "SigilsSpecRunner"]),
+        .testTarget(name: "SigilsCLICoreTests", dependencies: ["SigilsCLICore"]),
     ]
 )

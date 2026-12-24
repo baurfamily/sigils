@@ -1,0 +1,145 @@
+# Standard error construction, for designer review.
+#
+# !$standard-error#(...) raises one of the runtime's built-in error identifiers.
+# The message field is required and must be a string. Every other field becomes
+# writable error.context data. The standard identifier is preserved, and the
+# resulting structured error follows the same attached, scoped, and lexical
+# recovery rules as runtime-generated standard errors.
+#
+# A custom identifier still requires a matching {$name<#(...) } declaration.
+# Missing/invalid messages and unknown identifiers fail before context is added.
+---
+name: standard error can be raised with structured context
+confidence: high
+code: |
+  -1 ->count
+  !$argument-error#(
+    message: "count must be nonnegative",
+    count: count,
+    operation: "wrap"
+  )${<1
+    ->error
+    error.context
+  }
+output:
+stack:
+  - record:
+      count: -1
+      operation: wrap
+---
+name: standard raised error preserves its identifier
+confidence: high
+code: |
+  !$type-error#(
+    message: "expected an integer"
+  )${<1
+    ->error
+    error.type
+  }
+output:
+stack: ["type-error"]
+---
+name: unrecovered standard error reports the supplied message
+confidence: high
+code: |
+  !$argument-error#(
+    message: "count must be nonnegative",
+    count: -1
+  )
+error:
+  type: argument-error
+  message: count must be nonnegative
+  context:
+    count: -1
+stack:
+---
+name: standard raised error exposes standard fields and supplied context
+confidence: high
+code: |
+  7 ->value
+  !$argument-error#(
+    message: "value is out of range",
+    value: value
+  )${<1
+    ->error
+    error.message
+    error.context.value
+  }>1
+output:
+stack: [7]
+---
+name: attached literal can recover from a standard raised error
+confidence: high
+code: |
+  !$stack-underflow#(
+    message: "not enough selected values"
+  )$42
+output:
+stack: [42]
+---
+name: registered standard handler receives supplied context
+confidence: high
+code: |
+  {recover<1
+    ->error
+    error.context.count
+  }>1
+  $argument-error%recover
+  !$argument-error#(message: "invalid count", count: -3)
+output:
+stack: [-3]
+---
+name: standard error requires a message
+confidence: high
+code: |
+  !$argument-error#(count: 1)
+error: argument-error
+stack:
+---
+name: standard error requires a string message
+confidence: high
+code: |
+  !$argument-error#(message: 1)
+error: argument-error
+stack:
+---
+name: unknown standard identifier is not implicitly declared
+confidence: high
+code: |
+  !$made-up-error#(message: "no")
+error: undefined-variable
+stack:
+---
+name: custom raised errors continue to require declarations
+confidence: high
+code: |
+  {$invalid-count<#(count:integer)}
+  !$invalid-count#(count: -1)${<1
+    ->error
+    error.context.count
+  }
+output:
+stack: [-1]
+---
+name: standard message is reserved and excluded from context
+confidence: high
+code: |
+  !$argument-error#(
+    message: "invalid",
+    actual: 4
+  )${<1
+    ->error
+    error.context
+  }
+output:
+stack: [{record: {actual: 4}}]
+---
+name: standard errors remain recoverable
+confidence: high
+code: |
+  {fail<0
+    !$argument-error#(message: "invalid")
+  }>1
+  !fail${<1 9 }>1
+output:
+stack: [9]

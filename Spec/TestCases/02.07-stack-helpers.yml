@@ -1,0 +1,330 @@
+# Stack helper behavior.
+#
+# Normal source imports stack helpers with &:stack. Interactive REPL sessions
+# preload the stack module, so the same operations are available there without
+# an explicit import. They observe or mutate only the active stack segment:
+# after a stack boundary, operations cannot reach values below the boundary.
+# None of these helpers changes bindings.
+#
+# clear and reverse succeed for empty segments. Both consume the active segment
+# and its boundary, if one is present; reverse restores the segment's values to
+# the enclosing stack in reverse order. drop, duplicate, peek, and swap require
+# enough values in the active segment and otherwise produce stack-underflow
+# without changing that segment.
+#
+# peek prints the top value without consuming it. print prints the complete
+# active segment as an array. Both append a newline and produce no stack value.
+# depth pushes the number of values in the active segment.
+#
+# Whole-stack depth (##), boundary adjacency (?|), and shared-stack repetition
+# ((*|...)) let stack:clearAll remain self-hosted without a native function.
+---
+name: normal source must import stack helpers
+confidence: high
+code: |
+  !stack:depth
+error: unknown-function
+stack:
+---
+name: clear removes all values
+confidence: high
+code: |
+  &:stack
+  1 2 3 !stack:clear
+output:
+stack:
+---
+name: clear succeeds on an empty stack
+confidence: high
+code: |
+  &:stack
+  !stack:clear
+output:
+stack:
+---
+name: clear preserves values below while consuming a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 !stack:clear |>items
+  items
+output:
+stack: [[99]]
+---
+name: clear does not clear bindings
+confidence: high
+code: |
+  &:stack
+  42 ->answer
+  1 2 !stack:clear
+  answer
+output:
+stack: [42]
+---
+name: clearAll removes every value and boundary
+confidence: high
+code: |
+  &:stack
+  10 | | 20 | 30 40 !stack:clearAll
+output:
+stack:
+---
+name: clearAll succeeds on an empty stack
+confidence: high
+code: |
+  &:stack
+  !stack:clearAll
+output:
+stack:
+---
+name: clearAll preserves bindings
+confidence: high
+code: |
+  &:stack
+  42 ->answer
+  1 | 2 !stack:clearAll
+  answer
+output:
+stack: [42]
+---
+name: drop removes only the top value
+confidence: high
+code: |
+  &:stack
+  1 2 3 !stack:drop
+output:
+stack: [1, 2]
+---
+name: drop cannot cross a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | !stack:drop
+error: stack-underflow
+---
+name: duplicate pushes a copy of the top value
+confidence: high
+code: |
+  &:stack
+  1 2 !stack:duplicate
+output:
+stack: [1, 2, 2]
+---
+name: duplicate on an empty segment underflows
+confidence: high
+code: |
+  &:stack
+  !stack:duplicate
+error: stack-underflow
+stack:
+---
+name: swap exchanges the top two values
+confidence: high
+code: |
+  &:stack
+  1 2 3 !stack:swap
+output:
+stack: [1, 3, 2]
+---
+name: swap requires two values in the active segment
+confidence: high
+code: |
+  &:stack
+  1 | 2 !stack:swap
+error: stack-underflow
+---
+name: reverse reverses the active segment
+confidence: high
+code: |
+  &:stack
+  1 2 3 4 !stack:reverse
+output:
+stack: [4, 3, 2, 1]
+---
+name: reverse preserves values below while consuming a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 3 !stack:reverse |>items
+  items
+output:
+stack: [[99, 3, 2, 1]]
+---
+name: reverse succeeds on an empty segment
+confidence: high
+code: |
+  &:stack
+  99 | !stack:reverse
+  1 |>items
+  items
+output:
+stack: [[99, 1]]
+---
+name: depth pushes the number of values in the active segment
+confidence: high
+code: |
+  &:stack
+  1 2 3 !stack:depth
+output:
+stack: [1, 2, 3, 3]
+---
+name: depth reports zero for an empty stack
+confidence: high
+code: |
+  &:stack
+  !stack:depth
+output:
+stack: [0]
+---
+name: depth respects a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 !stack:depth |>values
+  values
+output:
+stack: [99, [1, 2, 2]]
+---
+name: wrap defaults to the top stack value
+confidence: high
+code: |
+  &:stack
+  99 1 !stack:wrap
+output:
+stack: [99, [1]]
+---
+name: wrap packages several values in bottom-to-top order
+confidence: high
+code: |
+  &:stack
+  99 1 2 3 !stack:wrap#(count: 3)
+output:
+stack: [99, [1, 2, 3]]
+---
+name: wrap zero values pushes an empty array
+confidence: high
+code: |
+  &:stack
+  99 !stack:wrap#(count: 0)
+output:
+stack: [99, []]
+---
+name: wrap underflow leaves the active segment unchanged
+confidence: high
+code: |
+  &:stack
+  99 1 2 !stack:wrap#(count: 4)
+error: stack-underflow
+stack: [99, 1, 2]
+---
+name: wrap cannot cross a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 !stack:wrap#(count: 3)
+error: stack-underflow
+---
+name: wrap preserves a boundary and lower values
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 3 !stack:wrap#(count: 2) |>values
+  values
+output:
+stack: [99, [1, [2, 3]]]
+---
+name: wrap rejects negative counts
+confidence: high
+code: |
+  &:stack
+  1 2 !stack:wrap#(count: -1)
+error:
+  type: argument-error
+  message: stack wrap count must be nonnegative
+  context:
+    count: -1
+stack: [1, 2]
+---
+name: wrap rejects fractional counts
+confidence: high
+code: |
+  &:stack
+  1 2 !stack:wrap#(count: 1.5)
+error: argument-error
+stack: [1, 2]
+---
+name: wrap rejects non-integer count types
+confidence: high
+code: |
+  &:stack
+  1 2 !stack:wrap#(count: "2")
+error: argument-error
+stack: [1, 2]
+---
+name: peek prints the top value without consuming it
+confidence: high
+code: |
+  &:stack
+  1 2 !stack:peek
+output: |
+  2
+stack: [1, 2]
+---
+name: peek prints composite values without consuming them
+confidence: high
+code: |
+  &:stack
+  #(name: "Ada") !stack:peek
+output: |
+  #(name: "Ada")
+stack: [{record: {name: "Ada"}}]
+---
+name: peek prints arrays without consuming them
+confidence: high
+code: |
+  &:stack
+  | 1 "two" |< ->value
+  value !stack:peek
+output: |
+  [1, "two"]
+stack: [[1, "two"]]
+---
+name: peek reports an empty segment without consuming a boundary
+confidence: high
+code: |
+  &:stack
+  99 | !stack:peek 1 |>items
+  items
+output: |
+  <empty stack>
+stack: [99, [1]]
+---
+name: print prints and preserves the complete active segment
+confidence: high
+code: |
+  &:stack
+  99 "two" #(active: .true) !stack:print
+output: |
+  [99, "two", #(active: .true)]
+stack: [99, "two", {record: {active: true}}]
+---
+name: print excludes values below a stack boundary
+confidence: high
+code: |
+  &:stack
+  99 | 1 2 !stack:print |>items
+  items
+output: |
+  [1, 2]
+stack: [99, [1, 2]]
+---
+name: print renders an empty segment as an array
+confidence: high
+code: |
+  &:stack
+  99 | !stack:print
+  1 |>items
+  items
+output: |
+  []
+stack: [99, [1]]

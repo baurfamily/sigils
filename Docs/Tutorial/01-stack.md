@@ -28,6 +28,33 @@ Instructions consume from the top.
 .null
 ```
 
+## Inspect stack depth
+
+Bare `#` counts values in the active stack segment. `##` counts values across
+the complete current stack, excluding structural boundaries:
+
+```sigils
+99 | 1 2 #   // 2
+99 | 1 2 ##  // 3
+```
+
+`?|` reports whether the current top position is immediately at a stack
+boundary. It is false when a value sits above the boundary:
+
+```sigils
+99 |     ?|  // true
+99 | 10  ?|  // false
+```
+
+These queries push their result without consuming existing stack values.
+The counts are also available as operands inside bracketed expressions:
+
+```sigils
+[#]          // true when the active segment has values
+[##]         // true when the complete stack has values
+[# < ##]     // values exist below the active segment
+```
+
 Whitespace separates values and instructions. A space, newline, or indentation
 does not itself create an operation or scope boundary, but some syntax must
 remain attached, such as `->five` and `!print`.

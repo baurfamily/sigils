@@ -141,6 +141,16 @@ import Foundation
     #expect(next.stack.map(\.text).first == "10")
 }
 
+@Test func runtimeConsolePreloadsStackHelpers() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let first = await runtime.evaluate("1 2 !stack:swap")
+    #expect(first.diagnostic == nil)
+    #expect(first.stack.map(\.text) == ["1", "2"])
+    let second = await runtime.evaluate("!stack:depth")
+    #expect(second.diagnostic == nil)
+    #expect(second.stack.map(\.text) == ["2", "1", "2"])
+}
+
 @Test func studioRuntimeRunsInteractivePrograms() async {
     let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
     let io = StudioRunIO()

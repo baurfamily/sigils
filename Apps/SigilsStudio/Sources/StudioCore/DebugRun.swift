@@ -129,6 +129,13 @@ public actor StudioDebugSession {
         )
         interpreter.importRoot = run.snapshot.sourceURL?.deletingLastPathComponent()
         interpreter.sourceURL = run.snapshot.sourceURL
+        if consoleInterpreter == nil {
+            let preload = interpreter.executeInteractive("&:stack")
+            precondition(
+                preload.error == nil,
+                "The bundled stack library must load: \(preload.error?.description ?? "")"
+            )
+        }
         let result = interpreter.executeInteractive(source)
         consoleInterpreter = interpreter
         return ScriptRun.snapshot(

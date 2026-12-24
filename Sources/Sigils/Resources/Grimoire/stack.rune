@@ -1,0 +1,57 @@
+---
+author: Sigils
+description: Portable active-stack inspection and manipulation.
+usage:
+  - "&:stack"
+  - "!stack:clear"
+  - "!stack:duplicate"
+  - "!stack:peek"
+---
+
+&:collections
+
+{requireOne<1
+}>0
+
+{requireTwo<2
+}>0
+
+{:clear
+  |< ->discarded
+}
+
+{:drop
+  <-
+}
+
+{:duplicate
+  # ->count
+  (? [count == 0] !requireOne)
+  (? [count > 0] ?@0)
+}
+
+{:swap
+  # ->count
+  (? [count < 2] !requireTwo)
+  (? [count >= 2] @1)
+}
+
+{:reverse
+  |< !collections:reverse <|
+}
+
+{:depth
+  #
+}
+
+{:peek
+  # ->count
+  (? [count == 0] "<empty stack>" !print)
+  (? [count > 0] ?@0 !toString stdio://out !print)
+}
+
+{:print
+  {capture?<| |<}>1
+  |!capture ->snapshot
+  snapshot !toString stdio://out !print
+}

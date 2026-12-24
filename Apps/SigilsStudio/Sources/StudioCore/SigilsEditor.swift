@@ -707,6 +707,20 @@ public struct SigilsCompletionProvider: Sendable {
               insertionText: "print"),
         .init(id: "operator:stack-clear", label: "!stack:clear", kind: .operator,
               filterText: "clear", insertionText: "clear"),
+        .init(id: "operator:stack-drop", label: "!stack:drop", kind: .operator,
+              filterText: "drop", insertionText: "drop"),
+        .init(id: "operator:stack-duplicate", label: "!stack:duplicate", kind: .operator,
+              filterText: "duplicate", insertionText: "duplicate"),
+        .init(id: "operator:stack-swap", label: "!stack:swap", kind: .operator,
+              filterText: "swap", insertionText: "swap"),
+        .init(id: "operator:stack-reverse", label: "!stack:reverse", kind: .operator,
+              filterText: "reverse", insertionText: "reverse"),
+        .init(id: "operator:stack-depth", label: "!stack:depth", kind: .operator,
+              filterText: "depth", insertionText: "depth"),
+        .init(id: "operator:stack-peek", label: "!stack:peek", kind: .operator,
+              filterText: "peek", insertionText: "peek"),
+        .init(id: "operator:stack-print", label: "!stack:print", kind: .operator,
+              filterText: "print", insertionText: "print"),
     ]
 }
 

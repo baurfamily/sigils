@@ -64,6 +64,11 @@ func readStandardInput() throws -> String {
 
 func runREPL() {
     var interpreter = Interpreter()
+    let preload = interpreter.executeInteractive("&:stack")
+    if let error = preload.error {
+        writeError("Unable to preload stack helpers: \(error.description)\n")
+        return
+    }
     writeOutput("Sigils REPL. Enter code; EOF exits.\n")
     if let terminal = REPLTerminal() {
         runTerminalREPL(using: terminal, interpreter: &interpreter)

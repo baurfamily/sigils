@@ -36,21 +36,39 @@ explicitly supported interpreter primitives.
 | --- | --- |
 | `print` | converted top value → standard output with LF |
 | `prompt` | display value exactly, then read one line from standard input |
-| `debug` | print the top value with LF without consuming it; report an empty stack |
-| `debugStack` | print the current stack as an array without consuming it |
 
 ```sigils
 &:console
 "Name? " !console:prompt ->name
 name !console:print
-name !console:debug
-!console:debugStack
 ```
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
-available directly as `stdio://in`, `stdio://out`, and `stdio://err`. `debug`
-prints `<empty stack>` when no value is available. Both debugging exports use
-Sigils string rendering, so composite values are safe to inspect.
+available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
+
+## `stack`
+
+| Export | Contract |
+| --- | --- |
+| `clear` | discard the active stack segment and its boundary, if present |
+| `drop` | discard the top value |
+| `duplicate` | push a copy of the top value |
+| `swap` | exchange the top two values |
+| `reverse` | reverse the active segment into the enclosing stack |
+| `depth` | push the active segment's value count |
+| `peek` | print the top value without consuming it |
+| `print` | print the active segment as an array without consuming it |
+
+```sigils
+&:stack
+1 2 !stack:duplicate
+!stack:peek
+!stack:print
+```
+
+The interactive REPL preloads `stack`, so programs entered there can use
+`!stack:*` without an explicit import. `clear` and `reverse` consume the active
+segment's boundary when one exists.
 
 ## `collections`
 

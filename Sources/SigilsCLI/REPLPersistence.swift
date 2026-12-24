@@ -1,9 +1,11 @@
 import Foundation
+import Sigils
 
 struct REPLPersistence {
     enum Failure: Error, CustomStringConvertible {
         case invalidStateDirectory(String)
         case invalidHistory
+        case missingSession(String)
         case invalidSession(String)
 
         var description: String {
@@ -12,6 +14,8 @@ struct REPLPersistence {
                 return "Unable to use Sigils state directory \(path)"
             case .invalidHistory:
                 return "Persistent REPL history is not valid UTF-8 JSON"
+            case .missingSession(let message):
+                return message
             case .invalidSession(let message):
                 return message
             }
@@ -21,6 +25,8 @@ struct REPLPersistence {
     let root: URL
     let historyURL: URL
     let replDirectory: URL
+    var lastSessionURL: URL { replDirectory.appendingPathComponent("last-session.json") }
+    var sessionsDirectory: URL { replDirectory.appendingPathComponent("sessions", isDirectory: true) }
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) throws {
         let override = environment["SIGILS_STATE_DIR"].map { URL(fileURLWithPath: $0) }
@@ -50,10 +56,73 @@ struct REPLPersistence {
         try writeAtomically(data, to: historyURL)
     }
 
+    func saveLastSession(_ data: Data) throws {
+        try writeAtomically(data, to: lastSessionURL)
+    }
+
+    func saveSession(_ data: Data, name: String) throws {
+        try writeAtomically(data, to: sessionURL(name: name))
+    }
+
+    func loadLastSession() throws -> Data? {
+        guard FileManager.default.fileExists(atPath: lastSessionURL.path) else {
+            return nil
+        }
+        return try Data(contentsOf: lastSessionURL)
+    }
+
+    func loadSession(name: String) throws -> Data {
+        let url = try sessionURL(name: name)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw Failure.missingSession("No named Sigils session named \(name)")
+        }
+        return try Data(contentsOf: url)
+    }
+
+    func listSessions() throws -> [String] {
+        guard FileManager.default.fileExists(atPath: sessionsDirectory.path) else {
+            return []
+        }
+        return try FileManager.default.contentsOfDirectory(
+            at: sessionsDirectory, includingPropertiesForKeys: nil
+        ).compactMap { url in
+            guard url.pathExtension == "json" else { return nil }
+            return url.deletingPathExtension().lastPathComponent
+        }.sorted()
+    }
+
+    func deleteSession(name: String) throws {
+        let url = try sessionURL(name: name)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw Failure.missingSession("No named Sigils session named \(name)")
+        }
+        try FileManager.default.removeItem(at: url)
+        if let last = try loadLastSession(),
+           let lastName = try? Interpreter.sessionName(in: last),
+           lastName == name {
+            try FileManager.default.removeItem(at: lastSessionURL)
+        }
+    }
+
     func ensureDirectories() throws {
         try FileManager.default.createDirectory(
             at: replDirectory, withIntermediateDirectories: true
         )
+        try FileManager.default.createDirectory(
+            at: sessionsDirectory, withIntermediateDirectories: true
+        )
+    }
+
+    private func sessionURL(name: String) throws -> URL {
+        guard !name.isEmpty,
+              name.unicodeScalars.allSatisfy({
+                  $0.properties.isAlphabetic || CharacterSet.decimalDigits.contains($0)
+                    || "-_.".contains(String($0))
+              }),
+              name != ".", name != ".." else {
+            throw Failure.invalidSession("Invalid session name \(name)")
+        }
+        return sessionsDirectory.appendingPathComponent(name).appendingPathExtension("json")
     }
 
     func writeAtomically(_ data: Data, to destination: URL) throws {

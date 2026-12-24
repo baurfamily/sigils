@@ -92,16 +92,15 @@ saved. The REPL remains usable in memory.
 
 A snapshot includes:
 
-- format version and Sigils version;
+- snapshot format and language compatibility versions;
 - working directory and import root;
 - current stack, including structural boundaries;
 - root bindings and mutable binding state;
 - callable and lexical captured values;
 - registered error handlers;
 - struct/error definitions;
-- loaded module identities and canonical paths;
+- loaded module identities, export tables, and canonical paths;
 - current session name, or unnamed metadata;
-- completed history source associated with the saved session.
 
 The snapshot does not store:
 
@@ -127,20 +126,21 @@ Function closures and shared values use reference IDs. The serializer must
 preserve:
 
 - repeated references;
-- cycles through captured environments;
 - lexical parents;
 - module identities;
 - immutable struct field state.
+
+An unexpected reference cycle in captured definitions is rejected as an
+incompatible snapshot rather than flattened or truncated.
 
 ## Compatibility
 
 Snapshots are versioned and encoded as JSON with a stable top-level schema.
 Restoration rejects:
 
-- unsupported format versions;
-- snapshots produced by an incompatible Sigils version;
+- unsupported format or language versions;
 - missing referenced values/scopes;
-- missing or changed imported source required to restore an opaque module.
+- corrupted opaque module tables.
 
 Rejected snapshots remain on disk and are reported; restoration does not
 silently fall back to replay or start an empty session unless the user

@@ -267,6 +267,26 @@ public struct Interpreter {
         if let error = result.error { stack.append(.error(error)) }
         return result
     }
+
+    public func sessionSnapshotData(name: String? = nil) throws -> Data {
+        try SessionSnapshotCodec.encode(
+            name: name, stack: stack, variables: variables, context: context,
+            importRoot: importRoot, sourceURL: sourceURL
+        )
+    }
+
+    public init(restoringSession data: Data) throws {
+        let decoded = try SessionSnapshotCodec.decode(data)
+        stack = decoded.stack
+        variables = decoded.variables
+        context = decoded.context
+        importRoot = decoded.importRoot
+        sourceURL = decoded.sourceURL
+    }
+
+    public static func sessionName(in data: Data) throws -> String? {
+        try SessionSnapshotCodec.decode(data).name
+    }
 }
 
 public struct SourceLocation: Hashable, Sendable {

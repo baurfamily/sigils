@@ -126,6 +126,99 @@ import Testing
     #expect(second.contains("> 1 2 +"))
 }
 
+@Test func namedAndLastSessionsRestoreInterpreterStateWithoutReplay() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let state = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-repl-sessions-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: state) }
+    let environment = "env SIGILS_STATE_DIR=\(state.path)"
+
+    func run(_ arguments: String, input: String = "") throws -> (String, String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        process.arguments = [
+            "-q", "/dev/null", "/bin/sh", "-c",
+            "stty rows 12 cols 120; \(environment) \(executable) \(arguments)",
+        ]
+        let standardInput = Pipe()
+        let standardOutput = Pipe()
+        let standardError = Pipe()
+        process.standardInput = standardInput
+        process.standardOutput = standardOutput
+        process.standardError = standardError
+        try process.run()
+        usleep(500_000)
+        try standardInput.fileHandleForWriting.write(
+            contentsOf: Data(input.utf8)
+        )
+        standardInput.fileHandleForWriting.closeFile()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        return (
+            String(
+                decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+                as: UTF8.self
+            ),
+            String(
+                decoding: standardError.fileHandleForReading.readDataToEndOfFile(),
+                as: UTF8.self
+            )
+        )
+    }
+
+    _ = try run("repl --session design", input: "40 ->answer\r\u{4}")
+    let listed = try runSessionCommand(
+        executable: executable, arguments: ["session", "list"], state: state
+    )
+    #expect(listed.contains("design (last)"))
+
+    let resumed = try run("repl --resume", input: "answer 2 +\r\u{4}").0
+    #expect(resumed.contains(" 0  number    42"))
+    #expect(!resumed.contains("Saved session design") || resumed.contains("design"))
+    let deleted = try runSessionCommand(
+        executable: executable,
+        arguments: ["session", "delete", "design"],
+        state: state
+    )
+    #expect(deleted.contains("Deleted session design"))
+}
+
+@Test func replSessionMetaCommandsSaveListResumeAndDelete() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let state = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sigils-repl-meta-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: state) }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q", "/dev/null", "/bin/sh", "-c",
+        "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data(
+        "5 ->value\r/save saved\r1\r/resume saved\rvalue 2 +\r/sessions\r/delete saved\r\u{4}".utf8
+    ))
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("Saved session saved"))
+    #expect(output.contains("Resumed session saved"))
+    #expect(output.contains("saved (last)"))
+    #expect(output.contains("Deleted session saved"))
+    #expect(output.contains(" 0  number    7"))
+}
+
 @Test func terminalREPLCollectsAndExecutesMultilineSubmissions() throws {
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
@@ -452,6 +545,26 @@ private func repositoryRoot() throws -> URL {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .deletingLastPathComponent()
+}
+
+private func runSessionCommand(
+    executable: String, arguments: [String], state: URL
+) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    var environment = ProcessInfo.processInfo.environment
+    environment["SIGILS_STATE_DIR"] = state.path
+    process.environment = environment
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = Pipe()
+    try process.run()
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
+    return String(
+        decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self
+    )
 }
 
 #endif

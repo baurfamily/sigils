@@ -50,7 +50,7 @@ Interactive terminals provide normal line editing:
 | Backspace / Delete | Delete before or at the cursor |
 | Ctrl-C | Cancel the current line without leaving the REPL |
 | Ctrl-L | Clear and redraw the terminal |
-| Ctrl-D | Exit on an empty line; otherwise delete at the cursor |
+| Ctrl-D | Exit on an empty primary line; cancel an empty continuation; otherwise delete at the cursor |
 
 Consecutive duplicate submissions are suppressed. Pasted newlines are
 normalized to spaces for this single-line editing slice rather than being
@@ -63,6 +63,21 @@ source only; it never replays commands or restores interpreter state.
 
 Lines beginning with `/` are terminal REPL commands rather than Sigils source.
 Run `/help` to list the available session commands.
+
+The REPL autosaves the single last-session snapshot after successful
+submissions and clean exit. Resume it with `bin/sigils repl --resume`. Named
+state is durable:
+
+```sh
+bin/sigils repl --session design
+bin/sigils session list
+bin/sigils session delete design
+```
+
+Inside an interactive REPL, `/save design`, `/sessions`, `/resume design`, and
+`/delete design` manage named snapshots. Restores are direct state loads—source
+is not replayed and side effects are not repeated. Sessions containing live
+file/stdio handles or unsupported resources report a save error explicitly.
 
 The interactive terminal supports multiline submissions. A structurally open
 function, loop, record, tuple, bracket, block comment, regex, or triple-quoted

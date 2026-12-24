@@ -1,59 +1,69 @@
-name: menu option 1 filters orders by state
+name: menu option s filters orders by state
 confidence: medium
 stdin: |
-  1
+  s
   OR
-  5
+  q
 invoke: true
 output_matches:
   - '#1019 \| Alan Turing \| \$8\.75 \| Portland, OR 97205'
   - '#1031 \| Annie Easley \| \$15\.75 \| Portland, OR 97214'
 stack: []
 ---
-name: menu option 2 filters orders by destination
+name: menu option u filters orders by customer
 confidence: medium
 invoke: true
 stdin:
-  - "2"
-  - Seattle
-  - "5"
+  - "u"
+  - lov
+  - "q"
 output_matches:
-  - 'Matched 2 order\(s\):'
-  - '#1023 \| Hedy Lamarr \| \$13\.25 \| Seattle, WA 98109'
+  - 'Matched 1 order\(s\):'
   - '#1042 \| Ada Lovelace \| \$18\.47 \| Seattle, WA 98101'
 stack: []
 ---
-name: menu option 3 reports order statistics
+name: menu option i finds an order by number
 confidence: medium
 invoke: true
 stdin:
-  - "3"
-  - "5"
+  - "i"
+  - "1042"
+  - "q"
+output_matches:
+  - '#1042 \| Ada Lovelace \| \$18\.47 \| Seattle, WA 98101'
+stack: []
+---
+name: menu option t reports order statistics
+confidence: medium
+invoke: true
+stdin:
+  - "t"
+  - "q"
 output_matches:
   - 'Orders: 8'
   - 'Total: \$180\.86'
   - 'Average: \$22\.6075'
 stack: []
 ---
-name: menu option 4 adds an order
+name: menu option n adds an order
 confidence: medium
 invoke: true
 stdin:
-  - "4"
+  - "n"
   - "Ada Test,1234,Testville,TX,75001"
-  - "3"
-  - "5"
+  - "t"
+  - "q"
 output_matches:
   - 'Enter in customer name'
   - 'Orders: 9'
   - 'Total: \$193\.2'
 stack: []
 ---
-name: menu option 5 quits
+name: menu option q quits
 confidence: medium
 invoke: true
 stdin:
-  - "5"
+  - "q"
 output_matches:
-  - 'enter menu choice: $'
+  - 'Select an option by \[letter\]:'
 stack: []

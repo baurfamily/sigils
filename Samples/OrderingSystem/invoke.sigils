@@ -13,29 +13,61 @@ input !close
 
 lines !ordering:Orders:parseOrders ->orders
 
-|
-  ( 1, {
-    "state (for example OR): " !console:prompt ->state
-     orders !fromState#(state_code: state) !printOrders
-     .true
-  })
-  ( 2, {
-    "destination city: " !console:prompt ->city
-    orders !fromDestination#(city_name: city) !printOrders
-    .true
-  })
-  ( 3, {
-    orders !stats ->summary
-    "Orders: {{summary.count}}" !console:print
-    "Total: ${{summary.total_cents 100 / }}" !console:print
-    "Average: ${{summary.average_cents 100 / }}" !console:print
-    .true
-  })
-  ( 4, { .false } )
-|>choices
+/^
+  (?<customer>[^,]+?)
+\s*\,\s*
+  (?<cents>\d+)
+\s*\,\s*
+  (?<city>[^|]+?)
+\s*\,\s*
+  (?<state>[A-Z]{2})
+\s*\,\s*
+  (?<postal>\d{5})$
+/x
+->handEnteredPattern
+
+
+// note: !print finds the righth method by looking at the top
+// of the stack, since Orders has a print method it uses that,
+// otherwise it falls back to !console:print
+#( s: {
+  "State (for example OR): " !console:prompt ->state
+  :orders !from#(state) !print
+   .true
+
+}, u: {
+  "Customer: " !console:prompt ->user_partial
+  :orders !from#(user: user_partial) !print
+  .true
+
+}, i: {
+  // lookup by ID
+  "Enter Ord ID: " !console:prompt ->order_number
+  :orders !find#(number: order_number) !summary !print
+  .true
+
+}, t: {
+  :orders !stats ->summary
+  "Orders: {{summary.count}}" !print
+  "Total: ${{summary.total_cents 100 / }}" !print
+  "Average: ${{summary.average_cents 100 / }}" !print
+  .true
+
+}, n: {
+  "Enter in customer name, amount (in cents), city, state, and zip (all fields comma separated):\n"
+    !console:print
+  "> " !console:prompt ->str
+  handEnteredPattern !ordering:Order:setLinePattern
+  str !ordering:Order:parse ->new_order
+  :orders.values | new_order |< !collections:concat ->values
+  ordering:Orders#(values) ->:orders
+  .true
+
+}, q: { .false } )
+->choices
 
 Menu#(
-  menu_file: file://menu.txt,
+  menu_file: file://menu_templates/main.txt,
   choices
 ) ->menu
 

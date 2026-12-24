@@ -14,24 +14,18 @@ usage: |
   {:display<0
     menu_file !open !read ->menu
     (*
-      .false ->retry
       menu !console:print
-      "enter menu choice: " !console:prompt !numbers:parse ->choice
-  
-      choices !collections:first%{<1
-        // Extract the first element of the choice tuple.
-        ^@0 ->num
-        [num == choice]
-      }>1 ->callbackTuple
-  
+      "enter menu choice: " !console:prompt !debug#(prefix:"choice: ") ->choice
+
+      choice^@0 ->choice
+
+      choices^@choice ->callback
+
       !(?
-        // A non-null tuple means the choice was found.
-        [callbackTuple] {
-          // The second tuple element is the callback.
-          callbackTuple^@1 ->callback
-          !callback
-        }
-        { "Unknown menu choice." !console:print .true }
+        [callback]
+          { !callback }
+          // not found branch
+          { "Unknown menu choice." !console:print .true }
       ) ->retry
       
       ?[retry]

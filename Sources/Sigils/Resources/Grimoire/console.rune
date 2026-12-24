@@ -21,8 +21,9 @@ usage:
   stdio://in !readLine
 }>1
 
-{:debug
+{:debug#(prefix:string~"")
   # ->count
+  (? [prefix] prefix stdio://out !write)
   (? [count == 0] "<empty stack>" !print)
   (? [count > 0] ?@0 !toString stdio://out !print)
 }

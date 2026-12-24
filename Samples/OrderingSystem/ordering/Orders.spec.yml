@@ -10,14 +10,14 @@ code: |
     "ORD-1019 | Alan Turing | 875 | Portland | OR | 97205"
     "ORD-1031 | Annie Easley | 1575 | Portland | OR | 97214"
   |< !Orders:parseOrders ->orders
-  orders !fromState#(state_code: "OR") !printOrders
+  orders !from#(state: "OR") !print
 output: |
   Matched 2 order(s):
   #1019 | Alan Turing | $8.75 | Portland, OR 97205
   #1031 | Annie Easley | $15.75 | Portland, OR 97214
 stack: []
 ---
-name: Orders filters and sorts destination matches through real runes
+name: Orders filters and presents partial customer matches through real runes
 confidence: medium
 project: true
 code: |
@@ -28,10 +28,9 @@ code: |
     "ORD-1007 | Grace Hopper | 3250 | Arlington | VA | 22201"
     "ORD-1023 | Hedy Lamarr | 1325 | Seattle | WA | 98109"
   |< !Orders:parseOrders ->orders
-  orders !fromDestination#(city_name: "Seattle") !printOrders
+  orders !from#(user: "lov") !print
 output: |
-  Matched 2 order(s):
-  #1023 | Hedy Lamarr | $13.25 | Seattle, WA 98109
+  Matched 1 order(s):
   #1042 | Ada Lovelace | $18.47 | Seattle, WA 98101
 stack: []
 ---

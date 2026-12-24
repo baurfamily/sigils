@@ -33,6 +33,14 @@ public struct REPLLineEditor {
         String(characters)
     }
 
+    public var textBeforeCursor: String {
+        String(characters[..<cursor])
+    }
+
+    public var textAfterCursor: String {
+        String(characters[cursor...])
+    }
+
     public init() {}
 
     public mutating func handle(_ command: Command) -> Result {

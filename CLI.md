@@ -39,6 +39,25 @@ The REPL evaluates one submission at a time. It retains the stack and bindings
 between submissions and displays the resulting stack bottom-to-top after each
 line. EOF—usually Ctrl-D on Unix—exits.
 
+Interactive terminals provide normal line editing:
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Move one extended grapheme cluster |
+| Home / Ctrl-A | Move to the beginning of the line |
+| End / Ctrl-E | Move to the end of the line |
+| Up / Down | Browse session history and restore the current draft |
+| Backspace / Delete | Delete before or at the cursor |
+| Ctrl-C | Cancel the current line without leaving the REPL |
+| Ctrl-L | Clear and redraw the terminal |
+| Ctrl-D | Exit on an empty line; otherwise delete at the cursor |
+
+History is session-local and is not written to disk. Consecutive duplicate
+submissions are suppressed. Pasted newlines are normalized to spaces for this
+single-line editing slice rather than being evaluated as multiple submissions.
+Redirected standard input continues to use the existing simple line-at-a-time
+fallback.
+
 A script or standard-input run starts with an empty stack and bindings and emits
 only explicitly produced output. Imports resolve relative to the executing file;
 REPL and standard-input imports resolve from the working directory.

@@ -1,0 +1,96 @@
+#if canImport(Darwin)
+import Darwin
+import Foundation
+import Testing
+
+@Test func terminalREPLSupportsEditingHistoryCancellationAndRestoration() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "\(executable) repl; stty -a",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("1 2 +\r".utf8))
+    usleep(100_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("\u{1B}[A\u{1}9 \r".utf8)
+    )
+    usleep(100_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("4 0 /\u{3}".utf8))
+    usleep(100_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("\u{1B}[200~5 6 +\n\u{1B}[201~\r".utf8)
+    )
+    usleep(100_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("\u{4}".utf8))
+    standardInput.fileHandleForWriting.closeFile()
+
+    var attempts = 0
+    while process.isRunning, attempts < 100 {
+        usleep(20_000)
+        attempts += 1
+    }
+    if process.isRunning {
+        process.terminate()
+        Issue.record("REPL did not exit after Ctrl-D")
+    }
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("stack: [3]"))
+    #expect(output.contains("stack: [3, 9, 3]"))
+    #expect(output.contains("stack: [3, 9, 3, 11]"))
+    #expect(output.contains("^C"))
+    #expect(output.contains("icanon"))
+    #expect(output.contains("echo"))
+}
+
+@Test func redirectedREPLInputUsesTheFallbackPath() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils")
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = ["repl"]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("1 2 +\n3 ->x\nx\n".utf8))
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+                        as: UTF8.self)
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("> stack: [3]"))
+    #expect(output.contains("> stack: [3]"))
+    #expect(output.contains("> stack: [3, 3]"))
+    #expect(!output.contains("\u{1B}[?2004h"))
+}
+
+private func repositoryRoot() throws -> URL {
+    URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+}
+
+#endif

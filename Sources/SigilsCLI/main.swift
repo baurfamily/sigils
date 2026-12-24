@@ -1,5 +1,6 @@
 import Foundation
 import Sigils
+import SigilsCLICore
 import SigilsSpecRunner
 #if canImport(Darwin)
 import Darwin
@@ -64,27 +65,77 @@ func readStandardInput() throws -> String {
 func runREPL() {
     var interpreter = Interpreter()
     writeOutput("Sigils REPL. Enter code; EOF exits.\n")
+    if let terminal = REPLTerminal() {
+        runTerminalREPL(using: terminal, interpreter: &interpreter)
+    } else {
+        runSimpleREPL(interpreter: &interpreter)
+    }
+}
+
+func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interpreter) {
+    var editor = REPLLineEditor()
+    defer { terminal.restore() }
+    redrawREPLLine(editor)
+    while true {
+        let input = terminal.readInput()
+        guard case .command(let command) = input else {
+            writeOutput("\n")
+            return
+        }
+        let result = editor.handle(command)
+        switch result {
+        case .updated:
+            if command == .clear {
+                writeOutput("\u{1B}[2J\u{1B}[H")
+            }
+            redrawREPLLine(editor)
+        case .cancelled:
+            writeOutput("^C\n")
+            redrawREPLLine(editor)
+        case .submitted(let source):
+            writeOutput("\n")
+            displayREPLResult(interpreter.executeInteractive(source), interpreter: &interpreter)
+            redrawREPLLine(editor)
+        case .exit:
+            writeOutput("\n")
+            return
+        }
+    }
+}
+
+func runSimpleREPL(interpreter: inout Interpreter) {
     while true {
         writeOutput("> ")
         guard let line = readLine() else {
             writeOutput("\n")
             return
         }
-        let result = interpreter.executeInteractive(line)
-        if !result.diagnostics.isEmpty {
-            FileHandle.standardError.write(Data(result.diagnostics.utf8))
-        }
-        if !result.standardError.isEmpty {
-            FileHandle.standardError.write(Data(result.standardError.utf8))
-        }
-        writeOutput(result.output)
-        let values = interpreter.stack.map { value in
-            if case .string(let text) = value { return String(reflecting: text) }
-            return value.description
-        }
-        writeOutput("stack: [\(values.joined(separator: ", "))]\n")
-        if let error = result.error { writeError(error.description) }
+        displayREPLResult(interpreter.executeInteractive(line), interpreter: &interpreter)
     }
+}
+
+func redrawREPLLine(_ editor: REPLLineEditor) {
+    writeOutput("\r\u{1B}[2K> ")
+    writeOutput(editor.textBeforeCursor)
+    writeOutput("\u{1B}7")
+    writeOutput(editor.textAfterCursor)
+    writeOutput("\u{1B}[K\u{1B}8")
+}
+
+func displayREPLResult(_ result: ExecutionResult, interpreter: inout Interpreter) {
+    if !result.diagnostics.isEmpty {
+        FileHandle.standardError.write(Data(result.diagnostics.utf8))
+    }
+    if !result.standardError.isEmpty {
+        FileHandle.standardError.write(Data(result.standardError.utf8))
+    }
+    writeOutput(result.output)
+    let values = interpreter.stack.map { value in
+        if case .string(let text) = value { return String(reflecting: text) }
+        return value.description
+    }
+    writeOutput("stack: [\(values.joined(separator: ", "))]\n")
+    if let error = result.error { writeError(error.description) }
 }
 
 func standardInputIsTerminal() -> Bool {

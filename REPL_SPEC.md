@@ -123,6 +123,7 @@ snapshot in a panel on the right side of the current terminal view.
 - The sidebar is enabled at or above 100 terminal columns.
 - The sidebar reserves 32 columns, including its border.
 - The main input line remains in the columns to the left of the sidebar.
+- The sidebar's lower edge aligns with the active input prompt.
 - Values are shown top-first, with their stack index and runtime description.
 - Long values are truncated to fit the panel.
 - The panel shows as many values as fit vertically, followed by a `+N more`
@@ -133,6 +134,7 @@ The sidebar is a responsive snapshot, not an application pane or alternate
 screen:
 
 - it is redrawn after each accepted submission;
+- its previous panel area is erased before a stack change is rendered;
 - it does not enter alternate-screen mode or discard terminal scrollback;
 - it remains a snapshot while program output is written;
 - terminal resizing recomputes width and height on the next render;

@@ -95,6 +95,7 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             writeOutput("^C\n")
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
+            sidebar.clear()
             writeOutput("\n")
             displayREPLResult(
                 interpreter.executeInteractive(source),

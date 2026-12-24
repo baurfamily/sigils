@@ -11,7 +11,7 @@ final class REPLStackSidebar {
     static let width = 32
 
     private let terminal: REPLTerminal
-    private var previousRegion: REPLTerminalSize?
+    private var previousHeight: Int?
 
     init(terminal: REPLTerminal) {
         self.terminal = terminal
@@ -30,18 +30,24 @@ final class REPLStackSidebar {
             return
         }
 
-        if previousRegion != size {
-            clear()
-            previousRegion = size
-        }
+        clear()
 
         let panelHeight = min(size.rows, max(4, stack.count + 2))
         let rows = sidebarRows(for: stack, height: panelHeight)
+        previousHeight = panelHeight
         writeOutput("\u{1B}7")
         for row in 0..<panelHeight {
-            position(row: row + 1, column: size.columns - Self.width + 1)
+            writeOutput("\u{1B}8")
+            positionRelativeToCursor(
+                rowOffset: row - panelHeight + 1,
+                column: size.columns - Self.width + 1
+            )
             writeOutput(String(repeating: " ", count: Self.width))
-            position(row: row + 1, column: size.columns - Self.width + 1)
+            writeOutput("\u{1B}8")
+            positionRelativeToCursor(
+                rowOffset: row - panelHeight + 1,
+                column: size.columns - Self.width + 1
+            )
             writeOutput(rows.indices.contains(row) ? rows[row] : " " + String(
                 repeating: " ", count: Self.width - 2
             ))
@@ -50,11 +56,20 @@ final class REPLStackSidebar {
     }
 
     func clear() {
-        guard let size = previousRegion else { return }
-        previousRegion = nil
+        guard let previousHeight,
+              let size = terminal.size(),
+              size.columns >= Self.width else {
+            previousHeight = nil
+            return
+        }
+        self.previousHeight = nil
         writeOutput("\u{1B}7")
-        for row in 1...size.rows {
-            position(row: row, column: max(1, size.columns - Self.width + 1))
+        for rowOffset in 1...previousHeight {
+            writeOutput("\u{1B}8")
+            positionRelativeToCursor(
+                rowOffset: rowOffset - previousHeight,
+                column: max(1, size.columns - Self.width + 1)
+            )
             writeOutput(String(repeating: " ", count: Self.width))
         }
         writeOutput("\u{1B}8")
@@ -147,7 +162,12 @@ final class REPLStackSidebar {
         return String(characters.prefix(length - 3)) + "..."
     }
 
-    private func position(row: Int, column: Int) {
-        writeOutput("\u{1B}[\(row);\(column)H")
+    private func positionRelativeToCursor(rowOffset: Int, column: Int) {
+        if rowOffset < 0 {
+            writeOutput("\u{1B}[\(-rowOffset)A")
+        } else if rowOffset > 0 {
+            writeOutput("\u{1B}[\(rowOffset)B")
+        }
+        writeOutput("\u{1B}[\(column)G")
     }
 }

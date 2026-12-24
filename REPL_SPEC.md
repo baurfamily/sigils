@@ -179,8 +179,29 @@ follow-up must define all of the following before implementation:
 5. history storage for a completed multiline submission;
 6. preservation of source locations across joined continuation lines.
 
-The line editor must represent the input buffer clearly enough that multiline
-navigation can be added without coupling editor state to terminal mode.
+The first multiline slice defines:
+
+- the primary prompt remains `> `;
+- continuation uses `... `;
+- Enter appends a newline to the accumulated source and asks for completion;
+- `complete` executes once and stores the full joined submission in history;
+- `incomplete` displays `... ` and awaits another line;
+- `invalid` executes far enough to produce its normal syntax diagnostic
+  immediately rather than requesting another line;
+- Ctrl-C discards every accumulated line and returns to a fresh `> `;
+- Ctrl-D with an empty continuation buffer cancels the pending submission and
+  returns to `> ` without exiting, while Ctrl-D with text retains normal cursor
+  behavior;
+- pasted newlines remain normalized within an editor line for this slice;
+- history recalls the completed submission as one string with embedded newlines;
+- diagnostics retain original joined line and column locations.
+
+The first completeness slice recognizes unfinished structural delimiters,
+triple-quoted strings, regex literals, and block comments. Unfinished ordinary
+strings are invalid because they cannot cross a newline.
+Mismatched delimiters and malformed attachments are invalid immediately. The
+line editor remains single-line per interaction; multiline cursor navigation
+and editing prior continuation lines are deferred.
 
 ## Automated acceptance
 

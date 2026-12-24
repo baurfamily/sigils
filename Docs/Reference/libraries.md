@@ -57,12 +57,14 @@ available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 | `swap` | exchange the top two values |
 | `reverse` | reverse the active segment into the enclosing stack |
 | `depth` | push the active segment's value count |
+| `wrap` | consume the top value, or `count` values, into one array |
 | `peek` | print the top value without consuming it |
 | `print` | print the active segment as an array without consuming it |
 
 ```sigils
 &:stack
 1 2 !stack:duplicate
+!stack:wrap#(count: 2)
 !stack:peek
 !stack:print
 ```

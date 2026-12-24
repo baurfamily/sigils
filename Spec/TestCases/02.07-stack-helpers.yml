@@ -186,7 +186,7 @@ output:
 stack: [99, [1, 2, 2]]
 ---
 name: wrap defaults to the top stack value
-confidence: low
+confidence: high
 code: |
   &:stack
   99 1 !stack:wrap
@@ -194,7 +194,7 @@ output:
 stack: [99, [1]]
 ---
 name: wrap packages several values in bottom-to-top order
-confidence: low
+confidence: high
 code: |
   &:stack
   99 1 2 3 !stack:wrap#(count: 3)
@@ -202,7 +202,7 @@ output:
 stack: [99, [1, 2, 3]]
 ---
 name: wrap zero values pushes an empty array
-confidence: low
+confidence: high
 code: |
   &:stack
   99 !stack:wrap#(count: 0)
@@ -210,21 +210,22 @@ output:
 stack: [99, []]
 ---
 name: wrap underflow leaves the active segment unchanged
-confidence: low
+confidence: high
 code: |
   &:stack
-  99 | 1 2 !stack:wrap#(count: 3)
+  99 1 2 !stack:wrap#(count: 4)
 error: stack-underflow
+stack: [99, 1, 2]
 ---
 name: wrap cannot cross a stack boundary
-confidence: low
+confidence: high
 code: |
   &:stack
   99 | 1 2 !stack:wrap#(count: 3)
 error: stack-underflow
 ---
 name: wrap preserves a boundary and lower values
-confidence: low
+confidence: high
 code: |
   &:stack
   99 | 1 2 3 !stack:wrap#(count: 2) |>values
@@ -233,7 +234,7 @@ output:
 stack: [99, [1, [2, 3]]]
 ---
 name: wrap rejects negative counts
-confidence: low
+confidence: high
 code: |
   &:stack
   1 2 !stack:wrap#(count: -1)
@@ -245,7 +246,7 @@ error:
 stack: [1, 2]
 ---
 name: wrap rejects fractional counts
-confidence: low
+confidence: high
 code: |
   &:stack
   1 2 !stack:wrap#(count: 1.5)
@@ -253,7 +254,7 @@ error: argument-error
 stack: [1, 2]
 ---
 name: wrap rejects non-integer count types
-confidence: low
+confidence: high
 code: |
   &:stack
   1 2 !stack:wrap#(count: "2")

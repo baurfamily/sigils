@@ -5,6 +5,7 @@ usage:
   - "&:stack"
   - "!stack:clear"
   - "!stack:duplicate"
+  - "!stack:wrap"
   - "!stack:peek"
 ---
 
@@ -48,6 +49,34 @@ usage:
 
 {:depth
   #
+}
+
+{:wrap#(count:integer~1)
+  (? [count < 0]
+    !$argument-error#(
+      message: "stack wrap count must be nonnegative",
+      count: count
+    )
+  )
+  {pack?<|
+    count ->remaining
+    | |< ->wrapped
+    (*|
+      ?[remaining > 0]
+      ->value
+      wrapped value !collections:prepend ->wrapped
+      remaining 1 - ->remaining
+    )
+    wrapped
+  }>1
+  |!pack ->wrapped
+  count ->remaining
+  (*|
+    ?[remaining > 0]
+    <-
+    remaining 1 - ->remaining
+  )
+  wrapped
 }
 
 {:peek

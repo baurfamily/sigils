@@ -577,7 +577,33 @@ func invalidErrorCategoriesFail(error: String) throws {
     error: \(error)
     """)
     #expect(report.failed == 1)
-    #expect(report.results[0].contains("error must be a built-in or custom error identity"))
+    #expect(report.results[0].contains("error must be an identity string or detailed mapping"))
+}
+
+@Test func detailedErrorAssertionsCheckMessageAndContext() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: detailed error
+    code: |
+      !$argument-error#(message: "invalid count", count: -1)
+    error:
+      type: argument-error
+      message: invalid count
+      context:
+        count: -1
+    ---
+    name: wrong detailed error
+    code: |
+      !$argument-error#(message: "invalid count", count: -1)
+    error:
+      type: argument-error
+      message: wrong
+      context:
+        count: 0
+    """)
+    #expect(report.passed == 1)
+    #expect(report.failed == 1)
+    #expect(report.results[1].contains("error message expected"))
+    #expect(report.results[1].contains("error context expected"))
 }
 
 @Test func customErrorIdentityIsAccepted() throws {

@@ -709,6 +709,8 @@ public struct SigilsCompletionProvider: Sendable {
               filterText: "clear", insertionText: "clear"),
         .init(id: "operator:stack-clear-all", label: "!stack:clearAll", kind: .operator,
               filterText: "clearAll", insertionText: "clearAll"),
+        .init(id: "operator:stack-wrap", label: "!stack:wrap", kind: .operator,
+              filterText: "wrap", insertionText: "wrap"),
         .init(id: "operator:stack-drop", label: "!stack:drop", kind: .operator,
               filterText: "drop", insertionText: "drop"),
         .init(id: "operator:stack-duplicate", label: "!stack:duplicate", kind: .operator,

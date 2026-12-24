@@ -5507,7 +5507,10 @@ fileprivate struct Parser: Sendable {
         }
         let name = errorIdentifier()
         let declared = try? unqualifiedValue(named: name)
-        guard case .errorType(let definition) = declared else {
+        let standardCode = ErrorCode(rawValue: name)
+        guard standardCode != nil || declared.map({
+            if case .errorType = $0 { true } else { false }
+        }) == true else {
             let location = locations[instructionStart]
             throw LanguageError(
                 code: .undefinedVariable, line: location.line, column: location.column,
@@ -5524,6 +5527,21 @@ fileprivate struct Parser: Sendable {
             supplied = record
         }
         var fields: [Value: Value] = [:]
+        if let standardCode {
+            guard case .string(let message) = supplied.fields[.string("message")] else {
+                throw error("Standard error requires a string message", code: .argumentError)
+            }
+            var context = supplied.fields
+            context.removeValue(forKey: .string("message"))
+            let location = locations[instructionStart]
+            throw LanguageError(
+                code: standardCode, line: location.line, column: location.column,
+                message: message, sourceURL: sourceURL, context: RecordValue(context)
+            )
+        }
+        guard case .errorType(let definition) = declared else {
+            preconditionFailure("Custom error validation changed")
+        }
         for field in definition.context.fields {
             guard let value = supplied.fields[.string(field.name)] else {
                 throw LanguageError(

@@ -81,6 +81,19 @@ error: missing-attached-destination
 stack: [5]
 ```
 
+To assert structured details, use a mapping while retaining the same category:
+
+```yaml
+error:
+  type: argument-error
+  message: count must be nonnegative
+  context:
+    count: -1
+```
+
+`message` and `context` are optional independent assertions. Context uses the
+same YAML value representation as expected records.
+
 For error cases, `output` and `stack` are optional. When present, they assert the
 state at failure before a REPL-only structured error value would be appended.
 An absent, unexpected, or different error fails the case.

@@ -10,7 +10,7 @@
 # Missing/invalid messages and unknown identifiers fail before context is added.
 ---
 name: standard error can be raised with structured context
-confidence: low
+confidence: high
 code: |
   -1 ->count
   !$argument-error#(
@@ -28,7 +28,7 @@ stack:
       operation: wrap
 ---
 name: standard raised error preserves its identifier
-confidence: low
+confidence: high
 code: |
   !$type-error#(
     message: "expected an integer"
@@ -40,7 +40,7 @@ output:
 stack: ["type-error"]
 ---
 name: unrecovered standard error reports the supplied message
-confidence: low
+confidence: high
 code: |
   !$argument-error#(
     message: "count must be nonnegative",
@@ -54,7 +54,7 @@ error:
 stack:
 ---
 name: standard raised error exposes standard fields and supplied context
-confidence: low
+confidence: high
 code: |
   7 ->value
   !$argument-error#(
@@ -69,7 +69,7 @@ output:
 stack: [7]
 ---
 name: attached literal can recover from a standard raised error
-confidence: low
+confidence: high
 code: |
   !$stack-underflow#(
     message: "not enough selected values"
@@ -78,7 +78,7 @@ output:
 stack: [42]
 ---
 name: registered standard handler receives supplied context
-confidence: low
+confidence: high
 code: |
   {recover<1
     ->error
@@ -90,28 +90,28 @@ output:
 stack: [-3]
 ---
 name: standard error requires a message
-confidence: low
+confidence: high
 code: |
   !$argument-error#(count: 1)
 error: argument-error
 stack:
 ---
 name: standard error requires a string message
-confidence: low
+confidence: high
 code: |
   !$argument-error#(message: 1)
 error: argument-error
 stack:
 ---
 name: unknown standard identifier is not implicitly declared
-confidence: low
+confidence: high
 code: |
   !$made-up-error#(message: "no")
 error: undefined-variable
 stack:
 ---
 name: custom raised errors continue to require declarations
-confidence: low
+confidence: high
 code: |
   {$invalid-count<#(count:integer)}
   !$invalid-count#(count: -1)${<1
@@ -122,7 +122,7 @@ output:
 stack: [-1]
 ---
 name: standard message is reserved and excluded from context
-confidence: low
+confidence: high
 code: |
   !$argument-error#(
     message: "invalid",
@@ -135,11 +135,11 @@ output:
 stack: [{record: {actual: 4}}]
 ---
 name: standard errors remain recoverable
-confidence: low
+confidence: high
 code: |
   {fail<0
     !$argument-error#(message: "invalid")
-  }>0
-  !fail${<0 9 }>1
+  }>1
+  !fail${<1 9 }>1
 output:
 stack: [9]

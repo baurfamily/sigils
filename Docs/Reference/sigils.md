@@ -44,7 +44,7 @@ change meaning when separated or combined.
 | `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5`, `.null ~fallback` | lazy default; invoke one callable result |
 | `~!` | `5 ~!prepare` | eagerly invoke and attach the result as a fallback |
-| `!$` | `!$lookup-failure#(id: 5)` | raise a declared structured error |
+| `!$` | `!$lookup-failure#(id: 5)` | raise a declared or standard structured error |
 | `$` on a call | `value !parse$0` | lazily recover from an invocation failure |
 | `$` on construction | `Order#record$.null` | replace a failed struct construction |
 | `$` with callable | `value !lookup$recover` | lazily invoke a recovery callable after failure |

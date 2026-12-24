@@ -86,6 +86,77 @@ import Testing
     #expect(!output.contains("\u{1B}[?2004h"))
 }
 
+@Test func wideTerminalDisplaysStackSidebarInsteadOfInlineStack() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("1 \"hello\"\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("STACK  (2)"))
+    #expect(output.contains(" 0  string    \"hello\""))
+    #expect(output.contains(" 1  number    1"))
+    #expect(!output.contains("stack: ["))
+}
+
+@Test func shortWideTerminalReportsHiddenStackValues() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 6 cols 120; \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("1 2 3 4 5 6 7 8 9 10\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("STACK  (10)"))
+    #expect(output.contains("+7 more"))
+    #expect(!output.contains("stack: ["))
+}
+
 private func repositoryRoot() throws -> URL {
     URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()

@@ -74,8 +74,10 @@ func runREPL() {
 
 func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interpreter) {
     var editor = REPLLineEditor()
+    let sidebar = REPLStackSidebar(terminal: terminal)
     defer { terminal.restore() }
-    redrawREPLLine(editor)
+    defer { sidebar.clear() }
+    redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
     while true {
         let input = terminal.readInput()
         guard case .command(let command) = input else {
@@ -88,14 +90,18 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             if command == .clear {
                 writeOutput("\u{1B}[2J\u{1B}[H")
             }
-            redrawREPLLine(editor)
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .cancelled:
             writeOutput("^C\n")
-            redrawREPLLine(editor)
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
             writeOutput("\n")
-            displayREPLResult(interpreter.executeInteractive(source), interpreter: &interpreter)
-            redrawREPLLine(editor)
+            displayREPLResult(
+                interpreter.executeInteractive(source),
+                interpreter: &interpreter,
+                includeInlineStack: !sidebar.isVisible
+            )
+            redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .exit:
             writeOutput("\n")
             return
@@ -114,15 +120,20 @@ func runSimpleREPL(interpreter: inout Interpreter) {
     }
 }
 
-func redrawREPLLine(_ editor: REPLLineEditor) {
+func redrawREPLLine(
+    _ editor: REPLLineEditor, sidebar: REPLStackSidebar, interpreter: Interpreter
+) {
     writeOutput("\r\u{1B}[2K> ")
     writeOutput(editor.textBeforeCursor)
     writeOutput("\u{1B}7")
     writeOutput(editor.textAfterCursor)
     writeOutput("\u{1B}[K\u{1B}8")
+    sidebar.render(interpreter.stack)
 }
 
-func displayREPLResult(_ result: ExecutionResult, interpreter: inout Interpreter) {
+func displayREPLResult(
+    _ result: ExecutionResult, interpreter: inout Interpreter, includeInlineStack: Bool = true
+) {
     if !result.diagnostics.isEmpty {
         FileHandle.standardError.write(Data(result.diagnostics.utf8))
     }
@@ -134,7 +145,9 @@ func displayREPLResult(_ result: ExecutionResult, interpreter: inout Interpreter
         if case .string(let text) = value { return String(reflecting: text) }
         return value.description
     }
-    writeOutput("stack: [\(values.joined(separator: ", "))]\n")
+    if includeInlineStack {
+        writeOutput("stack: [\(values.joined(separator: ", "))]\n")
+    }
     if let error = result.error { writeError(error.description) }
 }
 

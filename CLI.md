@@ -58,6 +58,12 @@ single-line editing slice rather than being evaluated as multiple submissions.
 Redirected standard input continues to use the existing simple line-at-a-time
 fallback.
 
+On terminals at least 100 columns wide, the REPL shows the stack as a
+32-column sidebar. Entries are top-first and include their index, runtime type,
+and a truncated display value. A short terminal shows a `+N more` row for
+entries that do not fit. The sidebar is noninteractive and is redrawn after
+changes; the ordinary inline stack output returns on narrow terminals.
+
 A script or standard-input run starts with an empty stack and bindings and emits
 only explicitly produced output. Imports resolve relative to the executing file;
 REPL and standard-input imports resolve from the working directory.

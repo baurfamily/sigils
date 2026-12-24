@@ -1,0 +1,153 @@
+import Foundation
+import Sigils
+
+struct REPLTerminalSize: Equatable {
+    let columns: Int
+    let rows: Int
+}
+
+final class REPLStackSidebar {
+    static let minimumColumns = 100
+    static let width = 32
+
+    private let terminal: REPLTerminal
+    private var previousRegion: REPLTerminalSize?
+
+    init(terminal: REPLTerminal) {
+        self.terminal = terminal
+    }
+
+    var isVisible: Bool {
+        guard let size = terminal.size() else { return false }
+        return size.columns >= Self.minimumColumns && size.rows >= 4
+    }
+
+    func render(_ stack: [Value]) {
+        guard let size = terminal.size(),
+              size.columns >= Self.minimumColumns,
+              size.rows >= 4 else {
+            clear()
+            return
+        }
+
+        if previousRegion != size {
+            clear()
+            previousRegion = size
+        }
+
+        let panelHeight = min(size.rows, max(4, stack.count + 2))
+        let rows = sidebarRows(for: stack, height: panelHeight)
+        writeOutput("\u{1B}7")
+        for row in 0..<panelHeight {
+            position(row: row + 1, column: size.columns - Self.width + 1)
+            writeOutput(String(repeating: " ", count: Self.width))
+            position(row: row + 1, column: size.columns - Self.width + 1)
+            writeOutput(rows.indices.contains(row) ? rows[row] : " " + String(
+                repeating: " ", count: Self.width - 2
+            ))
+        }
+        writeOutput("\u{1B}8")
+    }
+
+    func clear() {
+        guard let size = previousRegion else { return }
+        previousRegion = nil
+        writeOutput("\u{1B}7")
+        for row in 1...size.rows {
+            position(row: row, column: max(1, size.columns - Self.width + 1))
+            writeOutput(String(repeating: " ", count: Self.width))
+        }
+        writeOutput("\u{1B}8")
+    }
+
+    private func sidebarRows(for stack: [Value], height: Int) -> [String] {
+        var rows = [
+            panelRow(" STACK  (\(stack.count))"),
+            panelRow(" #  TYPE       VALUE"),
+        ]
+        let values = Array(stack.reversed())
+        var available = max(0, height - rows.count)
+        if values.count > available {
+            available = max(0, available - 1)
+        }
+        for (index, value) in values.prefix(available).enumerated() {
+            rows.append(valueRow(index: index, value: value))
+        }
+        if values.count > available {
+            rows.append(panelRow(" +\(values.count - available) more"))
+        }
+        if stack.isEmpty {
+            rows.append(panelRow(" (empty)"))
+        }
+        return rows
+    }
+
+    private func valueRow(index: Int, value: Value) -> String {
+        let indexText = String(index)
+        let typeText = truncated(runtimeType(of: value), to: 9)
+        let valueText = truncated(displayText(for: value), to: 16)
+        return panelRow(
+            " \(indexText.padding(toLength: 2, withPad: " ", startingAt: 0)) "
+                + "\(typeText.padding(toLength: 9, withPad: " ", startingAt: 0)) "
+                + valueText
+        )
+    }
+
+    private func panelRow(_ content: String) -> String {
+        "|" + truncated(content, to: Self.width - 2).padding(
+            toLength: Self.width - 2, withPad: " ", startingAt: 0
+        ) + "|"
+    }
+
+    private func displayText(for value: Value) -> String {
+        let text: String
+        if case .string(let string) = value {
+            text = String(reflecting: string)
+        } else {
+            text = value.description
+        }
+        return String(
+            String.UnicodeScalarView(text.unicodeScalars.filter {
+                $0.value >= 0x20 && !(
+                    $0.value >= 0x7F && $0.value <= 0x9F
+                )
+            })
+        )
+    }
+
+    private func runtimeType(of value: Value) -> String {
+        switch value {
+        case .number: return "number"
+        case .string: return "string"
+        case .regex: return "regex"
+        case .null: return "null"
+        case .error: return "error"
+        case .function: return "function"
+        case .module: return "module"
+        case .boolean: return "boolean"
+        case .array: return "array"
+        case .tuple: return "tuple"
+        case .record: return "record"
+        case .type: return "type"
+        case .shape: return "shape"
+        case .errorType: return "error-type"
+        case .structType: return "struct-type"
+        case .structure(let structure): return structure.name
+        case .resource: return "resource"
+        case .fileHandle: return "file"
+        case .stdioHandle: return "stream"
+        case .boundary: return "boundary"
+        }
+    }
+
+    private func truncated(_ text: String, to length: Int) -> String {
+        let characters = Array(text)
+        guard characters.count > length else { return text }
+        guard length > 3 else { return String(characters.prefix(length)) }
+        return String(characters.prefix(length - 3)) + "..."
+    }
+
+    private func position(row: Int, column: Int) {
+        writeOutput("\u{1B}[\(row);\(column)H")
+    }
+}

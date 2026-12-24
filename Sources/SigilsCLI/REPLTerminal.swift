@@ -105,6 +105,29 @@ final class REPLTerminal {
         #endif
     }
 
+    func size() -> REPLTerminalSize? {
+        #if canImport(Darwin) || canImport(Glibc)
+        var size = winsize()
+        guard ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0,
+              size.ws_col > 0, size.ws_row > 0 else {
+            return nil
+        }
+        return REPLTerminalSize(columns: Int(size.ws_col), rows: Int(size.ws_row))
+        #elseif canImport(WinSDK)
+        var info = CONSOLE_SCREEN_BUFFER_INFO()
+        guard let output = GetStdHandle(STD_OUTPUT_HANDLE),
+              GetConsoleScreenBufferInfo(output, &info) != 0 else {
+            return nil
+        }
+        return REPLTerminalSize(
+            columns: Int(info.srWindow.Right - info.srWindow.Left + 1),
+            rows: Int(info.srWindow.Bottom - info.srWindow.Top + 1)
+        )
+        #else
+        return nil
+        #endif
+    }
+
     private func readEscapeSequence() -> REPLInput {
         guard let prefix = readByte() else { return .endOfInput }
         if prefix == 0x4F {

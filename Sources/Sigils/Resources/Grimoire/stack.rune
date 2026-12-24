@@ -23,9 +23,8 @@ usage:
 {:clearAll
   (*|
     |< <-
-    ## ->remaining
     ?| ->hasBoundary
-    ?[[remaining > 0] || hasBoundary]
+    ?[[## > 0] || hasBoundary]
   )
 }
 
@@ -34,15 +33,13 @@ usage:
 }
 
 {:duplicate
-  # ->count
-  (? [count == 0] !requireOne)
-  (? [count > 0] ?@0)
+  (? [# == 0] !requireOne)
+  (? [# > 0] ?@0)
 }
 
 {:swap
-  # ->count
-  (? [count < 2] !requireTwo)
-  (? [count >= 2] @1)
+  (? [# < 2] !requireTwo)
+  (? [# >= 2] @1)
 }
 
 {:reverse
@@ -54,9 +51,8 @@ usage:
 }
 
 {:peek
-  # ->count
-  (? [count == 0] "<empty stack>" !print)
-  (? [count > 0] ?@0 !toString stdio://out !print)
+  (? [# == 0] "<empty stack>" !print)
+  (? [# > 0] ?@0 !toString stdio://out !print)
 }
 
 {:print

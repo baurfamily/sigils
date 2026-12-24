@@ -240,9 +240,8 @@ movement:
 {:clearAll
   (*|
     |< <-
-    ## ->remaining
     ?| ->hasBoundary
-    ?[[remaining > 0] || hasBoundary]
+    ?[[## > 0] || hasBoundary]
   )
 }
 ```
@@ -263,8 +262,7 @@ For example, double every value in one active segment:
 | 1 2 3
 | |< ->results
 (*|
-  # ->remaining
-  ?[remaining > 0]
+  ?[# > 0]
   ->value
   results value 2 * !collections:prepend ->results
 )
@@ -284,8 +282,7 @@ The same pattern can zip adjacent stack values into tuples:
 | 1 "a" 2 "b" 3 "c"
 | |< ->pairs
 (*|
-  # ->remaining
-  ?[remaining > 0]
+  ?[# >= 2]
   ->right ->left
   pairs left right , !collections:prepend ->pairs
 )

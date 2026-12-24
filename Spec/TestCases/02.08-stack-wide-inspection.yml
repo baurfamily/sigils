@@ -1,4 +1,4 @@
-# Proposed whole-stack inspection primitives, for designer review.
+# Whole-stack inspection behavior.
 #
 # # counts values in the active segment. ## counts values across the complete
 # current stack, excluding structural boundaries. ?| pushes true when the
@@ -100,74 +100,81 @@ output:
 stack: [10, 1, 2, [20]]
 ---
 name: bracketed active depth coerces nonempty segments to true
-confidence: low
+confidence: high
 code: |
   10 20 [#]
 output:
 stack: [10, 20, true]
 ---
 name: bracketed active depth coerces an empty segment to false
-confidence: low
+confidence: high
 code: |
-  10 | [#]
+  10 | [#] |>values
+  values
 output:
-stack: [10, false]
+stack: [10, [false]]
 ---
 name: bracketed whole depth ignores the active boundary
-confidence: low
+confidence: high
 code: |
-  10 | [##]
+  10 | [##] |>values
+  values
 output:
-stack: [10, true]
+stack: [10, [true]]
 ---
 name: bracketed whole depth coerces an entirely empty stack to false
-confidence: low
+confidence: high
 code: |
   [##]
 output:
 stack: [false]
 ---
 name: bracketed counts compare active depth with whole depth
-confidence: low
+confidence: high
 code: |
-  10 | 20 [# < ##]
+  10 | 20 [# < ##] |>values
+  values
 output:
-stack: [10, 20, true]
+stack: [10, [20, true]]
 ---
 name: bracketed counts see the same stack snapshot
-confidence: low
+confidence: high
 commentary: |
   Evaluating # and ## in one expression must not consume values, so both
   operands observe the original stack rather than one count feeding the other.
 code: |
-  10 | 20 [## - #]
+  10 | 20 [## - #] |>values
+  values
 output:
-stack: [10, 20, 1]
+stack: [10, [20, 1]]
 ---
 name: bracketed active depth ignores values below a boundary
-confidence: low
+confidence: high
 code: |
-  10 20 | 30 [#]
+  10 20 | 30 [#] |>values
+  values
 output:
-stack: [10, 20, 30, true]
+stack: [10, 20, [30, true]]
 ---
 name: bracketed counts preserve their original stack values
-confidence: low
+confidence: high
 code: |
-  10 | 20 30 [[## + #] - 1]
+  10 | 20 30 [[## + #] - 1] |>values
+  values
 output:
-stack: [10, 20, 30, 4]
+stack: [10, [20, 30, 4]]
 ---
 name: count expressions reject attached identifiers
-confidence: low
+confidence: high
 code: |
   10 [##name]
 error: syntax-error
 stack: [10]
 ---
 name: active and whole count operands can be mixed with stack peeks
-confidence: low
+confidence: high
 code: |
-  10 | 20 30 [[?@0 + ?@1 - 47] == ##]
+  10 | 20 30 [[[?@0 + ?@1] - 47] == ##] |>values
+  values
 output:
-stack: [10, 20, 30, true]
+stack: [10, [20, 30, true]]

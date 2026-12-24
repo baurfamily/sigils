@@ -20,6 +20,8 @@ change meaning when separated or combined.
 | `^` | `"hello"^` | expose/raise a value into its sequence components |
 | `^@` | `"hello"^@1`, `record^@"name"` | select a sequence position or record key |
 | `#` | `1 2 3 #`, `#items`, `#"hello"` | count a stack segment, composite value, or string |
+| `##` | `99 | 1 2 ##` | count values across the complete stack, excluding boundaries |
+| `?|` | `99 | ?|` | ask whether the current top is immediately at a boundary |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `#<()` | `#<(name:string)` | construct a reusable record shape |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
@@ -52,9 +54,11 @@ change meaning when separated or combined.
 | `$type%handler` | `$lookup-failure%recover` | register a lexical error handler |
 | `$*` on a call | `work$*recoverAny` | attach catch-all recovery to one invocation |
 | `[]` | `[x < 5]` | isolated infix expression or boolean coercion |
+| `[#]` | `[#]`, `[# < ##]` | use segment and whole-stack counts as expression operands |
 | `(?` | `(? condition ... )` | conditional question |
 | `()` | <code>(body)&gt;&#124;</code> | collection loop |
 | `(*` | `(* body)` | repetition loop |
+| `(*|` | `(*| body)` | repetition on the caller's live/shared stack |
 | `?[]` | `?[count < 10]` | loop continuation test |
 | `;` | `(seed; body)>1`, `{#Pet<#(name:string); ...}` | separate a loop initializer or struct seed from its body |
 | `&&` | `[a && b]` | logical and |

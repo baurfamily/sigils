@@ -4,8 +4,7 @@
 | 1 2 3
 | |< ->results
 (*|
-  # ->remaining
-  ?[remaining > 0]
+  ?[# > 0]
   ->value
   results value 2 * !collections:prepend ->results
 )

@@ -47,6 +47,13 @@ boundary. It is false when a value sits above the boundary:
 ```
 
 These queries push their result without consuming existing stack values.
+The counts are also available as operands inside bracketed expressions:
+
+```sigils
+[#]          // true when the active segment has values
+[##]         // true when the complete stack has values
+[# < ##]     // values exist below the active segment
+```
 
 Whitespace separates values and instructions. A space, newline, or indentation
 does not itself create an operation or scope boundary, but some syntax must

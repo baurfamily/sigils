@@ -3259,6 +3259,15 @@ fileprivate struct Parser: Sendable {
             expression = try bracketedExpression(depth: depth)
         } else if characters[position] == "(" {
             expression = try tupleExpression(depth: depth)
+        } else if characters[position] == "#", allowStackPeek,
+                  (position + 1 == characters.count
+                    || characters[position + 1].isWhitespace
+                    || characters[position + 1] == "#"
+                    || characters[position + 1] == "]"
+                    || "+-*/%<>=&".contains(characters[position + 1])) {
+            let wholeStack = position + 1 < characters.count && characters[position + 1] == "#"
+            position += wholeStack ? 2 : 1
+            expression = .stackCount(wholeStack, start)
         } else if characters[position] == "#" {
             expression = position + 1 < characters.count && characters[position + 1] == "<"
                 ? .literal(.shape(try shapeLiteral(depth: depth)), start)
@@ -3567,6 +3576,12 @@ fileprivate struct Parser: Sendable {
             )
             if consuming { evaluation.consumedPositions.insert(position) }
             return evaluation.values[position]
+        case .stackCount(let wholeStack, let start):
+            instructionStart = start
+            let count = wholeStack
+                ? evaluation.values.count { $0 != .boundary }
+                : evaluation.values.count - evaluation.segmentStart
+            return .number(Double(count))
         case .pop(let start):
             instructionStart = start
             let position = evaluation.values.count - 1 - evaluation.popCount
@@ -3654,7 +3669,7 @@ fileprivate struct Parser: Sendable {
         _ expression: ParsedExpression, stack: inout Bool, pop: inout Bool
     ) {
         switch expression {
-        case .stack:
+        case .stack, .stackCount:
             stack = true
         case .pop:
             pop = true

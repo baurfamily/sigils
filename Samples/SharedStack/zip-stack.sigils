@@ -4,8 +4,7 @@
 | 1 "a" 2 "b" 3 "c"
 | |< ->pairs
 (*|
-  # ->remaining
-  ?[remaining > 0]
+  ?[# >= 2]
   ->right ->left
   pairs left right , !collections:prepend ->pairs
 )

@@ -101,8 +101,7 @@ code: |
   | 1 2 3
   | |< ->results
   (*|
-    # ->remaining
-    ?[remaining > 0]
+    ?[# > 0]
     ->value
     results value 2 * !collections:prepend ->results
   )
@@ -118,8 +117,7 @@ code: |
   | 1 "a" 2 "b" 3 "c"
   | |< ->pairs
   (*|
-    # ->remaining
-    ?[remaining > 0]
+    ?[# > 0]
     ->right ->left
     pairs left right , !collections:prepend ->pairs
   )
@@ -152,9 +150,8 @@ code: |
   {clearAll
     (*|
       |< <-
-      ## ->remaining
       ?| ->hasBoundary
-      ?[[remaining > 0] || hasBoundary]
+      ?[[## > 0] || hasBoundary]
     )
   }
   10 | | 20 | 30 40
@@ -168,9 +165,8 @@ code: |
   {clearAll
     (*|
       |< <-
-      ## ->remaining
       ?| ->hasBoundary
-      ?[[remaining > 0] || hasBoundary]
+      ?[[## > 0] || hasBoundary]
     )
   }
   !clearAll
@@ -183,9 +179,8 @@ code: |
   {clearAll
     (*|
       |< <-
-      ## ->remaining
       ?| ->hasBoundary
-      ?[[remaining > 0] || hasBoundary]
+      ?[[## > 0] || hasBoundary]
     )
   }
   42 ->answer

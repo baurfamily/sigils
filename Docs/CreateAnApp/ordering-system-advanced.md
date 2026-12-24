@@ -10,7 +10,8 @@ tutorial's application is working:
 - statistics are calculated from the aggregate;
 - the menu uses numbered tuple choices.
 
-The goal now is to evolve that project into the current
+The goal now is to evolve the preserved
+[`OrderingSystemTutorial1`](../../Samples/OrderingSystemTutorial1) endpoint into the current
 [`Samples/OrderingSystem`](../../Samples/OrderingSystem): a more tolerant
 parser, a self-maintaining aggregate, overloaded lookup methods, partial
 customer matching, order creation, and a record-based menu.

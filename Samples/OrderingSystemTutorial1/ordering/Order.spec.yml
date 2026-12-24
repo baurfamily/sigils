@@ -1,0 +1,33 @@
+name: Order parses and hydrates a real order line
+confidence: medium
+project: true
+code: |
+  &Order
+
+  "ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101"
+    !Order:parse ->order
+  order.number !print
+  order.cents !print
+  order !summary !print
+output: |
+  1042
+  1847
+  #1042 | Ada Lovelace | $18.47 | Seattle, WA 98101
+stack: []
+---
+name: Order methods compare state and city fields
+confidence: medium
+project: true
+code: |
+  &Order
+
+  "ORD-1042 | Ada Lovelace | 1847 | Seattle | WA | 98101"
+    !Order:parse ->order
+  order !inState#(wanted: "WA") !print
+  order !inState#(wanted: "OR") !print
+  order !inCity#(wanted: "Seattle") !print
+output: |
+  .true
+  .false
+  .true
+stack: []

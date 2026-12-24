@@ -16,6 +16,97 @@ The goal now is to evolve the preserved
 parser, a self-maintaining aggregate, overloaded lookup methods, partial
 customer matching, order creation, and a record-based menu.
 
+Before reading the implementation, use the project brief below as a design
+exercise. Sketch how the existing application could satisfy it, including the
+types, state boundaries, parser behavior, and failure cases you would introduce.
+There is more than one valid design. The walkthrough that follows is one way
+to implement the brief.
+
+## Project brief: make the ordering tool useful in daily operation
+
+### Business context
+
+The first version proves that an order file can be parsed, searched, and
+summarized. The next version is intended for a person repeatedly using the
+tool during an operating day. They should be able to find orders in the same
+ways they describe them, add a new order without editing the source file, and
+continue after a harmlessly malformed input line.
+
+### User outcomes
+
+The evolved application should let an operator:
+
+1. choose actions with memorable letters rather than menu numbers;
+2. find all orders from a state;
+3. find orders whose customer name contains an entered fragment;
+4. find one order by its order number;
+5. view aggregate order statistics;
+6. add a new order from a comma-separated prompt;
+7. return to the menu after a completed action or invalid menu choice;
+8. quit cleanly.
+
+### Behavior requirements
+
+- Existing order lines continue to parse in their current pipe-delimited
+  format.
+- The hand-entered format intentionally omits the order number.
+- Newly created orders receive a number that does not collide with an existing
+  order.
+- A malformed line in an input file should be skipped without preventing valid
+  later lines from loading.
+- Customer search should be case-insensitive and accept a partial name.
+- State, customer, and ID lookup should feel like variants of one lookup
+  operation without forcing callers to know unrelated implementation details.
+- Filtered collections should remain ordered by order number.
+- The application should preserve its updated in-memory collection when the
+  operator returns from the add-order action to another menu action.
+- Empty lookup results should be understandable to the user.
+- Printed `Orders` values should have useful application-specific formatting,
+  while ordinary values retain normal display behavior.
+
+### Design questions
+
+Before continuing, consider:
+
+- Which responsibilities belong to one `Order`, and which belong to the
+  `Orders` collection?
+- Where should sorting live so every constructed collection preserves it?
+- Where should the next-order-number policy live?
+- How can one line's parsing failure be recovered without hiding failures in
+  the converter or constructor?
+- Should menu entries be searched or addressed directly?
+- How should lookup methods express the difference between state, customer,
+  and ID input?
+- When user input becomes a regex pattern, should metacharacters be treated as
+  syntax or literal text?
+- How should the parser support both the file format and the hand-entry format
+  without copying the whole parser?
+- What state must be visible to menu callbacks, and what state should remain
+  private to a rune or method?
+
+### Acceptance scenarios
+
+A completed design should support at least these flows:
+
+```text
+s, OR, q                         -> the two Oregon orders
+u, lov, q                        -> Ada Lovelace's order
+i, 1042, q                       -> order #1042
+t, q                             -> totals and averages for the loaded file
+n, Ada Test,1234,Testville,TX,75001, t, q
+                                 -> statistics include the new order
+```
+
+It should also accept a file containing header and footer text, skip those
+lines, and continue loading valid `ORD-...` records.
+
+## One implementation
+
+The following walkthrough demonstrates one coherent implementation of that
+brief. Some decisions—such as using records for menu dispatch, seeds for
+invariants, and overloaded methods for lookup—could be replaced by other valid
+designs.
+
 Use the existing project. Keep each change small, run the app or its specs,
 and proceed only when the new behavior is visible.
 

@@ -5,7 +5,9 @@
 # current top position is immediately at a stack boundary, otherwise false.
 # In other words, it is true when the active segment is empty and has an
 # enclosing boundary. Both operations append one query result without consuming
-# existing values or moving a boundary.
+# existing values or moving a boundary. Inside bracketed expressions, # and ##
+# are non-consuming numeric operands and use the same original stack snapshot
+# as ?@index stack peeks.
 ---
 name: whole stack count includes enclosing segment values
 confidence: high
@@ -96,3 +98,76 @@ code: |
   active whole values
 output:
 stack: [10, 1, 2, [20]]
+---
+name: bracketed active depth coerces nonempty segments to true
+confidence: low
+code: |
+  10 20 [#]
+output:
+stack: [10, 20, true]
+---
+name: bracketed active depth coerces an empty segment to false
+confidence: low
+code: |
+  10 | [#]
+output:
+stack: [10, false]
+---
+name: bracketed whole depth ignores the active boundary
+confidence: low
+code: |
+  10 | [##]
+output:
+stack: [10, true]
+---
+name: bracketed whole depth coerces an entirely empty stack to false
+confidence: low
+code: |
+  [##]
+output:
+stack: [false]
+---
+name: bracketed counts compare active depth with whole depth
+confidence: low
+code: |
+  10 | 20 [# < ##]
+output:
+stack: [10, 20, true]
+---
+name: bracketed counts see the same stack snapshot
+confidence: low
+commentary: |
+  Evaluating # and ## in one expression must not consume values, so both
+  operands observe the original stack rather than one count feeding the other.
+code: |
+  10 | 20 [## - #]
+output:
+stack: [10, 20, 1]
+---
+name: bracketed active depth ignores values below a boundary
+confidence: low
+code: |
+  10 20 | 30 [#]
+output:
+stack: [10, 20, 30, true]
+---
+name: bracketed counts preserve their original stack values
+confidence: low
+code: |
+  10 | 20 30 [[## + #] - 1]
+output:
+stack: [10, 20, 30, 4]
+---
+name: count expressions reject attached identifiers
+confidence: low
+code: |
+  10 [##name]
+error: syntax-error
+stack: [10]
+---
+name: active and whole count operands can be mixed with stack peeks
+confidence: low
+code: |
+  10 | 20 30 [[?@0 + ?@1 - 47] == ##]
+output:
+stack: [10, 20, 30, true]

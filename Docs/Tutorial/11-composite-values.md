@@ -104,6 +104,23 @@ optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
 
+**Gotcha: optional does not mean defaulted.** `~prefix:string` permits the input
+key to be omitted. It does not choose a value for the missing key. A record
+hydration may therefore leave an optional field absent, but a function or
+method option must be initialized before the function runs. Omitting
+`~prefix:string` from a call therefore raises `initialization-error`.
+
+Give the option an explicit default when omission should succeed:
+
+```sigils
+{:report#(prefix:string~"")<0
+  (? [prefix] prefix !print)
+}>0
+```
+
+`!report` now uses the empty string. With `~prefix:string` alone, no implicit
+default—including `.null`—is supplied.
+
 An individual shape field can compose an input fallback, converter, converter
 result fallback, and policy-wide error recovery:
 

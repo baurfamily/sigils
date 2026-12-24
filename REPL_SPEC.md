@@ -241,7 +241,9 @@ The automated suite covers:
 - output and diagnostics retain the current stream and ordering;
 - a Unix pseudo-terminal can enter, edit, navigate history, and exit;
 - terminal settings are restored after a pseudo-terminal session;
-- Windows console compilation is preserved by conditional platform code.
+- Windows console compilation is preserved by conditional platform code;
+  interactive Windows behavior remains a manual acceptance requirement until
+  CI can provide a Windows PTY.
 - a completed multiline submission is evaluated once;
 - multiline diagnostics retain joined source line numbers.
 

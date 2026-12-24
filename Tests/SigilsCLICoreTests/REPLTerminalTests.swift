@@ -1,5 +1,9 @@
+#if canImport(Darwin) || canImport(Glibc)
 #if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 import Testing
 
@@ -7,13 +11,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "\(executable) repl; stty -a",
-    ]
+    process.arguments = scriptArguments(command: "\(executable) repl; stty -a")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -95,13 +93,7 @@ import Testing
     func run(input: Data) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-        process.arguments = [
-            "-q",
-            "/dev/null",
-            "/bin/sh",
-            "-c",
-            "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl",
-        ]
+        process.arguments = scriptArguments(command: "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl")
         let standardInput = Pipe()
         let standardOutput = Pipe()
         process.standardInput = standardInput
@@ -136,10 +128,7 @@ import Testing
     func run(_ arguments: String, input: String = "") throws -> (String, String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-        process.arguments = [
-            "-q", "/dev/null", "/bin/sh", "-c",
-            "stty rows 12 cols 120; \(environment) \(executable) \(arguments)",
-        ]
+        process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(environment) \(executable) \(arguments)")
         let standardInput = Pipe()
         let standardOutput = Pipe()
         let standardError = Pipe()
@@ -190,10 +179,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: state) }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q", "/dev/null", "/bin/sh", "-c",
-        "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; env SIGILS_STATE_DIR=\(state.path) \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -223,13 +209,9 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(
+        command: "stty rows 12 cols 120; \(executable) repl"
+    )
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -261,13 +243,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -295,13 +271,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -330,13 +300,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -363,13 +327,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -400,13 +358,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 6 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 6 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -435,13 +387,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -472,13 +418,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; env -u NO_COLOR -u CLICOLOR FORCE_COLOR=1 TERM=xterm-256color \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; env -u NO_COLOR -u CLICOLOR FORCE_COLOR=1 TERM=xterm-256color \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -509,13 +449,7 @@ import Testing
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    process.arguments = [
-        "-q",
-        "/dev/null",
-        "/bin/sh",
-        "-c",
-        "stty rows 12 cols 120; env NO_COLOR=1 FORCE_COLOR=1 TERM=xterm-256color \(executable) repl",
-    ]
+    process.arguments = scriptArguments(command: "stty rows 12 cols 120; env NO_COLOR=1 FORCE_COLOR=1 TERM=xterm-256color \(executable) repl")
     let standardInput = Pipe()
     let standardOutput = Pipe()
     process.standardInput = standardInput
@@ -545,6 +479,14 @@ private func repositoryRoot() throws -> URL {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .deletingLastPathComponent()
+}
+
+private func scriptArguments(command: String) -> [String] {
+    #if canImport(Darwin)
+    return ["-q", "/dev/null", "/bin/sh", "-c", command]
+    #else
+    return ["-q", "/dev/null", "-c", command]
+    #endif
 }
 
 private func runSessionCommand(

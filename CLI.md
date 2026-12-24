@@ -8,6 +8,9 @@ swift build
 bin/sigils repl
 ```
 
+CI exercises the full package and interactive PTY REPL tests on macOS and
+Linux. Windows terminal behavior is still manual acceptance.
+
 ## Commands
 
 | Command | Purpose |

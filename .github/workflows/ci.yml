@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  sigils:
+    name: Sigils (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test --filter 'REPLLineEditorTests|REPLTerminalTests|SourceCompletenessTests|SessionSnapshotTests|CLIVersionTests|SpecRunnerTests'
+      - name: Specs
+        run: bin/sigils spec
+
+  studio:
+    name: Sigils Studio
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+      - name: Build Studio
+        run: swift build
+        working-directory: Apps/SigilsStudio
+
+  windows-build:
+    name: Windows compile check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+      - name: Build
+        run: swift build

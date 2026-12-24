@@ -36,33 +36,50 @@ continue after a harmlessly malformed input line.
 
 The evolved application should let an operator:
 
-1. choose actions with memorable letters rather than menu numbers;
-2. find all orders from a state;
-3. find orders whose customer name contains an entered fragment;
-4. find one order by its order number;
-5. view aggregate order statistics;
-6. add a new order from a comma-separated prompt;
-7. return to the menu after a completed action or invalid menu choice;
-8. quit cleanly.
+- **O1:** choose actions with memorable letters rather than menu numbers;
+- **O2:** find all orders from a state;
+- **O3:** find orders whose customer name contains an entered fragment;
+- **O4:** find one order by its order number;
+- **O5:** view aggregate order statistics;
+- **O6:** add a new order from a comma-separated prompt;
+- **O7:** return to the menu after a completed action or invalid menu choice;
+- **O8:** quit cleanly.
 
 ### Behavior requirements
 
-- Existing order lines continue to parse in their current pipe-delimited
+- **R1:** Existing order lines continue to parse in their current pipe-delimited
   format.
-- The hand-entered format intentionally omits the order number.
-- Newly created orders receive a number that does not collide with an existing
+- **R2:** The hand-entered format intentionally omits the order number.
+- **R3:** Newly created orders receive a number that does not collide with an existing
   order.
-- A malformed line in an input file should be skipped without preventing valid
+- **R4:** A malformed line in an input file should be skipped without preventing valid
   later lines from loading.
-- Customer search should be case-insensitive and accept a partial name.
-- State, customer, and ID lookup should feel like variants of one lookup
+- **R5:** Customer search should be case-insensitive and accept a partial name.
+- **R6:** State, customer, and ID lookup should feel like variants of one lookup
   operation without forcing callers to know unrelated implementation details.
-- Filtered collections should remain ordered by order number.
-- The application should preserve its updated in-memory collection when the
+- **R7:** Filtered collections should remain ordered by order number.
+- **R8:** The application should preserve its updated in-memory collection when the
   operator returns from the add-order action to another menu action.
-- Empty lookup results should be understandable to the user.
-- Printed `Orders` values should have useful application-specific formatting,
+- **R9:** Empty lookup results should be understandable to the user.
+- **R10:** Printed `Orders` values should have useful application-specific formatting,
   while ordinary values retain normal display behavior.
+
+### Requirement guide
+
+| Topic | Outcomes / requirements | Tutorial steps |
+| --- | --- | --- |
+| Letter-keyed menu and retry behavior | O1, O7, O8 | Step 1, Step 12 |
+| Application state across callbacks | O6, R8 | Step 2, Step 11 |
+| Tolerant parsing of malformed lines | R1, R4 | Step 3 |
+| Swappable input formats | R1, R2 | Step 4, Step 11 |
+| Collection sorting invariant | R7 | Step 5 |
+| New order number policy | R2, R3 | Step 6, Step 11 |
+| Shared lookup API with different input shapes | O2, O3, O4, R6 | Step 7, Step 9 |
+| Partial case-insensitive customer matching | O3, R5 | Step 8 |
+| ID option conversion | O4, R6 | Step 9 |
+| Empty and aggregate-specific display | R9, R10 | Step 10 |
+| Hand-entered order creation | O6, R2, R3, R8 | Step 11 |
+| Statistics | O5 | Step 12 |
 
 ### Design questions
 

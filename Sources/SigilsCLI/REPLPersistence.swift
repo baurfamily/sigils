@@ -1,5 +1,12 @@
 import Foundation
 import Sigils
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(WinSDK)
+import WinSDK
+#endif
 
 struct REPLPersistence {
     enum Failure: Error, CustomStringConvertible {
@@ -134,6 +141,18 @@ struct REPLPersistence {
             try FileManager.default.setAttributes(
                 [.posixPermissions: 0o600], ofItemAtPath: temporary.path
             )
+            #if canImport(Darwin) || canImport(Glibc)
+            let result = temporary.withUnsafeFileSystemRepresentation { source in
+                destination.withUnsafeFileSystemRepresentation { target in
+                    rename(source, target)
+                }
+            }
+            guard result == 0 else {
+                throw POSIXError(
+                    POSIXErrorCode(rawValue: errno) ?? .EIO
+                )
+            }
+            #else
             if FileManager.default.fileExists(atPath: destination.path) {
                 _ = try FileManager.default.replaceItemAt(
                     destination, withItemAt: temporary
@@ -141,6 +160,7 @@ struct REPLPersistence {
             } else {
                 try FileManager.default.moveItem(at: temporary, to: destination)
             }
+            #endif
         } catch {
             if FileManager.default.fileExists(atPath: temporary.path) {
                 try? FileManager.default.removeItem(at: temporary)

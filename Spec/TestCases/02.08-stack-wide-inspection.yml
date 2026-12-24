@@ -8,7 +8,7 @@
 # existing values or moving a boundary.
 ---
 name: whole stack count includes enclosing segment values
-confidence: low
+confidence: high
 code: |
   99 | 1 2 ## ->total
   |>values
@@ -17,7 +17,7 @@ output:
 stack: [99, 3, [1, 2]]
 ---
 name: whole stack count excludes structural boundaries
-confidence: low
+confidence: high
 code: |
   10 | | 20 ## ->total
   |>top
@@ -27,14 +27,14 @@ output:
 stack: [10, [[20]], 2]
 ---
 name: whole stack count reports zero on an empty stack
-confidence: low
+confidence: high
 code: |
   ##
 output:
 stack: [0]
 ---
 name: whole stack count reports values below an empty active segment
-confidence: low
+confidence: high
 code: |
   10 | ## ->total
   |>values
@@ -43,7 +43,7 @@ output:
 stack: [10, 1, []]
 ---
 name: boundary query reports true at an active boundary
-confidence: low
+confidence: high
 code: |
   10 | ?| ->present
   |>values
@@ -52,14 +52,14 @@ output:
 stack: [10, true, []]
 ---
 name: boundary query reports false at the stack bottom
-confidence: low
+confidence: high
 code: |
   10 ?|
 output:
 stack: [10, false]
 ---
 name: boundary query reports false when a value sits above a boundary
-confidence: low
+confidence: high
 code: |
   | 10 ?| ->present
   |>values
@@ -68,14 +68,14 @@ output:
 stack: [false, [10]]
 ---
 name: boundary query reports false on an entirely empty stack
-confidence: low
+confidence: high
 code: |
   ?|
 output:
 stack: [false]
 ---
 name: boundary query observes boundaries after the nearer segment is consumed
-confidence: low
+confidence: high
 code: |
   10 | | ?| ->near
   |< ->first
@@ -86,7 +86,7 @@ output:
 stack: [10, [], [], true, true]
 ---
 name: active and whole counts can be compared without clearing bindings
-confidence: low
+confidence: high
 code: |
   10 | 20 ##
   ->whole

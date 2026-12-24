@@ -673,6 +673,7 @@ fileprivate struct LoopConfiguration {
     let end: Int
     let separator: Int?
     let repeating: Bool
+    let sharedStack: Bool
     let label: String?
     let batchSize: Int
     let returns: FunctionValue.FunctionOutputs
@@ -881,6 +882,9 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
+            } else if position < characters.count, characters[position] == "|" {
+                position += 1
+                stack.append(.boolean(stack.values.last == .boundary))
             } else if position < characters.count, characters[position] == "@" {
                 try accessStack(consuming: false)
             } else if position + 1 < characters.count,
@@ -2206,7 +2210,10 @@ fileprivate struct Parser: Sendable {
     mutating func cardinality() throws(LanguageError) {
         position += 1
         let count: Int
-        if position < characters.count {
+        if position < characters.count, characters[position] == "#" {
+            position += 1
+            count = stack.values.count { $0 != .boundary }
+        } else if position < characters.count {
             if position + 1 < characters.count,
                characters[position] == "#", characters[position + 1] == "(" {
                 throw error("Count and record construction require separate instructions")
@@ -3444,6 +3451,7 @@ fileprivate struct Parser: Sendable {
             } else if delimiterDepth == 0 {
                 if character == "," { return true }
                 if character == "<", cursor + 1 < end, characters[cursor + 1] == "-" {
+                    if cursor + 2 < end, isDigit(characters[cursor + 2]) { return false }
                     cursor += 2
                     continue
                 }
@@ -3862,6 +3870,8 @@ fileprivate struct Parser: Sendable {
         position += 1
         let repeating = position < end && characters[position] == "*"
         if repeating { position += 1 }
+        let sharedStack = repeating && position < end && characters[position] == "|"
+        if sharedStack { position += 1 }
         guard !segmentInput || !repeating else {
             throw error("Repetition loops do not select a collection source")
         }
@@ -3907,9 +3917,15 @@ fileprivate struct Parser: Sendable {
                 cursor += 1
             }
         }
+        guard !sharedStack || separator == nil else {
+            throw error("Shared-stack repetition does not accept initialization", code: .syntaxError)
+        }
         position = end + 1
         var returns: FunctionValue.FunctionOutputs = .shared
         if position < characters.count, characters[position] == ">" {
+            guard !sharedStack else {
+                throw error("Shared-stack repetition does not declare outputs", code: .syntaxError)
+            }
             position += 1
             if position < characters.count, characters[position] == "|" {
                 position += 1
@@ -3933,13 +3949,18 @@ fileprivate struct Parser: Sendable {
         }
         return LoopConfiguration(
             savedStart: savedStart, finish: finish, start: start, end: end, separator: separator,
-            repeating: repeating, label: label, batchSize: batchSize, returns: returns, source: source
+            repeating: repeating, sharedStack: sharedStack, label: label, batchSize: batchSize,
+            returns: returns, source: source
         )
     }
 
     mutating func executeLoop(
         _ configuration: LoopConfiguration, segmentInput: Bool, output: inout String
     ) throws(LanguageError) {
+        if configuration.sharedStack {
+            try executeSharedStackLoop(configuration, output: &output)
+            return
+        }
         var child = Parser(
             body: FunctionBody(
                 characters: characters, locations: locations, base: importBase
@@ -3986,6 +4007,32 @@ fileprivate struct Parser: Sendable {
         } else {
             try returnValues(child.stack, outputs: configuration.returns, segmentOutput: segmentInput)
         }
+    }
+
+    mutating func executeSharedStackLoop(
+        _ configuration: LoopConfiguration, output: inout String
+    ) throws(LanguageError) {
+        loops.append(LoopFrame(label: configuration.label, repeating: true))
+        controlDepth += 1
+        let frame = loops.count - 1
+        defer {
+            loops.removeLast()
+            controlDepth -= 1
+            position = configuration.finish
+            instructionStart = configuration.savedStart
+        }
+        while true {
+            if context.standardIO.isInputCancelled?() == true {
+                throw error("Execution cancelled", code: .invalidContext)
+            }
+            try executeBody(configuration.start..<configuration.end, output: &output)
+            if let transfer = loopTransfer, transfer.target != frame {
+                return
+            }
+            if case .stop = loopTransfer { break }
+            loopTransfer = nil
+        }
+        loopTransfer = nil
     }
 
     // Keep batch parsing and slicing temporaries off the recursive loop execution frame.

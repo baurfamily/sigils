@@ -62,7 +62,7 @@ output:
 stack: [42]
 ---
 name: clearAll removes every value and boundary
-confidence: low
+confidence: high
 code: |
   &:stack
   10 | | 20 | 30 40 !stack:clearAll
@@ -70,7 +70,7 @@ output:
 stack:
 ---
 name: clearAll succeeds on an empty stack
-confidence: low
+confidence: high
 code: |
   &:stack
   !stack:clearAll
@@ -78,7 +78,7 @@ output:
 stack:
 ---
 name: clearAll preserves bindings
-confidence: low
+confidence: high
 code: |
   &:stack
   42 ->answer

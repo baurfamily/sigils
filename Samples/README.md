@@ -22,6 +22,7 @@ bin/sigils <path/to/sample>.sigils
   walkthrough
 - **RecordsAndStructs/** — reusable shapes, typed line items, route manifests,
   and a record-keyed service directory
+- **SharedStack/** — live-stack transformation examples using `(*|...)`
 - **StandardLibraries/** — compositions using the bundled collections and
   math libraries, including transforms, filters, reductions, and captured
   callback state

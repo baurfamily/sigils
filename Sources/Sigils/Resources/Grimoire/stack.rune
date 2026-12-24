@@ -20,6 +20,15 @@ usage:
   |< ->discarded
 }
 
+{:clearAll
+  (*|
+    |< <-
+    ## ->remaining
+    ?| ->hasBoundary
+    ?[[remaining > 0] || hasBoundary]
+  )
+}
+
 {:drop
   <-
 }

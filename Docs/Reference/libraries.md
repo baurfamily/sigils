@@ -51,6 +51,7 @@ available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 | Export | Contract |
 | --- | --- |
 | `clear` | discard the active stack segment and its boundary, if present |
+| `clearAll` | discard all values and boundaries from the complete stack |
 | `drop` | discard the top value |
 | `duplicate` | push a copy of the top value |
 | `swap` | exchange the top two values |
@@ -68,7 +69,8 @@ available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 
 The interactive REPL preloads `stack`, so programs entered there can use
 `!stack:*` without an explicit import. `clear` and `reverse` consume the active
-segment's boundary when one exists.
+segment's boundary when one exists. `clearAll` is implemented with whole-stack
+inspection and shared-stack repetition.
 
 ## `collections`
 

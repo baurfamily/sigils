@@ -1,0 +1,14 @@
+&:collections
+
+// Storage reads top-first, so each pair is named right then left.
+| 1 "a" 2 "b" 3 "c"
+| |< ->pairs
+(*|
+  # ->remaining
+  ?[remaining > 0]
+  ->right ->left
+  pairs left right , !collections:prepend ->pairs
+)
+|< <-
+
+pairs (->pair pair !toString !print)

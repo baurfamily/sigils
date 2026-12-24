@@ -13,7 +13,7 @@
 # segment operation such as |<.
 ---
 name: shared stack repetition mutates caller values directly
-confidence: low
+confidence: high
 code: |
   1 2
   (*|
@@ -24,7 +24,7 @@ output:
 stack: [1, 5]
 ---
 name: shared stack repetition performs a post-test at least once
-confidence: low
+confidence: high
 code: |
   1
   (*|
@@ -35,7 +35,7 @@ output:
 stack: [11]
 ---
 name: shared stack repetition supports bindings and repeated tests
-confidence: low
+confidence: high
 code: |
   0 ->step
   (*|
@@ -47,7 +47,7 @@ output:
 stack: [3]
 ---
 name: shared stack repetition supports labels and restart
-confidence: low
+confidence: high
 code: |
   0 ->step
   (*|:again
@@ -60,7 +60,7 @@ output:
 stack: [3]
 ---
 name: shared stack repetition can consume one live segment
-confidence: low
+confidence: high
 code: |
   99 | 1 2
   (*|
@@ -72,7 +72,7 @@ output:
 stack: [99]
 ---
 name: shared stack repetition can traverse boundaries with empty active segments
-confidence: low
+confidence: high
 code: |
   99 | |
   (*|
@@ -84,7 +84,7 @@ output:
 stack: [99]
 ---
 name: shared stack repetition does not add private carry values
-confidence: low
+confidence: high
 code: |
   99
   (*|
@@ -94,15 +94,49 @@ code: |
 output:
 stack: [99, 1]
 ---
+name: shared stack repetition can transform every value without recycling output
+confidence: high
+code: |
+  &:collections
+  | 1 2 3
+  | |< ->results
+  (*|
+    # ->remaining
+    ?[remaining > 0]
+    ->value
+    results value 2 * !collections:prepend ->results
+  )
+  |< <-
+  results <|
+output:
+stack: [2, 4, 6]
+---
+name: shared stack repetition can zip values into tuples
+confidence: high
+code: |
+  &:collections
+  | 1 "a" 2 "b" 3 "c"
+  | |< ->pairs
+  (*|
+    # ->remaining
+    ?[remaining > 0]
+    ->right ->left
+    pairs left right , !collections:prepend ->pairs
+  )
+  |< <-
+  pairs
+output:
+stack: [[{tuple: [1, a]}, {tuple: [2, b]}, {tuple: [3, c]}]]
+---
 name: shared stack repetition does not declare private return counts
-confidence: low
+confidence: high
 code: |
   (*| ?[.false])>1
 error: syntax-error
 stack:
 ---
 name: shared stack repetition preserves effects before a body failure
-confidence: low
+confidence: high
 code: |
   99
   (*|
@@ -113,7 +147,7 @@ error: unknown-function
 stack: [99, 1]
 ---
 name: stack clearAll can be implemented iteratively
-confidence: low
+confidence: high
 code: |
   {clearAll
     (*|
@@ -129,7 +163,7 @@ output:
 stack: []
 ---
 name: stack clearAll succeeds on an empty stack
-confidence: low
+confidence: high
 code: |
   {clearAll
     (*|
@@ -144,7 +178,7 @@ output:
 stack: []
 ---
 name: stack clearAll preserves bindings
-confidence: low
+confidence: high
 code: |
   {clearAll
     (*|

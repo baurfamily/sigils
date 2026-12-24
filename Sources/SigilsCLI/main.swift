@@ -415,7 +415,10 @@ func main() throws -> Bool {
         writeOutput(usage + "\n")
     case "--version":
         guard arguments.count == 1 else { throw CLIError(description: usage) }
-        writeOutput("Sigils \(SigilsVersion.current)\n")
+        writeOutput(
+            "Sigils language \(SigilsVersion.language)\n"
+                + "Sigils tooling \(SigilsVersion.tooling)\n"
+        )
     case "repl":
         switch arguments.count {
         case 1:

@@ -19,7 +19,7 @@ bin/sigils repl
 | `bin/sigils run -` | Explicit long form for standard-input execution |
 | `bin/sigils spec [paths ...]` | Run YAML behavior cases |
 | `bin/sigils runes [paths ...]` | Discover rune libraries and metadata |
-| `bin/sigils --version` | Print the language/tooling version |
+| `bin/sigils --version` | Print separate language and tooling versions |
 | `bin/sigils --help` | Print the command summary |
 
 Examples:

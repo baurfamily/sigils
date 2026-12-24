@@ -2,5 +2,6 @@ import Testing
 import Sigils
 
 @Test func languageVersionUsesTheCurrentRelease() {
-    #expect(SigilsVersion.current == "0.2.0")
+    #expect(SigilsVersion.language == "0.2.0")
+    #expect(SigilsVersion.tooling == "0.2.0")
 }

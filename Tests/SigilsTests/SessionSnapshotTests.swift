@@ -31,9 +31,22 @@ import Sigils
         Issue.record("Expected restored structured error")
         return
     }
+
     #expect(error.identifier == "argument-error")
     #expect(error.message == "invalid")
     #expect(error.context.fields[.string("count")] == .number(-1))
+}
+
+@Test func sessionSnapshotRejectsAStableButDifferentLanguageVersion() throws {
+    let data = try Interpreter().sessionSnapshotData()
+    var object = try #require(
+        JSONSerialization.jsonObject(with: data) as? [String: Any]
+    )
+    object["languageVersion"] = "999.0.0"
+    let incompatible = try JSONSerialization.data(withJSONObject: object)
+    #expect(throws: SessionSnapshotError.self) {
+        _ = try Interpreter(restoringSession: incompatible)
+    }
 }
 
 @Test func sessionSnapshotRejectsLiveResources() throws {

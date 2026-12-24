@@ -48,7 +48,7 @@ internal enum SessionSnapshotCodec {
         }
         let root: [String: Any] = [
             "format": formatVersion,
-            "languageVersion": formatVersion,
+            "languageVersion": SigilsVersion.current,
             "name": name as Any? ?? NSNull(),
             "importRoot": importRoot?.path as Any? ?? NSNull(),
             "sourceURL": sourceURL?.path as Any? ?? NSNull(),
@@ -88,7 +88,7 @@ internal enum SessionSnapshotCodec {
         catch { throw SessionSnapshotError.invalidSnapshot("Session JSON is invalid") }
         guard let root = object as? [String: Any],
               root["format"] as? Int == formatVersion,
-              root["languageVersion"] as? Int == formatVersion else {
+              root["languageVersion"] as? String == SigilsVersion.current else {
             throw SessionSnapshotError.invalidSnapshot("Unsupported session format")
         }
         let decoder = try Decoder(root)

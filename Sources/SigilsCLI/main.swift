@@ -394,6 +394,7 @@ Usage:
   sigils -                     Execute STDIN
   sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
   sigils runes [paths ...]      List runes below the current directory and Grimoire
+  sigils --version             Print the Sigils version
   sigils --help
 
 Without arguments, start a REPL on a terminal, otherwise execute STDIN.
@@ -412,6 +413,9 @@ func main() throws -> Bool {
     case "--help", "-h":
         guard arguments.count == 1 else { throw CLIError(description: usage) }
         writeOutput(usage + "\n")
+    case "--version":
+        guard arguments.count == 1 else { throw CLIError(description: usage) }
+        writeOutput("Sigils \(SigilsVersion.current)\n")
     case "repl":
         switch arguments.count {
         case 1:

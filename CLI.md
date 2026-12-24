@@ -63,6 +63,10 @@ On terminals at least 100 columns wide, the REPL shows the stack as a
 and a truncated display value. A short terminal shows a `+N more` row for
 entries that do not fit. The sidebar is noninteractive and is redrawn after
 changes; the ordinary inline stack output returns on narrow terminals.
+Interactive stack displays use ANSI colors matching Studio's semantic type
+hints when stdout supports color. Submitted command lines use matching syntax
+colors in the terminal transcript. Set `NO_COLOR=1` or `CLICOLOR=0` to disable
+them. Redirected output and saved history remain uncolored.
 
 A script or standard-input run starts with an empty stack and bindings and emits
 only explicitly produced output. Imports resolve relative to the executing file;

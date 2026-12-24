@@ -128,6 +128,24 @@ final class REPLTerminal {
         #endif
     }
 
+    func supportsColor() -> Bool {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["NO_COLOR"] == nil,
+              environment["CLICOLOR"] != "0" else {
+            return false
+        }
+        if environment["FORCE_COLOR"] != nil { return true }
+        if let term = environment["TERM"], term.lowercased() == "dumb" { return false }
+        #if canImport(Darwin) || canImport(Glibc)
+        return isatty(STDOUT_FILENO) != 0
+        #elseif canImport(WinSDK)
+        var mode: DWORD = 0
+        return GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) != 0
+        #else
+        return false
+        #endif
+    }
+
     private func readEscapeSequence() -> REPLInput {
         guard let prefix = readByte() else { return .endOfInput }
         if prefix == 0x4F {

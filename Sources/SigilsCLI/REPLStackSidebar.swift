@@ -12,6 +12,7 @@ final class REPLStackSidebar {
 
     private let terminal: REPLTerminal
     private var previousHeight: Int?
+    private var colorsEnabled: Bool { terminal.supportsColor() }
 
     init(terminal: REPLTerminal) {
         self.terminal = terminal
@@ -99,13 +100,25 @@ final class REPLStackSidebar {
 
     private func valueRow(index: Int, value: Value) -> String {
         let indexText = String(index)
-        let typeText = truncated(runtimeType(of: value), to: 9)
+        let kind = REPLStackDisplay.runtimeType(of: value)
+        let typeText = truncated(kind, to: 9)
         let valueText = truncated(displayText(for: value), to: 16)
-        return panelRow(
-            " \(indexText.padding(toLength: 2, withPad: " ", startingAt: 0)) "
-                + "\(typeText.padding(toLength: 9, withPad: " ", startingAt: 0)) "
-                + valueText
-        )
+        let prefix = " \(indexText.padding(toLength: 2, withPad: " ", startingAt: 0)) "
+        let plain = prefix
+            + typeText.padding(toLength: 9, withPad: " ", startingAt: 0)
+            + " " + valueText
+        let remainder = max(0, Self.width - 2 - Array(plain).count)
+        return "|" + prefix
+            + REPLStackDisplay.style(
+                typeText.padding(toLength: 9, withPad: " ", startingAt: 0),
+                kind: REPLStackDisplay.colorKind(of: value), enabled: colorsEnabled
+            )
+            + " "
+            + REPLStackDisplay.style(
+                valueText, kind: REPLStackDisplay.colorKind(of: value),
+                enabled: colorsEnabled
+            )
+            + String(repeating: " ", count: remainder) + "|"
     }
 
     private func panelRow(_ content: String) -> String {
@@ -130,7 +143,25 @@ final class REPLStackSidebar {
         )
     }
 
-    private func runtimeType(of value: Value) -> String {
+    private func truncated(_ text: String, to length: Int) -> String {
+        let characters = Array(text)
+        guard characters.count > length else { return text }
+        guard length > 3 else { return String(characters.prefix(length)) }
+        return String(characters.prefix(length - 3)) + "..."
+    }
+
+    private func positionRelativeToCursor(rowOffset: Int, column: Int) {
+        if rowOffset < 0 {
+            writeOutput("\u{1B}[\(-rowOffset)A")
+        } else if rowOffset > 0 {
+            writeOutput("\u{1B}[\(rowOffset)B")
+        }
+        writeOutput("\u{1B}[\(column)G")
+    }
+}
+
+enum REPLStackDisplay {
+    static func runtimeType(of value: Value) -> String {
         switch value {
         case .number: return "number"
         case .string: return "string"
@@ -155,19 +186,109 @@ final class REPLStackSidebar {
         }
     }
 
-    private func truncated(_ text: String, to length: Int) -> String {
-        let characters = Array(text)
-        guard characters.count > length else { return text }
-        guard length > 3 else { return String(characters.prefix(length)) }
-        return String(characters.prefix(length - 3)) + "..."
+    enum REPLSyntaxDisplay {
+        static func highlight(_ source: String, enabled: Bool) -> String {
+            guard enabled else { return source }
+            let characters = Array(source)
+            var result = ""
+            var cursor = 0
+            while cursor < characters.count {
+                let start = cursor
+                if characters[cursor] == "\"", cursor + 1 <= characters.count {
+                    cursor += 1
+                    var escaped = false
+                    while cursor < characters.count {
+                        let character = characters[cursor]
+                        cursor += 1
+                        if character == "\"", !escaped { break }
+                        if character == "\\", !escaped {
+                            escaped = true
+                        } else {
+                            escaped = false
+                        }
+                    }
+                    append(String(characters[start..<cursor]), code: 92, to: &result)
+                    continue
+                }
+                if characters[cursor] == "/", cursor + 1 < characters.count,
+                   characters[cursor + 1] == "/" {
+                    while cursor < characters.count { cursor += 1 }
+                    append(String(characters[start..<cursor]), code: 90, to: &result)
+                    continue
+                }
+                if isNumberStart(characters, at: cursor) {
+                    cursor += characters[cursor] == "-" ? 1 : 0
+                    while cursor < characters.count, characters[cursor].isNumber { cursor += 1 }
+                    if cursor + 1 < characters.count,
+                       characters[cursor] == ".", characters[cursor + 1].isNumber {
+                        cursor += 2
+                        while cursor < characters.count, characters[cursor].isNumber { cursor += 1 }
+                    }
+                    append(String(characters[start..<cursor]), code: 93, to: &result)
+                    continue
+                }
+                if characters[cursor].isLetter || characters[cursor] == "_" {
+                    cursor += 1
+                    while cursor < characters.count,
+                          characters[cursor].isLetter
+                            || characters[cursor].isNumber
+                            || characters[cursor] == "_" {
+                        cursor += 1
+                    }
+                    let token = String(characters[start..<cursor])
+                    let code = ["true", "false", "null", "self"].contains(token) ? 95 : 94
+                    append(token, code: code, to: &result)
+                    continue
+                }
+                if characters[cursor].isWhitespace {
+                    cursor += 1
+                    result.append(characters[start])
+                    continue
+                }
+                cursor += 1
+                append(String(characters[start..<cursor]), code: 95, to: &result)
+            }
+            return result
+        }
+
+        private static func isNumberStart(_ characters: [Character], at index: Int) -> Bool {
+            if characters[index].isNumber { return true }
+            return characters[index] == "-"
+                && index + 1 < characters.count
+                && characters[index + 1].isNumber
+        }
+
+        private static func append(_ text: String, code: Int, to output: inout String) {
+            output += "\u{1B}[\(code)m\(text)\u{1B}[0m"
+        }
     }
 
-    private func positionRelativeToCursor(rowOffset: Int, column: Int) {
-        if rowOffset < 0 {
-            writeOutput("\u{1B}[\(-rowOffset)A")
-        } else if rowOffset > 0 {
-            writeOutput("\u{1B}[\(rowOffset)B")
+    static func colorKind(of value: Value) -> String {
+        switch value {
+        case .structure: return "struct"
+        default: return runtimeType(of: value)
         }
-        writeOutput("\u{1B}[\(column)G")
+    }
+
+    static func highlightedCommand(_ source: String, enabled: Bool) -> String {
+        REPLSyntaxDisplay.highlight(source, enabled: enabled)
+    }
+
+    static func style(_ text: String, kind: String, enabled: Bool) -> String {
+        guard enabled, let code = ansiCode(for: kind) else { return text }
+        return "\u{1B}[\(code)m\(text)\u{1B}[0m"
+    }
+
+    private static func ansiCode(for kind: String) -> Int? {
+        switch kind {
+        case "string": return 92
+        case "number", "boolean": return 93
+        case "null", "keyword", "operator": return 95
+        case "function": return 94
+        case "struct", "module", "type", "shape", "error-type", "struct-type": return 96
+        case "error": return 91
+        default:
+            return nil
+        }
     }
 }

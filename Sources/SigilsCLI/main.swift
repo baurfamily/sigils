@@ -101,11 +101,18 @@ func runTerminalREPL(using terminal: REPLTerminal, interpreter: inout Interprete
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
             sidebar.clear()
-            writeOutput("\n")
+            writeOutput(
+                "\r\u{1B}[2K> "
+                    + REPLStackDisplay.highlightedCommand(
+                        source, enabled: terminal.supportsColor()
+                    )
+                    + "\n"
+            )
             displayREPLResult(
                 interpreter.executeInteractive(source),
                 interpreter: &interpreter,
-                includeInlineStack: !sidebar.isVisible
+                includeInlineStack: !sidebar.isVisible,
+                colors: terminal.supportsColor()
             )
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .exit:
@@ -138,7 +145,8 @@ func redrawREPLLine(
 }
 
 func displayREPLResult(
-    _ result: ExecutionResult, interpreter: inout Interpreter, includeInlineStack: Bool = true
+    _ result: ExecutionResult, interpreter: inout Interpreter, includeInlineStack: Bool = true,
+    colors: Bool = false
 ) {
     if !result.diagnostics.isEmpty {
         FileHandle.standardError.write(Data(result.diagnostics.utf8))
@@ -148,8 +156,14 @@ func displayREPLResult(
     }
     writeOutput(result.output)
     let values = interpreter.stack.map { value in
-        if case .string(let text) = value { return String(reflecting: text) }
-        return value.description
+        let text = if case .string(let string) = value {
+            String(reflecting: string)
+        } else {
+            value.description
+        }
+        return REPLStackDisplay.style(
+            text, kind: REPLStackDisplay.colorKind(of: value), enabled: colors
+        )
     }
     if includeInlineStack {
         writeOutput("stack: [\(values.joined(separator: ", "))]\n")

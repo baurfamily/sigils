@@ -195,6 +195,78 @@ import Testing
     #expect(output.contains("(empty)"))
 }
 
+@Test func wideSidebarUsesStudioValueColorsOnColorTerminals() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; env -u NO_COLOR -u CLICOLOR FORCE_COLOR=1 TERM=xterm-256color \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("1 \"x\"\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("\u{1B}[92m\"x\"\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[93m1\u{1B}[0m"))
+    #expect(
+        output.components(separatedBy: "\u{1B}[92m\"x\"\u{1B}[0m").count >= 3
+    )
+}
+
+@Test func noColorDisablesSidebarValueColors() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = [
+        "-q",
+        "/dev/null",
+        "/bin/sh",
+        "-c",
+        "stty rows 12 cols 120; env NO_COLOR=1 FORCE_COLOR=1 TERM=xterm-256color \(executable) repl",
+    ]
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(
+        contentsOf: Data("1 \"x\"\r\u{4}".utf8)
+    )
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("\"x\""))
+    #expect(!output.contains("\u{1B}[92m"))
+    #expect(!output.contains("\u{1B}[93m"))
+}
+
 private func repositoryRoot() throws -> URL {
     URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()

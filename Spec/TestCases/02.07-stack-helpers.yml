@@ -15,6 +15,9 @@
 # peek prints the top value without consuming it. print prints the complete
 # active segment as an array. Both append a newline and produce no stack value.
 # depth pushes the number of values in the active segment.
+#
+# Whole-stack depth (##), boundary adjacency (?|), and shared-stack repetition
+# ((*|...)) let stack:clearAll remain self-hosted without a native function.
 ---
 name: normal source must import stack helpers
 confidence: high
@@ -54,6 +57,32 @@ code: |
   &:stack
   42 ->answer
   1 2 !stack:clear
+  answer
+output:
+stack: [42]
+---
+name: clearAll removes every value and boundary
+confidence: low
+code: |
+  &:stack
+  10 | | 20 | 30 40 !stack:clearAll
+output:
+stack:
+---
+name: clearAll succeeds on an empty stack
+confidence: low
+code: |
+  &:stack
+  !stack:clearAll
+output:
+stack:
+---
+name: clearAll preserves bindings
+confidence: low
+code: |
+  &:stack
+  42 ->answer
+  1 | 2 !stack:clearAll
   answer
 output:
 stack: [42]

@@ -1,0 +1,161 @@
+# Proposed shared-stack repetition, for designer review.
+#
+# (*|...) repeats on the caller's live stack. Unlike (*...), which executes on
+# a private loop working stack, every body operation observes and mutates the
+# caller stack immediately. There is no implicit source, seed, carry, or return
+# contract: values left by the body remain on the shared stack. Existing loop
+# tests and labels retain their meanings, and a false test stops the loop
+# without rolling back operations already performed.
+#
+# Shared-stack repetition is iterative and does not add recursive call depth.
+# The live stack may contain boundaries; ?| observes whether the current top
+# position is immediately at one, and movement across a boundary still uses a
+# segment operation such as |<.
+---
+name: shared stack repetition mutates caller values directly
+confidence: low
+code: |
+  1 2
+  (*|
+    3 +
+    ?[.false]
+  )
+output:
+stack: [1, 5]
+---
+name: shared stack repetition performs a post-test at least once
+confidence: low
+code: |
+  1
+  (*|
+    10 +
+    ?[.false]
+  )
+output:
+stack: [11]
+---
+name: shared stack repetition supports bindings and repeated tests
+confidence: low
+code: |
+  0 ->step
+  (*|
+    step 1 + ->step
+    ?[step < 3]
+  )
+  step
+output:
+stack: [3]
+---
+name: shared stack repetition supports labels and restart
+confidence: low
+code: |
+  0 ->step
+  (*|:again
+    step 1 + ->step
+    ?[step < 3]:again
+    ?[.false]
+  )
+  step
+output:
+stack: [3]
+---
+name: shared stack repetition can consume one live segment
+confidence: low
+code: |
+  99 | 1 2
+  (*|
+    |< <-
+    ?| ->hasBoundary
+    ?[hasBoundary]
+  )
+output:
+stack: [99]
+---
+name: shared stack repetition can traverse boundaries with empty active segments
+confidence: low
+code: |
+  99 | |
+  (*|
+    |< <-
+    ?| ->hasBoundary
+    ?[hasBoundary]
+  )
+output:
+stack: [99]
+---
+name: shared stack repetition does not add private carry values
+confidence: low
+code: |
+  99
+  (*|
+    1
+    ?[.false]
+  )
+output:
+stack: [99, 1]
+---
+name: shared stack repetition does not declare private return counts
+confidence: low
+code: |
+  (*| ?[.false])>1
+error: syntax-error
+stack:
+---
+name: shared stack repetition preserves effects before a body failure
+confidence: low
+code: |
+  99
+  (*|
+    1
+    !missing
+  )
+error: unknown-function
+stack: [99, 1]
+---
+name: stack clearAll can be implemented iteratively
+confidence: low
+code: |
+  {clearAll
+    (*|
+      |< <-
+      ## ->remaining
+      ?| ->hasBoundary
+      ?[[remaining > 0] || hasBoundary]
+    )
+  }
+  10 | | 20 | 30 40
+  !clearAll
+output:
+stack: []
+---
+name: stack clearAll succeeds on an empty stack
+confidence: low
+code: |
+  {clearAll
+    (*|
+      |< <-
+      ## ->remaining
+      ?| ->hasBoundary
+      ?[[remaining > 0] || hasBoundary]
+    )
+  }
+  !clearAll
+output:
+stack: []
+---
+name: stack clearAll preserves bindings
+confidence: low
+code: |
+  {clearAll
+    (*|
+      |< <-
+      ## ->remaining
+      ?| ->hasBoundary
+      ?[[remaining > 0] || hasBoundary]
+    )
+  }
+  42 ->answer
+  1 | 2 !clearAll
+  answer
+output:
+stack: [42]

@@ -115,6 +115,37 @@ History duplicates:
 
 History is not persisted to disk and is cleared when the REPL exits.
 
+## Responsive stack sidebar
+
+When the interactive terminal is wide enough, the REPL displays a stack
+snapshot in a panel on the right side of the current terminal view.
+
+- The sidebar is enabled at or above 100 terminal columns.
+- The sidebar reserves 32 columns, including its border.
+- The main input line remains in the columns to the left of the sidebar.
+- Values are shown top-first, with their stack index and runtime description.
+- Long values are truncated to fit the panel.
+- The panel shows as many values as fit vertically, followed by a `+N more`
+  row when entries are omitted.
+- The empty stack has an explicit empty state.
+
+The sidebar is a responsive snapshot, not an application pane or alternate
+screen:
+
+- it is redrawn after each accepted submission;
+- it does not enter alternate-screen mode or discard terminal scrollback;
+- it remains a snapshot while program output is written;
+- terminal resizing recomputes width and height on the next render;
+- resizing below the width threshold disables the sidebar without changing
+  interpreter state.
+
+When the sidebar is disabled, unavailable, or too narrow, the REPL retains the
+existing inline bottom-to-top `stack: [...]` display. Sidebar rendering must
+not otherwise change output, diagnostics, or evaluator behavior.
+
+The sidebar does not add interactive selection, scrolling, filtering, or stack
+mutation. Those capabilities require a later proposal.
+
 ## Terminal lifecycle
 
 Interactive terminal configuration is process-scoped and must be restored:
@@ -165,6 +196,8 @@ Focused Swift tests cover:
 - independent editing of selected history items;
 - clearing and redrawing requests;
 - Ctrl-C cancellation;
+- responsive stack-sidebar drawing and inline fallback;
+- a tall stack showing top values and a `+N more` row;
 - empty and nonempty Ctrl-D behavior.
 
 ### CLI and platform tests
@@ -173,6 +206,9 @@ The automated suite covers:
 
 - interactive submissions preserve interpreter state;
 - redirected stdin remains script execution;
+- narrow terminals retain inline stack output;
+- terminals at the sidebar width threshold render and clear the panel;
+- terminal size failures fall back to the existing inline display;
 - a submitted line reaches the interpreter exactly once;
 - output and diagnostics retain the current stream and ordering;
 - a Unix pseudo-terminal can enter, edit, navigate history, and exit;
@@ -201,8 +237,11 @@ On macOS and one Linux terminal:
    and edit the line without splitting grapheme clusters.
 6. Cancel with Ctrl-C and confirm a fresh prompt appears.
 7. Clear the display with Ctrl-L and confirm the current draft remains.
-8. Exit with Ctrl-D and confirm the shell prompt is immediately usable.
-9. Run a file and pipe source through the CLI to confirm noninteractive behavior
+8. Widen the terminal beyond the sidebar threshold and confirm the stack table
+   appears after a submission.
+9. Narrow the terminal and confirm the inline stack display remains available.
+10. Exit with Ctrl-D and confirm the shell prompt is immediately usable.
+11. Run a file and pipe source through the CLI to confirm noninteractive behavior
    is unchanged.
 
 On Windows Terminal with PowerShell:
@@ -220,6 +259,7 @@ slice may be merged only after:
 2. macOS terminal manual acceptance passes;
 3. terminal state restoration is verified;
 4. redirected-stdin behavior remains unchanged;
-5. existing Sigils package tests pass;
-6. multiline behavior remains explicitly deferred and is not represented as
+5. narrow-terminal inline stack output is preserved;
+6. existing Sigils package tests pass;
+7. multiline behavior remains explicitly deferred and is not represented as
    complete.

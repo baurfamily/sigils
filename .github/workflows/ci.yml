@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -35,14 +36,3 @@ jobs:
       - name: Build Studio
         run: swift build
         working-directory: Apps/SigilsStudio
-
-  windows-build:
-    name: Windows compile check
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.0"
-      - name: Build
-        run: swift build

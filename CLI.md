@@ -9,7 +9,8 @@ bin/sigils repl
 ```
 
 CI exercises the full package and interactive PTY REPL tests on macOS and
-Linux. Windows terminal behavior is still manual acceptance.
+Linux. Windows compilation and terminal behavior are still manual acceptance
+until a supported Swift Windows runner is available.
 
 ## Commands
 

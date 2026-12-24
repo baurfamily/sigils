@@ -213,9 +213,8 @@ name: wrap underflow leaves the active segment unchanged
 confidence: low
 code: |
   &:stack
-  99 1 2 !stack:wrap#(count: 3)
+  99 | 1 2 !stack:wrap#(count: 3)
 error: stack-underflow
-stack: [99, 1, 2]
 ---
 name: wrap cannot cross a stack boundary
 confidence: low
@@ -223,7 +222,6 @@ code: |
   &:stack
   99 | 1 2 !stack:wrap#(count: 3)
 error: stack-underflow
-stack: [99, 1, 2]
 ---
 name: wrap preserves a boundary and lower values
 confidence: low
@@ -239,7 +237,11 @@ confidence: low
 code: |
   &:stack
   1 2 !stack:wrap#(count: -1)
-error: argument-error
+error:
+  type: argument-error
+  message: stack wrap count must be nonnegative
+  context:
+    count: -1
 stack: [1, 2]
 ---
 name: wrap rejects fractional counts

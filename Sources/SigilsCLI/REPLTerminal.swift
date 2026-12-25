@@ -11,6 +11,7 @@ import WinSDK
 enum REPLInput: Equatable, Sendable {
     case command(REPLLineEditor.Command)
     case endOfInput
+    case timeout
 }
 
 final class REPLTerminal {
@@ -61,6 +62,24 @@ final class REPLTerminal {
     }
 
     func readInput() -> REPLInput {
+        readInputBlocking()
+    }
+
+    func readInput(timeoutMilliseconds: Int32) -> REPLInput {
+        #if canImport(Darwin) || canImport(Glibc)
+        var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        let result = poll(&descriptor, 1, timeoutMilliseconds)
+        if result == 0 { return .timeout }
+        if result < 0 { return .endOfInput }
+        #elseif canImport(WinSDK)
+        let result = WaitForSingleObject(inputHandle, DWORD(timeoutMilliseconds))
+        if result == WAIT_TIMEOUT { return .timeout }
+        if result != WAIT_OBJECT_0 { return .endOfInput }
+        #endif
+        return readInputBlocking()
+    }
+
+    private func readInputBlocking() -> REPLInput {
         guard let first = readByte() else { return .endOfInput }
         switch first {
         case 0x01:

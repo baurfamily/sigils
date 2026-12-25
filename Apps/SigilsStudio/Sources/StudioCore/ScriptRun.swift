@@ -60,6 +60,14 @@ public struct TypeEntry: Sendable {
     public let members: [String]
 }
 
+public struct TaskEntry: Identifiable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let kind: String
+    public let state: String
+    public let cancellable: Bool
+}
+
 public struct ScriptWarning: Sendable {
     public let message: String
     public let url: URL?
@@ -74,12 +82,14 @@ public struct ScriptWarning: Sendable {
             : message
         return "\(url.lastPathComponent):\(location)"
     }
+
 }
 
 public struct ScriptRun: Sendable {
     public let stack: [StackEntry]
     public let bindings: [BindingEntry]
     public let types: [TypeEntry]
+    public let tasks: [TaskEntry]
     public let output: String
     public let standardError: String
     public let diagnostic: String?
@@ -100,6 +110,16 @@ public struct ScriptRun: Sendable {
         return "\(diagnosticURL.lastPathComponent):\(location)"
     }
 
+    public func replacingTasks(_ tasks: [TaskEntry]) -> ScriptRun {
+        ScriptRun(
+            stack: stack, bindings: bindings, types: types, tasks: tasks,
+            output: output, standardError: standardError, diagnostic: diagnostic,
+            diagnosticURL: diagnosticURL, diagnosticLine: diagnosticLine,
+            diagnosticColumn: diagnosticColumn, notices: notices, warnings: warnings,
+            warningEntries: warningEntries
+        )
+    }
+
     public static func execute(
         _ source: String, importRoot: URL? = nil, allowsFrontmatter: Bool = false
     ) -> ScriptRun {
@@ -117,7 +137,8 @@ public struct ScriptRun: Sendable {
         return snapshot(
             stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
             standardError: result.standardError, diagnostic: result.error?.description,
-            notices: result.diagnostics, handledErrors: result.handledErrors
+            notices: result.diagnostics, handledErrors: result.handledErrors,
+            tasks: interpreter.taskSnapshots()
         )
     }
 
@@ -127,7 +148,7 @@ public struct ScriptRun: Sendable {
         warnings: String = "", handledErrors: [LanguageError] = [],
         completeOutput: String = "", completeStandardError: String = "",
         diagnosticURL: URL? = nil, diagnosticLine: Int? = nil, diagnosticColumn: Int? = nil,
-        fallbackSourceURL: URL? = nil
+        fallbackSourceURL: URL? = nil, tasks: [RuntimeTaskSnapshot] = []
     ) -> ScriptRun {
         let entries = stack.reversed().enumerated().map { index, value in
             let kind: String
@@ -192,6 +213,9 @@ public struct ScriptRun: Sendable {
                 text = value.description
             case .task:
                 kind = "task"
+                text = value.description
+            case .timer:
+                kind = "timer"
                 text = value.description
             case .boundary:
                 kind = "boundary"
@@ -261,6 +285,12 @@ public struct ScriptRun: Sendable {
         }.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return ScriptRun(
             stack: entries, bindings: bindingEntries, types: types,
+            tasks: tasks.map {
+                TaskEntry(
+                    id: $0.id, name: $0.name, kind: $0.kind,
+                    state: $0.state, cancellable: $0.cancellable
+                )
+            },
             output: completeOutput + output, standardError: completeStandardError + standardError,
             diagnostic: diagnostic, diagnosticURL: diagnosticURL ?? fallbackSourceURL,
             diagnosticLine: diagnosticLine, diagnosticColumn: diagnosticColumn, notices: notices,
@@ -300,6 +330,7 @@ public struct ScriptRun: Sendable {
         case .fileHandle: ("file handle", value.description)
         case .stdioHandle: ("standard stream", value.description)
         case .task: ("task", value.description)
+        case .timer: ("timer", value.description)
         case .boundary: ("boundary", value.description)
         }
     }

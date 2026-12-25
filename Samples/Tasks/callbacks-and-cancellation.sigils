@@ -1,0 +1,33 @@
+{:double<1 2 * }>1
+{:label<1
+  ->value
+  "observed {{value}}" !print
+}>0
+
+5 !task%{<1 !double }>1 ->work
+work ->shared
+
+// Both continuations observe the same settled result. Callback order is not
+// significant, so this sample prints labels without depending on it.
+work !then%{<1
+  ->value
+  "first observer: {{value}}" !print
+}>0
+shared !then%label
+
+work !state ->before
+work !await ->result
+work !cancel
+work !state ->after
+
+| "state before await={{before}}"
+  "result={{result}}"
+  "state after cleanup={{after}}"
+  stdio://out
+|!writeLines
+
+// A task cancelled before settlement stays cancelled on repeated cleanup.
+!task%{<0 99 }>1 ->discarded
+discarded !cancel
+discarded !cancel
+discarded !await$"cancelled before use" !print

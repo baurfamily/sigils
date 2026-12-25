@@ -38,7 +38,8 @@ public actor StudioRuntime {
             diagnosticURL: result.error?.sourceURL,
             diagnosticLine: result.error?.line,
             diagnosticColumn: result.error?.column,
-            fallbackSourceURL: interpreter.sourceURL
+            fallbackSourceURL: interpreter.sourceURL,
+            tasks: interpreter.taskSnapshots()
         )
     }
 
@@ -64,7 +65,25 @@ public actor StudioRuntime {
             handledErrors: result.handledErrors,
             diagnosticURL: result.error?.sourceURL,
             diagnosticLine: result.error?.line, diagnosticColumn: result.error?.column,
-            fallbackSourceURL: interpreter.sourceURL
+            fallbackSourceURL: interpreter.sourceURL,
+            tasks: interpreter.taskSnapshots()
+        )
+    }
+
+    public func pumpTimers() -> ScriptRun {
+        let result = interpreter.pumpTimers()
+        return ScriptRun.snapshot(
+            stack: interpreter.stack, bindings: interpreter.variables,
+            output: result.output, diagnostic: result.error?.description,
+            tasks: interpreter.taskSnapshots()
+        )
+    }
+
+    public func cancelTask(id: UUID) -> ScriptRun {
+        _ = interpreter.cancelTask(id: id)
+        return ScriptRun.snapshot(
+            stack: interpreter.stack, bindings: interpreter.variables,
+            output: "", diagnostic: nil, tasks: interpreter.taskSnapshots()
         )
     }
 }

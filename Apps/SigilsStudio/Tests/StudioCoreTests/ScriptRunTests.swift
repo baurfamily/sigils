@@ -11,6 +11,18 @@ import Foundation
     #expect(next.diagnostic?.contains("undefined-variable") == true)
 }
 
+@Test func taskHandlesAppearInTheRuntimeTaskInspector() {
+    let run = ScriptRun.execute("""
+    &:time
+    !time:delay#(milliseconds: 1000) ->later
+    later !cancel
+    """)
+    #expect(run.bindings.contains { $0.name == "later" && $0.kind == "task" })
+    #expect(run.tasks.contains {
+        $0.name == "later" && $0.kind == "task" && $0.state == "cancelled"
+    })
+}
+
 @Test func scriptFailureKeepsPrefixOutputAndNoREPLErrorValue() {
     let run = ScriptRun.execute("7\n!print\n1\n+")
     #expect(run.output == "7\n")

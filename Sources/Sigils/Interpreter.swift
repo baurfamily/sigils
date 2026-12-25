@@ -44,6 +44,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case fileHandle(FileHandleValue)
     case stdioHandle(StandardStream)
     case task(TaskValue)
+    case timer(TimerValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -116,6 +117,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<stdio-handle \(stream.rawValue)>"
         case .task(let task):
             return "<task \(task.state)>"
+        case .timer(let timer):
+            return "<timer \(timer.status)>"
         case .boundary:
             return "|"
         }
@@ -203,6 +206,14 @@ public struct ExecutionResult: Sendable {
     }
 }
 
+public struct RuntimeTaskSnapshot: Hashable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let kind: String
+    public let state: String
+    public let cancellable: Bool
+}
+
 public struct Interpreter {
     public private(set) var stack: [Value] = []
     public private(set) var variables: [String: Value] = [:]
@@ -270,6 +281,81 @@ public struct Interpreter {
         let result = evaluate(source)
         if let error = result.error { stack.append(.error(error)) }
         return result
+    }
+
+    public mutating func pumpTimers() -> ExecutionResult {
+        var parser = Parser(
+            source: "", stack: stack, context: context,
+            importBase: importRoot, sourceURL: sourceURL
+        )
+        var output = ""
+        var failure: LanguageError?
+        do { try parser.drainTimerCallbacks(output: &output) }
+        catch let error { failure = error }
+        stack = parser.stack.values
+        variables = parser.variables
+        context = parser.context
+        return ExecutionResult(output: output, error: failure)
+    }
+
+    public func taskSnapshots() -> [RuntimeTaskSnapshot] {
+        var names: [UUID: [String]] = [:]
+        var states: [UUID: (kind: String, state: String, cancellable: Bool)] = [:]
+        func visit(_ value: Value, name: String? = nil) {
+            switch value {
+            case .task(let task):
+                if let name { names[task.identity, default: []].append(name) }
+                states[task.identity] = (
+                    "task", task.state,
+                    task.state == "pending" || task.state == "running"
+                )
+            case .timer(let timer):
+                if let name { names[timer.identity, default: []].append(name) }
+                states[timer.identity] = (
+                    "timer", timer.status, timer.status == "running"
+                )
+            default:
+                break
+            }
+        }
+        stack.forEach { visit($0) }
+        variables.forEach { visit($0.value, name: $0.key) }
+        for task in context.pendingTasks { visit(.task(task)) }
+        for timer in context.pendingTimers { visit(.timer(timer)) }
+        return states.map { id, runtime in
+            RuntimeTaskSnapshot(
+                id: id,
+                name: names[id]?.sorted().joined(separator: ", ") ?? "<anonymous>",
+                kind: runtime.kind,
+                state: runtime.state,
+                cancellable: runtime.cancellable
+            )
+        }.sorted {
+            ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString)
+        }
+    }
+
+    @discardableResult
+    public func cancelTask(id: UUID) -> Bool {
+        for value in stack + variables.values {
+            if case .task(let task) = value, task.identity == id {
+                task.cancel()
+                return true
+            }
+            if case .timer(let timer) = value, timer.identity == id {
+                timer.stop()
+                return true
+            }
+        }
+        if let task = context.pendingTasks.first(where: { $0.identity == id }) {
+            task.cancel()
+            return true
+        }
+        if let timer = context.pendingTimers.first(where: { $0.identity == id }) {
+            timer.stop()
+            return true
+        }
+        return false
     }
 
     public func sessionSnapshotData(name: String? = nil) throws -> Data {
@@ -648,6 +734,7 @@ public struct ExecutionSession: Sendable {
         var emitted = ""
         do {
             try parser.executeInstruction(output: &emitted)
+            try parser.drainTimerCallbacks(output: &emitted)
             if parser.nextPosition == nil {
                 try parser.drainPendingTasks(output: &emitted)
             }
@@ -770,6 +857,12 @@ fileprivate struct Parser: Sendable {
     )!
     private static let randomIntIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C005"
+    )!
+    private static let delayIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
+    )!
+    private static let intervalIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C021"
     )!
     private static let compileRegexIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C010"
@@ -1218,6 +1311,9 @@ fileprivate struct Parser: Sendable {
         if let outputs = try taskMethodCall(segmentInput: segmentInput, output: &output) {
             return outputs
         }
+        if let outputs = try timerMethodCall(segmentInput: segmentInput, output: &output) {
+            return outputs
+        }
         if try taskConstructorCall(segmentInput: segmentInput) {
             return .fixed(1)
         }
@@ -1263,7 +1359,9 @@ fileprivate struct Parser: Sendable {
         }
         advanceToCallbackClause()
         let suppliedCallback = try callbackClause()
-        if preparedFunction.callback == nil, suppliedCallback != nil {
+        let timerNative = nativeFunction(for: preparedFunction.identity)
+            .map { $0 == .delay || $0 == .interval } ?? false
+        if preparedFunction.callback == nil, suppliedCallback != nil, !timerNative {
             throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
         }
         let callback: FunctionValue?
@@ -1276,6 +1374,11 @@ fileprivate struct Parser: Sendable {
                 suppliedCallback, inputs: contract.inputs, outputs: contract.outputs,
                 role: "Callback \(contract.name)"
             )
+        } else if timerNative, let suppliedCallback {
+            callback = try adapting(
+                suppliedCallback, inputs: .fixed(1), outputs: .fixed(0),
+                role: "Timer callback"
+            )
         } else {
             callback = nil
         }
@@ -1283,7 +1386,9 @@ fileprivate struct Parser: Sendable {
         var recoveryProbe = self
         _ = try recoveryProbe.functionInputStack(preparedFunction, segmentInput: segmentInput)
         pendingRecoveryStack = recoveryProbe.stack.values
-        if try invokeNativeIfNeeded(preparedFunction, segmentInput: segmentInput) {
+        if try invokeNativeIfNeeded(
+            preparedFunction, callback: callback, segmentInput: segmentInput
+        ) {
             return preparedFunction.outputs
         }
         let registeredRecovery = !advanceToRecoveryClause()
@@ -1363,7 +1468,7 @@ fileprivate struct Parser: Sendable {
                 throw failure
             case .cancelled:
                 throw error("Task was cancelled", code: .taskCancelled)
-            case .start, .running:
+            case .start, .external, .running:
                 throw error("Task is already running", code: .invalidContext)
             }
         case "cancel":
@@ -1400,12 +1505,86 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func timerMethodCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]),
+              let receiver = stack.last, case .timer(let timer) = receiver else {
+            return nil
+        }
+        var end = position + 1
+        while end < characters.count,
+              isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let method = String(characters[(position + 1)..<end])
+        guard ["await", "state", "next", "each", "stop", "completion"].contains(method) else {
+            return nil
+        }
+        position = end
+        guard !segmentInput else {
+            throw error("\(method) does not accept segment input", code: .typeError)
+        }
+        switch method {
+        case "await":
+            throw error(
+                "An interval has no single result; use next or completion",
+                code: .invalidContext
+            )
+        case "state":
+            _ = stack.popLast()
+            stack.append(.string(timer.status))
+            return .fixed(1)
+        case "next":
+            _ = stack.popLast()
+            stack.append(.task(timer.next()))
+            return .fixed(1)
+        case "each":
+            _ = stack.popLast()
+            advanceToCallbackClause()
+            guard let supplied = try callbackClause() else {
+                throw error("each requires an attached callback", code: .typeError)
+            }
+            let callback = try adapting(
+                supplied, inputs: .fixed(1), outputs: .fixed(0), role: "Interval callback"
+            )
+            timer.attach(TaskCallback(plan: TaskExecutionPlan(
+                function: callback,
+                capturedScopes: taskCapturedScopes(from: callback.parentScope)
+            )))
+            return .fixed(0)
+        case "stop":
+            _ = stack.popLast()
+            timer.stop()
+            return .fixed(0)
+        case "completion":
+            _ = stack.popLast()
+            stack.append(.task(timer.completion))
+            return .fixed(1)
+        default:
+            preconditionFailure("Validated interval method changed")
+        }
+    }
+
     mutating func settle(_ task: TaskValue, output: inout String) throws(LanguageError) {
         switch task.claim() {
-        case .completed, .failed, .cancelled:
+        case .completed:
+            try runReadyTaskCallbacks(task, output: &output)
+            return
+        case .failed, .cancelled:
             return
         case .running:
             throw error("Task is already running", code: .invalidContext)
+        case .external:
+            while task.isExternalPending {
+                try drainTimerCallbacks(output: &output)
+                if task.isExternalPending {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+            try drainTimerCallbacks(output: &output)
+            try runReadyTaskCallbacks(task, output: &output)
         case .start(let plan, let inputs):
             context.pendingTasks.removeAll { $0 == task }
             let result: [Value]
@@ -1436,11 +1615,46 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func runReadyTaskCallbacks(
+        _ task: TaskValue, output: inout String
+    ) throws(LanguageError) {
+        for (callback, value) in task.takeReadyCallbacks() {
+            _ = try executeIsolated(
+                callback.plan, inputs: [value],
+                taskOwner: task.identity, output: &output
+            )
+        }
+    }
+
+    mutating func drainTimerCallbacks(output: inout String) throws(LanguageError) {
+        for timer in context.pendingTimers {
+            let callbacks = timer.consumeCallbacks()
+            for (callback, value) in callbacks {
+                do {
+                    _ = try executeIsolated(
+                        callback.plan, inputs: [value],
+                        taskOwner: timer.identity, output: &output
+                    )
+                } catch let failure {
+                    timer.fail(failure)
+                    timer.callbackFinished()
+                    return
+                }
+            }
+            if !callbacks.isEmpty { timer.callbackFinished() }
+        }
+        context.pendingTimers.removeAll { $0.status != "running" }
+    }
+
     mutating func drainPendingTasks(output: inout String) throws(LanguageError) {
-        while let task = context.pendingTasks.first(where: { $0.state == "pending" }) {
+        while let task = context.pendingTasks.first(where: {
+            $0.state == "pending" && !$0.isExternalPending
+        }) {
             try settle(task, output: &output)
         }
-        context.pendingTasks.removeAll { $0.state != "pending" }
+        context.pendingTasks.removeAll {
+            $0.state != "pending" || (!$0.isExternalPending && $0.state == "pending")
+        }
     }
 
     mutating func executeIsolated(
@@ -2295,7 +2509,9 @@ fileprivate struct Parser: Sendable {
             try evaluator.prepareFunctionOptions(function, output: &output),
             inputs: .fixed(0), outputs: .fixed(1)
         )
-        if try evaluator.invokeNativeIfNeeded(prepared, segmentInput: false) {
+        if try evaluator.invokeNativeIfNeeded(
+            prepared, callback: nil, segmentInput: false
+        ) {
             guard evaluator.stack.segmentCount > 0 else {
                 throw error("A fallback call produced no result", code: .stackUnderflow)
             }
@@ -2501,7 +2717,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
-             .resource, .fileHandle, .stdioHandle, .task:
+             .resource, .fileHandle, .stdioHandle, .task, .timer:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -3076,7 +3292,33 @@ fileprivate struct Parser: Sendable {
                                         optional: false, defaultValue: nil, literalDefault: nil,
                                         converter: nil, recovery: nil
                             ),
-                        ]
+                        ],
+                        inputs: .fixed(0)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
+        if name == "time" {
+            let key = "native:time"
+            if let cached = context.loadedModules[key] { return cached }
+            let milliseconds = StructOption(
+                name: "milliseconds", typeName: "integer", type: .integer,
+                optional: false, defaultValue: nil, literalDefault: nil,
+                converter: nil, recovery: nil
+            )
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "delay": .function(nativeFunction(
+                        named: "delay", kind: .delay, outputs: .fixed(1),
+                        options: [milliseconds], inputs: .fixed(0)
+                    )),
+                    "interval": .function(nativeFunction(
+                        named: "interval", kind: .interval, outputs: .fixed(1),
+                        options: [milliseconds], inputs: .fixed(0)
                     )),
                 ]
             ))
@@ -3109,6 +3351,8 @@ fileprivate struct Parser: Sendable {
         case .tryParseNumber: Self.tryParseNumberIdentity
         case .toString: Self.toStringIdentity
         case .randomInt: Self.randomIntIdentity
+        case .delay: Self.delayIdentity
+        case .interval: Self.intervalIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -3482,7 +3726,7 @@ fileprivate struct Parser: Sendable {
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
              .errorType, .structType, .structure, .boundary, .module,
-             .resource, .fileHandle, .stdioHandle, .task:
+             .resource, .fileHandle, .stdioHandle, .task, .timer:
             return .boolean(true)
         }
     }
@@ -5985,13 +6229,50 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func invokeNativeIfNeeded(
-        _ function: FunctionValue, segmentInput: Bool
+        _ function: FunctionValue, callback: FunctionValue?, segmentInput: Bool
     ) throws(LanguageError) -> Bool {
         guard let native = nativeFunction(for: function.identity) else { return false }
         guard !segmentInput else {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
         switch native {
+        case .delay:
+            guard case .number(let millisecondsValue) = function.captured["milliseconds"],
+                  let milliseconds = Int(exactly: millisecondsValue),
+                  milliseconds > 0 else {
+                throw error("delay requires positive integer milliseconds",
+                            code: .argumentError)
+            }
+            let task = TaskValue(external: true)
+            if let callback {
+                _ = task.attachSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
+                    function: callback,
+                    capturedScopes: taskCapturedScopes(from: callback.parentScope)
+                )))
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(
+                deadline: .now() + .milliseconds(milliseconds)
+            ) {
+                task.completeExternally(.null)
+            }
+            context.pendingTasks.append(task)
+            stack.append(.task(task))
+        case .interval:
+            guard case .number(let millisecondsValue) = function.captured["milliseconds"],
+                  let milliseconds = Int(exactly: millisecondsValue),
+                  milliseconds > 0 else {
+                throw error("interval requires positive integer milliseconds",
+                            code: .argumentError)
+            }
+            let timer = TimerValue(milliseconds: milliseconds)
+            if let callback {
+                timer.attach(TaskCallback(plan: TaskExecutionPlan(
+                    function: callback,
+                    capturedScopes: taskCapturedScopes(from: callback.parentScope)
+                )))
+            }
+            context.pendingTimers.append(timer)
+            stack.append(.timer(timer))
         case .randomInt:
             guard case .number(let minimum) = function.captured["min"],
                   case .number(let maximum) = function.captured["max"],
@@ -6432,6 +6713,8 @@ fileprivate struct Parser: Sendable {
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
         if identity == Self.toStringIdentity { return .toString }
         if identity == Self.randomIntIdentity { return .randomInt }
+        if identity == Self.delayIdentity { return .delay }
+        if identity == Self.intervalIdentity { return .interval }
         if identity == Self.compileRegexIdentity { return .compileRegex }
         if identity == Self.regexIsMatchIdentity { return .regexIsMatch }
         if identity == Self.regexFirstMatchIdentity { return .regexFirstMatch }
@@ -6837,7 +7120,7 @@ fileprivate struct Parser: Sendable {
              .resource, .stdioHandle: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
-             .regex, .task:
+             .regex, .task, .timer:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }

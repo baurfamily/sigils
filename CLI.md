@@ -67,7 +67,8 @@ REPL sessions. `SIGILS_STATE_DIR` can override the state root. History stores
 source only; it never replays commands or restores interpreter state.
 
 Lines beginning with `/` are terminal REPL commands rather than Sigils source.
-Run `/help` to list the available session commands.
+Run `/help` to list them. `/bindings` lists current bindings, and `/tasks`
+lists active task/timer handles with state and binding aliases.
 
 The REPL autosaves the single last-session snapshot after successful
 submissions and clean exit. Resume it with `bin/sigils repl --resume`. Named
@@ -82,7 +83,9 @@ bin/sigils session delete design
 Inside an interactive REPL, `/save design`, `/sessions`, `/resume design`, and
 `/delete design` manage named snapshots. Restores are direct state loads—source
 is not replayed and side effects are not repeated. Sessions containing live
-file/stdio handles or unsupported resources report a save error explicitly.
+file/stdio handles, tasks, timers, or other transient resources omit those
+values and save the remaining serializable state. Resume does not claim that
+external work or open handles survived.
 
 The interactive terminal supports multiline submissions. A structurally open
 function, loop, record, tuple, bracket, block comment, regex, or triple-quoted

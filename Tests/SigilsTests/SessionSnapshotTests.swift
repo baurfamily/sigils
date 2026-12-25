@@ -49,12 +49,13 @@ import Sigils
     }
 }
 
-@Test func sessionSnapshotRejectsLiveResources() throws {
+@Test func sessionSnapshotOmitsLiveResources() throws {
     var interpreter = Interpreter()
-    _ = interpreter.evaluate("stdio://out ->output")
-    #expect(throws: SessionSnapshotError.self) {
-        _ = try interpreter.sessionSnapshotData()
-    }
+    _ = interpreter.evaluate("7 stdio://out ->output")
+    let data = try interpreter.sessionSnapshotData()
+    let restored = try Interpreter(restoringSession: data)
+    #expect(restored.variables["output"] == nil)
+    #expect(restored.stack == [.number(7)])
 }
 
 @Test func sessionSnapshotRestoresModulesStructsAndHandlers() throws {

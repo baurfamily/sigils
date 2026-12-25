@@ -53,6 +53,8 @@ public struct FunctionValue: Hashable, Sendable {
         case regexSplit
         case regexReplace
         case regexReplaceAll
+        case delay
+        case interval
     }
 
     public var signature: String {
@@ -135,6 +137,7 @@ internal struct FunctionContext: Sendable {
     var handledErrors: [LanguageError] = []
     var standardIO = StandardIOState()
     var pendingTasks: [TaskValue] = []
+    var pendingTimers: [TimerValue] = []
     var taskScopeOwner: [Int: UUID] = [:]
     var taskCaptureScopes: Set<Int> = []
 
@@ -152,7 +155,8 @@ internal struct FunctionContext: Sendable {
     mutating func collect(stack: [Value]) {
         var reachable: Set<Int> = [0]
         var scopeQueue = [0]
-        var values = stack + Array(loadedModules.values) + pendingTasks.map(Value.task)
+        var values = stack + Array(loadedModules.values)
+            + pendingTasks.map(Value.task) + pendingTimers.map(Value.timer)
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
@@ -206,6 +210,8 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: module.table.values)
                 case .task(let task):
                     values.append(contentsOf: task.references())
+                case .timer(let timer):
+                    values.append(contentsOf: timer.references())
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)
                     if reachable.insert(function.parentScope).inserted {

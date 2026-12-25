@@ -14,6 +14,7 @@ tutorial is organized by topic and draws on the cases in `Spec/TestCases`:
 9. [Files and interactive I/O](09-io.md)
 10. [Working with strings](10-strings.md)
 11. [Composite values and upcoming forms](11-composite-values.md)
+12. [Tasks and timers](12-tasks-and-timers.md)
 
 Each chapter introduces the visual idea behind its sigils. The goal is not
 to assign arbitrary mnemonics: the shapes are intended as cues for how data

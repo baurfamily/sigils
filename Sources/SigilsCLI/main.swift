@@ -154,7 +154,22 @@ func runTerminalREPL(
     }
     redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
     while true {
-        let input = terminal.readInput()
+        let input = terminal.readInput(timeoutMilliseconds: 50)
+        if case .timeout = input {
+            let result = interpreter.pumpTimers()
+            if !result.output.isEmpty || result.error != nil {
+                sidebar.clear()
+                writeOutput("\r\u{1B}[2K")
+                displayREPLResult(
+                    result,
+                    interpreter: &interpreter,
+                    includeInlineStack: false,
+                    colors: terminal.supportsColor()
+                )
+                redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
+            }
+            continue
+        }
         guard case .command(let command) = input else {
             writeOutput("\n")
             return
@@ -191,6 +206,24 @@ func runTerminalREPL(
                 switch parsed {
                 case .success(.help):
                     writeOutput("\r\u{1B}[2K> \(source)\n\(REPLMetaCommand.helpText)\n")
+                case .success(.bindings):
+                    let entries = interpreter.variables.keys.sorted().map { name in
+                        "\(name) = \(interpreter.variables[name]?.description ?? "null")"
+                    }
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + (entries.isEmpty ? "(no bindings)" : entries.joined(separator: "\n"))
+                            + "\n"
+                    )
+                case .success(.tasks):
+                    let entries = interpreter.taskSnapshots().map { task in
+                        "\(task.id.uuidString)  \(task.kind)  \(task.state)  \(task.name)"
+                    }
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + (entries.isEmpty ? "(no tasks)" : entries.joined(separator: "\n"))
+                            + "\n"
+                    )
                 case .success(.save(let requestedName)):
                     let name = requestedName ?? sessionName
                     guard let name else {

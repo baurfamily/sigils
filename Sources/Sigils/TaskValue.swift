@@ -14,6 +14,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
 
     internal enum PendingExecution {
         case pending(TaskExecutionPlan, inputs: [Value])
+        case external
         case completed(Value)
         case failed(LanguageError)
         case cancelled
@@ -21,6 +22,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
 
     internal enum Execution {
         case start(TaskExecutionPlan, [Value])
+        case external
         case completed(Value)
         case failed(LanguageError)
         case cancelled
@@ -33,21 +35,49 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         case ignored
     }
 
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var pendingExecution: PendingExecution
     private var successCallbacks: [TaskCallback] = []
     private var isRunning = false
     private var cancellationRequested = false
-
     internal init(plan: TaskExecutionPlan, inputs: [Value]) {
         pendingExecution = .pending(plan, inputs: inputs)
+    }
+
+    internal init(external: Bool) {
+        pendingExecution = .external
+    }
+
+    internal func waitForSettlement() {
+        lock.lock()
+        defer { lock.unlock() }
+        while case .external = pendingExecution {
+            lock.wait()
+        }
+    }
+
+    internal var isExternalPending: Bool {
+        lock.withLock {
+            if case .external = pendingExecution { return true }
+            return false
+        }
+    }
+
+    @discardableResult
+    internal func completeExternally(_ value: Value) -> Bool {
+        lock.withLock {
+            guard case .external = pendingExecution else { return false }
+            pendingExecution = .completed(value)
+            lock.broadcast()
+            return true
+        }
     }
 
     public var state: String {
         lock.withLock {
             if isRunning { return "running" }
             return switch pendingExecution {
-            case .pending: "pending"
+            case .pending, .external: "pending"
             case .completed: "completed"
             case .failed: "failed"
             case .cancelled: "cancelled"
@@ -64,6 +94,8 @@ public final class TaskValue: Hashable, @unchecked Sendable {
                     isRunning = true
                     return .start(plan, inputs)
                 }()
+            case .external:
+                .external
             case .completed(let value):
                 .completed(value)
             case .failed(let error):
@@ -80,6 +112,8 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             return switch pendingExecution {
             case .pending(let plan, let inputs):
                 .start(plan, inputs)
+            case .external:
+                .external
             case .completed(let value):
                 .completed(value)
             case .failed(let error):
@@ -101,6 +135,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             pendingExecution = .completed(value)
             let callbacks = successCallbacks
             successCallbacks = []
+            lock.broadcast()
             return callbacks
         }
     }
@@ -111,10 +146,12 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             if cancellationRequested {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                lock.broadcast()
                 return
             }
             pendingExecution = .failed(error)
             successCallbacks = []
+            lock.broadcast()
         }
     }
 
@@ -126,6 +163,11 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             } else if case .pending = pendingExecution {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                lock.broadcast()
+            } else if case .external = pendingExecution {
+                pendingExecution = .cancelled
+                successCallbacks = []
+                lock.broadcast()
             }
         }
     }
@@ -135,15 +177,21 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             switch pendingExecution {
             case .completed(let value):
                 return .invoke(callback, value)
-            case .pending where !isRunning:
-                successCallbacks.append(callback)
-                return .deferred
-            case .pending:
+            case .pending, .external:
                 successCallbacks.append(callback)
                 return .deferred
             case .failed, .cancelled:
                 return .ignored
             }
+        }
+    }
+
+    internal func takeReadyCallbacks() -> [(TaskCallback, Value)] {
+        lock.withLock {
+            guard case .completed(let value) = pendingExecution else { return [] }
+            let callbacks = successCallbacks
+            successCallbacks = []
+            return callbacks.map { ($0, value) }
         }
     }
 

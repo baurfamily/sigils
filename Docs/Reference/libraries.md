@@ -9,10 +9,11 @@ System libraries are imported from the bundled Grimoire:
 &:console
 &:strings
 &:regex
+&:time
 ```
 
-Collection and string behavior is implemented in `.rune` source. `numbers` and
-`regex` are native modules, while stream-backed `console` operations use
+Collection and string behavior is implemented in `.rune` source. `numbers`,
+`regex`, and `time` are native modules, while stream-backed `console` operations use
 explicitly supported interpreter primitives.
 
 ## `numbers`
@@ -45,6 +46,40 @@ name !console:print
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
 available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
+
+## `time`
+
+| Export | Contract |
+| --- | --- |
+| `delay` | positive `milliseconds` option → one-shot task completing with null |
+| `interval` | positive `milliseconds` option → recurring timer handle |
+
+```sigils
+&:time
+
+!time:delay#(milliseconds: 250) ->later
+"work can continue" !print
+later !await
+```
+
+An interval is an event source rather than a one-shot task:
+
+```sigils
+!time:interval#(milliseconds: 100) ->ticks
+ticks !each%{<1
+  ->tick
+  "tick {{tick}}" !print
+}>0
+
+!time:delay#(milliseconds: 500) ->later
+later !await
+ticks !stop
+```
+
+`!next` returns a task for the next numbered tick, `!completion` returns a
+one-shot task that settles when the interval stops, and `!stop` is idempotent.
+A callback attached directly to either `delay` or `interval` is convenience
+syntax for `!then` or `!each`, respectively.
 
 ## `stack`
 

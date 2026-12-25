@@ -80,6 +80,159 @@ import Testing
     #expect(interpreter.variables["count"] == .number(0))
 }
 
+@Test func nativeDelayCompletesAsynchronouslyAndSupportsAttachedCallbacks() {
+    var interpreter = Interpreter()
+    let started = Date()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 20)%{<1
+      "elapsed" !print
+    }>0 ->later
+    later !await
+    """)
+    #expect(result.error == nil)
+    #expect(result.output == "elapsed\n")
+    #expect(Date().timeIntervalSince(started) >= 0.015)
+    #expect(interpreter.stack == [.null])
+}
+
+@Test func intervalNextAndCompletionUseOneShotTasks() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    ticks !next ->first
+    first !await ->tick
+    ticks !completion ->finished
+    ticks !stop
+    finished !await ->state
+    tick state
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(1), .string("stopped")])
+}
+
+@Test func completedExternalTaskStillRunsNewlyAttachedCallback() throws {
+    var interpreter = Interpreter()
+    let created = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 5) ->later
+    """)
+    #expect(created.error == nil)
+    Thread.sleep(forTimeInterval: 0.015)
+    let completed = interpreter.evaluate("""
+    later !then%{<1 "later" !print }>0
+    """)
+    #expect(completed.error == nil)
+    #expect(completed.output == "later\n")
+}
+
+@Test func cancelledIntervalWaiterDoesNotConsumeTheNextTick() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    ticks !next ->cancelled
+    ticks !next ->live
+    cancelled !cancel
+    live !await ->tick
+    ticks !stop
+    tick
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(1)])
+}
+
+@Test func timerPumpDeliversRecurringCallbacksBetweenEvaluations() throws {
+    var interpreter = Interpreter()
+    let created = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5)%{<1
+      ->tick
+      "tick {{tick}}" !print
+    }>0 ->ticks
+    """)
+    #expect(created.error == nil)
+    Thread.sleep(forTimeInterval: 0.015)
+    let first = interpreter.pumpTimers()
+    Thread.sleep(forTimeInterval: 0.015)
+    let second = interpreter.pumpTimers()
+    #expect(first.output.contains("tick "))
+    #expect(second.output.contains("tick "))
+    #expect(first.output != second.output)
+    #expect(interpreter.evaluate("ticks !stop").error == nil)
+}
+
+@Test func runtimeTaskSnapshotsExposeBindingsAndCancellation() {
+    var interpreter = Interpreter()
+    let started = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 1000) ->later
+    """)
+    #expect(started.error == nil)
+    let task = interpreter.taskSnapshots().first
+    #expect(task?.name == "later")
+    #expect(task?.kind == "task")
+    #expect(task?.state == "pending")
+    if let id = task?.id {
+        #expect(interpreter.cancelTask(id: id))
+    }
+    #expect(interpreter.taskSnapshots().first?.state == "cancelled")
+}
+
+@Test(arguments: [
+    ("deferred-file-report", """
+    numeric lines=5
+    total=160
+    longest entry=3 graphemes
+
+    """),
+    ("callbacks-and-cancellation", """
+    first observer: 10
+    observed 10
+    state before await=pending
+    result=10
+    state after cleanup=completed
+    cancelled before use
+
+    """),
+    ("isolated-failures", """
+    first lookup failed: order-not-found
+    second lookup failed: order-not-found
+    failed
+    captured answer=30
+
+    """),
+])
+func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let directory = root.appendingPathComponent("Samples/Tasks")
+    let source = try String(
+        contentsOf: directory.appendingPathComponent("\(name).sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    interpreter.importRoot = directory
+    #expect(try interpreter.execute(source) == expected)
+    #expect(interpreter.stack.isEmpty)
+}
+
+@Test func timedTaskSampleRunsAHeartbeatAndStopsCleanly() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/Tasks/timed-heartbeat.sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    let output = try interpreter.execute(source)
+    #expect(output.contains("heartbeat 1\n"))
+    #expect(output.contains("delay completed\n"))
+    #expect(output.hasSuffix("heartbeat state=stopped\n"))
+    #expect(interpreter.stack.isEmpty)
+}
+
 @Test func bundledGrimoireResourceIsAvailable() throws {
     let root = try #require(StandardLibrary.grimoireURL)
     var isDirectory: ObjCBool = false

@@ -152,7 +152,6 @@ code: |
   ticks !await
 output:
 error: invalid-context
-stack:
 ---
 name: interval accepts an attached callback as each sugar
 confidence: low
@@ -170,7 +169,7 @@ code: |
   later !await
   ticks !stop
 output_matches: "tick [0-9]+"
-stack:
+stack: [null]
 ---
 name: each attaches isolated callbacks to interval ticks
 confidence: low
@@ -189,7 +188,7 @@ code: |
   later !await
   ticks !stop
 output_matches: "tick [0-9]+"
-stack:
+stack: [null]
 ---
 name: stopping an interval is idempotent
 confidence: low

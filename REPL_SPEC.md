@@ -166,10 +166,9 @@ terminal mode cannot be configured, or required terminal capabilities are
 unavailable. Falling back must never silently reinterpret redirected input as
 interactive REPL input in the no-argument command path.
 
-## Multiline follow-up
+## Multiline submissions
 
-This slice deliberately does not execute multiline REPL submissions. The
-follow-up must define all of the following before implementation:
+The completed first multiline slice defines:
 
 1. a syntax completeness API supplied by the Sigils parser or evaluator;
 2. the constructs that request continuation, including incomplete functions,
@@ -285,7 +284,7 @@ On Windows Terminal with PowerShell:
 ## Completion gate
 
 The specification is reviewable before implementation. The first implementation
-slice may be merged only after:
+slice is complete when:
 
 1. all required pure line-editor and available CLI integration tests pass;
 2. macOS terminal manual acceptance passes;
@@ -293,5 +292,5 @@ slice may be merged only after:
 4. redirected-stdin behavior remains unchanged;
 5. narrow-terminal inline stack output is preserved;
 6. existing Sigils package tests pass;
-7. multiline behavior remains explicitly deferred and is not represented as
-   complete.
+7. multiline behavior is implemented through the first single-line-editor
+   slice and prior-line editing is explicitly deferred.

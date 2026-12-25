@@ -37,15 +37,16 @@ proposal.
 
 ### Terminal REPL
 
-- Add session history with Up/Down, basic cursor movement, and Ctrl-A/Ctrl-E.
-  Preserve redirected input, EOF, Unicode, and terminal restoration.
+- The terminal REPL now includes editing, session history, responsive stack
+  display, persistent history, multiline submissions, and restartable named
+  or last sessions.
 - Evaluate line-editing dependencies per platform rather than assuming a macOS
   library also works on Linux or Windows.
 - The bundled `stack` library provides self-hosted active-stack inspection and
   manipulation for the console. Interactive consoles preload it; normal source
   explicitly imports `&:stack`.
-- Decide how multiline input should be delimited for functions, loops, and
-  structured literals.
+- Consider a later multiline editor that can navigate and revise prior
+  continuation lines; the current slice edits only the active line.
 - Other namespaced console operations require separate discussion rather than
   being added as ad hoc terminal features.
 

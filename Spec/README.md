@@ -35,8 +35,8 @@ the matching chapter.
 12. **Regular expressions**
     - Regex literals, captures, matching, splitting, and replacement
 13. **Tasks and asynchronous execution**
-    - Task creation, suspension, completion, cancellation, callbacks, and
-      task-local execution
+    - Task creation, suspension, completion, cancellation, callbacks, task-local
+      execution, delays, and recurring timers
 
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.

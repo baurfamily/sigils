@@ -3,7 +3,7 @@
 # &:time provides !delay and !interval. A delay returns an ordinary one-shot
 # task immediately. It completes with .null after a positive millisecond
 # duration and otherwise uses the normal task cancellation, failure, callback,
-# alias, state, and await contracts.
+# alias, state, lazy-resolution, callback, and recovery contracts.
 #
 # An interval is not a task: it is a recurring event source with running,
 # stopped, and failed states. Tick numbers start at one and increase for each
@@ -20,43 +20,43 @@
 name: delay returns a task that completes with null
 confidence: low
 commentary: |
-  delay starts when it is called. The caller may keep working before awaiting
+  delay starts when it is called. The caller may keep working before resolving
   its one-shot completion.
 code: |
   &:time
   !time:delay#(milliseconds: 100) ->later
-  later !state ->initialState
-  later !await ->result
-  later !state ->finalState
-  initialState result finalState
+  later ?! .pending == ->initial
+  later ! ->result
+  later ?! .completed == ->final
+  initial result final
 output:
-stack: ["pending", null, "completed"]
+stack: [true, null, true]
 ---
 name: a delay can attach a callback through its task handle
 confidence: low
 code: |
   &:time
   !time:delay#(milliseconds: 10) ->later
-  later !then%{<1
+  later %{<1
     "elapsed" !print
   }>0
-  later !await
+  later !
 output: |
   elapsed
 stack: [null]
 ---
-name: delay accepts an attached callback as task-then sugar
+name: delay callback syntax is directly attached
 confidence: low
 commentary: |
   A callback attached directly to delay receives the task's .null completion
-  value. The call still returns the task handle, so awaiting, cancellation,
-  aliases, and additional !then callbacks remain available.
+  value. The call still returns the task handle, so forcing, cancellation,
+  aliases, and additional % callbacks remain available.
 code: |
   &:time
   !time:delay#(milliseconds: 10)%{<1
     "elapsed" !print
   }>0 ->later
-  later !await
+  later !
 output: |
   elapsed
 stack: [null]
@@ -68,7 +68,7 @@ code: |
   !time:delay#(milliseconds: 50) ->delay
   delay ->alias
   delay !cancel
-  alias !await$"cancelled"
+  alias !$"cancelled"
 output:
 stack: ["cancelled"]
 ---
@@ -77,11 +77,11 @@ confidence: low
 code: |
   &:time
   !time:delay#(milliseconds: 1) ->later
-  later !await
+  later !
   later !cancel
-  later !state
+  later ?! .completed ==
 output:
-stack: [null, "completed"]
+stack: [null, true]
 ---
 name: delay duration must be a positive integer
 confidence: low
@@ -103,14 +103,14 @@ output:
 error: argument-error
 stack:
 ---
-name: interval starts as a running event source
+name: interval inspection returns running lifecycle value
 confidence: low
 code: |
   &:time
   !time:interval#(milliseconds: 10) ->ticks
-  ticks !state
+  ticks ?! .running ==
 output:
-stack: ["running"]
+stack: [true]
 ---
 name: next returns a task for the next interval tick
 confidence: low
@@ -121,7 +121,7 @@ code: |
   &:time
   !time:interval#(milliseconds: 1) ->ticks
   ticks !next ->firstTick
-  firstTick !await ->tick
+  firstTick ! ->tick
   ticks !stop
   tick
 output:
@@ -134,14 +134,14 @@ code: |
   !time:interval#(milliseconds: 1) ->ticks
   ticks !next ->first
   ticks !next ->second
-  first !await ->one
-  second !await ->two
+  first ! ->one
+  second ! ->two
   ticks !stop
   one two
 output:
 stack: [1, 2]
 ---
-name: awaiting an interval directly is an invalid-context operation
+name: forcing an interval directly is an invalid-context operation
 confidence: low
 commentary: |
   An interval has no single terminal result. Callers choose !next for one tick
@@ -149,16 +149,16 @@ commentary: |
 code: |
   &:time
   !time:interval#(milliseconds: 10) ->ticks
-  ticks !await
+  ticks !
 output:
 error: invalid-context
 ---
-name: interval accepts an attached callback as each sugar
+name: interval accepts an attached callback
 confidence: low
 commentary: |
-  A callback attached directly to interval is equivalent to constructing the
-  interval and immediately calling !each. The interval handle is still
-  returned, so the caller can stop it or obtain its completion task.
+  A callback attached directly to interval receives each tick. The interval
+  handle is still returned, so the caller can stop it or obtain its completion
+  task. This direct attachment is the native construction form.
 code: |
   &:time
   !time:interval#(milliseconds: 1)%{<1
@@ -166,7 +166,7 @@ code: |
     "tick {{tick}}" !print
   }>0 ->ticks
   !time:delay#(milliseconds: 20) ->later
-  later !await
+  later !
   ticks !stop
 output_matches: "tick [0-9]+"
 stack: [null]
@@ -185,7 +185,7 @@ code: |
     "tick {{tick}}" !print
   }>0
   !time:delay#(milliseconds: 20) ->later
-  later !await
+  later !
   ticks !stop
 output_matches: "tick [0-9]+"
 stack: [null]
@@ -197,9 +197,9 @@ code: |
   !time:interval#(milliseconds: 10) ->ticks
   ticks !stop
   ticks !stop
-  ticks !state
+  ticks ?! .stopped ==
 output:
-stack: ["stopped"]
+stack: [true]
 ---
 name: interval completion is a one-shot task yielding stopped
 confidence: low
@@ -208,9 +208,9 @@ code: |
   !time:interval#(milliseconds: 10) ->ticks
   ticks !completion ->finished
   ticks !stop
-  finished !await
+  finished ! .stopped ==
 output:
-stack: ["stopped"]
+stack: [true]
 ---
 name: interval completion aliases observe one terminal state
 confidence: low
@@ -220,11 +220,11 @@ code: |
   ticks !completion ->first
   ticks !completion ->second
   ticks !stop
-  first !await ->one
-  second !await ->two
-  one two
+  first ! ->one
+  second ! ->two
+  one .stopped == two .stopped ==
 output:
-stack: ["stopped", "stopped"]
+stack: [true, true]
 ---
 name: interval callback failure stops and fails completion
 confidence: low
@@ -235,7 +235,7 @@ code: |
   &:time
   !time:interval#(milliseconds: 1) ->ticks
   ticks !each%{<1 !missingOperation }>0
-  ticks !completion !await
+  ticks !completion !
 output:
 error: unknown-function
 stack:
@@ -247,7 +247,7 @@ code: |
   !time:interval#(milliseconds: 1) ->ticks
   ticks !each%{<1 !missingOperation }>0
   ticks !completion ->finished
-  finished !await$"handled"
-  ticks !state
+  finished !$"handled"
+  ticks ?! .failed ==
 output:
-stack: ["handled", "failed"]
+stack: ["handled", true]

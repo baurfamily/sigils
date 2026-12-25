@@ -249,6 +249,7 @@ public struct Interpreter {
     public mutating func evaluate(_ source: String) -> ExecutionResult {
         context.diagnostics = ""
         context.handledErrors = []
+        let existingTimers = Set(context.pendingTimers.map(\.identity))
         if context.standardIO.input.isEmpty {
             context.standardIO.input = standardInput
         }
@@ -261,6 +262,12 @@ public struct Interpreter {
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
         )
         while !session.isFinished { _ = session.step() }
+        if session.error != nil {
+            for timer in session.parser.context.pendingTimers
+            where !existingTimers.contains(timer.identity) {
+                timer.stop()
+            }
+        }
         stack = session.stack
         variables = session.variables
         context = session.parser.context

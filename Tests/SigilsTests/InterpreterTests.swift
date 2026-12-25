@@ -163,6 +163,21 @@ import Testing
     #expect(interpreter.evaluate("ticks !stop").error == nil)
 }
 
+@Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
+    var interpreter = Interpreter()
+    let started = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    !missing
+    """)
+    #expect(started.error?.code == .unknownFunction)
+    guard let timer = interpreter.variables["ticks"], case .timer(let value) = timer else {
+        Issue.record("Expected ticks binding to retain its timer")
+        return
+    }
+    #expect(value.status == "stopped")
+}
+
 @Test func runtimeTaskSnapshotsExposeBindingsAndCancellation() {
     var interpreter = Interpreter()
     let started = interpreter.evaluate("""

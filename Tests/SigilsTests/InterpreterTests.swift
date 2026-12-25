@@ -2,6 +2,84 @@ import Foundation
 import Testing
 @testable import Sigils
 
+@Test func taskAwaitReturnsPrivateResultAndPreservesCallerStack() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    99 5 !task%{<1 2 * }>1 ->work
+    work !await
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(99), .number(10)])
+}
+
+@Test func taskAliasesShareIdentityAndSettledFailure() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    !task%{<0 !missingOperation }>1 ->original
+    original ->alias
+    original !await${<1 ->failure failure.type }>1 ->first
+    alias !await${<1 ->failure failure.type }>1 ->second
+    first second
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [
+        .string("unknown-function"), .string("unknown-function"),
+    ])
+    let original = try #require(interpreter.variables["original"])
+    let alias = try #require(interpreter.variables["alias"])
+    guard case .task(let originalTask) = original,
+          case .task(let aliasTask) = alias else {
+        Issue.record("task aliases must retain task values")
+        return
+    }
+    #expect(originalTask === aliasTask)
+}
+
+@Test func taskCancellationIsIdempotentAfterCompletion() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    21 !task%{<1 2 * }>1 ->work
+    work !await ->value
+    work !cancel
+    work !state ->state
+    value state
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(42), .string("completed")])
+}
+
+@Test func taskCapturesAreFrozenAndCannotBeStoredThrough() {
+    var interpreter = Interpreter()
+    let captured = interpreter.evaluate("""
+    7 ->limit
+    !task%{<0 :limit }>1 ->work
+    9 ->limit
+    work !await
+    """)
+    #expect(captured.error == nil)
+    #expect(interpreter.stack == [.number(7)])
+
+    var writer = Interpreter()
+    let rejected = writer.evaluate("""
+    0 ->count
+    !task%{<0 1 ->:count }>1 ->work
+    work !await
+    """)
+    #expect(rejected.error?.code == .invalidContext)
+    #expect(writer.variables["count"] == .number(0))
+}
+
+@Test func taskCaptureIsolationAlsoAppliesInsideInterpolation() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    0 ->count
+    !task%{<0 "{{1 ->:count :count}}" }>1 ->work
+    work !await
+    """)
+    #expect(result.error?.code == .invalidContext)
+    #expect(interpreter.variables["count"] == .number(0))
+}
+
 @Test func bundledGrimoireResourceIsAvailable() throws {
     let root = try #require(StandardLibrary.grimoireURL)
     var isDirectory: ObjCBool = false

@@ -134,11 +134,17 @@ internal struct FunctionContext: Sendable {
     /// Recoverable errors that were successfully handled during this execution.
     var handledErrors: [LanguageError] = []
     var standardIO = StandardIOState()
+    var pendingTasks: [TaskValue] = []
+    var taskScopeOwner: [Int: UUID] = [:]
+    var taskCaptureScopes: Set<Int> = []
 
-    mutating func makeScope(bindings: [String: Value], parent: Int?) -> Int {
+    mutating func makeScope(
+        bindings: [String: Value], parent: Int?, taskOwner: UUID? = nil
+    ) -> Int {
         let id = nextScope
         nextScope += 1
         scopes[id] = LexicalScope(bindings: bindings, parent: parent)
+        if let taskOwner { taskScopeOwner[id] = taskOwner }
         return id
     }
 
@@ -146,7 +152,7 @@ internal struct FunctionContext: Sendable {
     mutating func collect(stack: [Value]) {
         var reachable: Set<Int> = [0]
         var scopeQueue = [0]
-        var values = stack + Array(loadedModules.values)
+        var values = stack + Array(loadedModules.values) + pendingTasks.map(Value.task)
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
@@ -198,6 +204,8 @@ internal struct FunctionContext: Sendable {
                     }
                 case .module(let module) where modules.insert(module.identity).inserted:
                     values.append(contentsOf: module.table.values)
+                case .task(let task):
+                    values.append(contentsOf: task.references())
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)
                     if reachable.insert(function.parentScope).inserted {
@@ -209,5 +217,7 @@ internal struct FunctionContext: Sendable {
             }
         }
         scopes = scopes.filter { reachable.contains($0.key) }
+        taskScopeOwner = taskScopeOwner.filter { reachable.contains($0.key) }
+        taskCaptureScopes = taskCaptureScopes.filter { reachable.contains($0) }
     }
 }

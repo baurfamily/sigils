@@ -43,6 +43,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case resource(ResourceLocation)
     case fileHandle(FileHandleValue)
     case stdioHandle(StandardStream)
+    case task(TaskValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -113,6 +114,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<file-handle \(handle.location.uri) mode=\(handle.specMode)>"
         case .stdioHandle(let stream):
             return "<stdio-handle \(stream.rawValue)>"
+        case .task(let task):
+            return "<task \(task.state)>"
         case .boundary:
             return "|"
         }
@@ -138,6 +141,7 @@ public enum ErrorCode: String, Sendable {
     case mixedStackOperandStyles = "mixed-stack-operand-styles"
     case undefinedField = "undefined-field"
     case nameLookupError = "name-lookup-error"
+    case taskCancelled = "task-cancelled"
 }
 
 public struct LanguageError: Error, Hashable, Sendable, CustomStringConvertible {
@@ -644,6 +648,9 @@ public struct ExecutionSession: Sendable {
         var emitted = ""
         do {
             try parser.executeInstruction(output: &emitted)
+            if parser.nextPosition == nil {
+                try parser.drainPendingTasks(output: &emitted)
+            }
         } catch { self.error = error }
         lastInstruction = SourceSpan(start: start, end: parser.locations[parser.position])
         output += emitted
@@ -792,6 +799,7 @@ fileprivate struct Parser: Sendable {
     var stack: EvaluationStack
     var context: FunctionContext
     let scopeID: Int
+    let taskOwner: UUID?
     /// Directory this source resolves relative imports against; nil means the
     /// process working directory (REPL and STDIN programs).
     let importBase: URL?
@@ -822,7 +830,7 @@ fileprivate struct Parser: Sendable {
         source: String, stack: [Value], context: FunctionContext,
         importBase: URL? = nil, sourceURL: URL? = nil, scopeID: Int = 0,
         allowingFrontmatter: Bool = false, debugging: Bool = false,
-        exportsRuneValues: Bool = false
+        exportsRuneValues: Bool = false, taskOwner: UUID? = nil
     ) {
         let sanitized = sanitizeSource(source, allowingFrontmatter: allowingFrontmatter)
         characters = sanitized.characters
@@ -839,12 +847,13 @@ fileprivate struct Parser: Sendable {
         self.importBase = importBase
         self.sourceURL = sourceURL
         self.scopeID = scopeID
+        self.taskOwner = taskOwner
         self.exportsRuneValues = exportsRuneValues
     }
 
     init(
         body: FunctionBody, stack: EvaluationStack, context: FunctionContext,
-        scopeID: Int, debugging: Bool = false
+        scopeID: Int, debugging: Bool = false, taskOwner: UUID? = nil
     ) {
         characters = body.characters
         locations = body.locations
@@ -853,6 +862,7 @@ fileprivate struct Parser: Sendable {
         importBase = body.base
         lexicalError = nil
         self.scopeID = scopeID
+        self.taskOwner = taskOwner
         self.debugging = debugging
         exportsRuneValues = false
         sourceURL = body.sourceURL
@@ -1205,6 +1215,12 @@ fileprivate struct Parser: Sendable {
         if let outputs = try ioCall(segmentInput: segmentInput, output: &output) {
             return outputs
         }
+        if let outputs = try taskMethodCall(segmentInput: segmentInput, output: &output) {
+            return outputs
+        }
+        if try taskConstructorCall(segmentInput: segmentInput) {
+            return .fixed(1)
+        }
         if try shapeCall(segmentInput: segmentInput, output: &output) {
             return .shared
         }
@@ -1275,6 +1291,218 @@ fileprivate struct Parser: Sendable {
                    structContext: isSelfCall ? structContext : nil,
                    registeredRecovery: registeredRecovery)
         return preparedFunction.outputs
+    }
+
+    mutating func taskConstructorCall(segmentInput: Bool) throws(LanguageError) -> Bool {
+        guard position + 4 < characters.count,
+              String(characters[(position + 1)...(position + 4)]) == "task",
+              position + 5 == characters.count
+                || !isIdentifierStart(characters[position + 5])
+                && !isDigit(characters[position + 5]) else {
+            return false
+        }
+        position += 5
+        guard !segmentInput else {
+            throw error("task does not accept segment input", code: .typeError)
+        }
+        guard position >= characters.count || characters[position] != "#" else {
+            throw error("task does not declare options", code: .argumentError)
+        }
+        advanceToCallbackClause()
+        guard let callback = try callbackClause() else {
+            throw error("task requires an attached callback", code: .typeError)
+        }
+        guard callback.inputs != .shared,
+              case .fixed(1) = callback.outputs else {
+            throw error("Task callbacks require a private input signature and exactly one output",
+                        code: .typeError)
+        }
+        let inputs = try functionInputStack(callback, segmentInput: false)
+        let task = TaskValue(
+            plan: TaskExecutionPlan(
+                function: callback, capturedScopes: taskCapturedScopes(from: callback.parentScope)
+            ),
+            inputs: inputs.values
+        )
+        context.pendingTasks.append(task)
+        stack.append(.task(task))
+        pendingRecoveryOutputs = .fixed(1)
+        return true
+    }
+
+    mutating func taskMethodCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]),
+              let receiver = stack.last, case .task(let task) = receiver else {
+            return nil
+        }
+        var end = position + 1
+        while end < characters.count,
+              isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let method = String(characters[(position + 1)..<end])
+        guard ["await", "cancel", "state", "then"].contains(method) else { return nil }
+        position = end
+        guard !segmentInput else {
+            throw error("\(method) does not accept segment input", code: .typeError)
+        }
+        switch method {
+        case "await":
+            _ = stack.popLast()
+            pendingRecoveryStack = stack.values
+            pendingRecoveryOutputs = .fixed(1)
+            try settle(task, output: &output)
+            switch task.execution() {
+            case .completed(let value):
+                stack.append(value)
+                return .fixed(1)
+            case .failed(let failure):
+                throw failure
+            case .cancelled:
+                throw error("Task was cancelled", code: .taskCancelled)
+            case .start, .running:
+                throw error("Task is already running", code: .invalidContext)
+            }
+        case "cancel":
+            _ = stack.popLast()
+            task.cancel()
+            return .fixed(0)
+        case "state":
+            _ = stack.popLast()
+            stack.append(.string(task.state))
+            return .fixed(1)
+        case "then":
+            _ = stack.popLast()
+            advanceToCallbackClause()
+            guard let supplied = try callbackClause() else {
+                throw error("then requires an attached callback", code: .typeError)
+            }
+            let callback = try adapting(
+                supplied, inputs: .fixed(1), outputs: .fixed(0), role: "Task callback"
+            )
+            let continuation = TaskCallback(plan: TaskExecutionPlan(
+                function: callback,
+                capturedScopes: taskCapturedScopes(from: callback.parentScope)
+            ))
+            if case .invoke(let callback, let value) =
+                task.attachSuccessCallback(continuation) {
+                _ = try executeIsolated(
+                    callback.plan, inputs: [value], taskOwner: task.identity,
+                    output: &output
+                )
+            }
+            return .fixed(0)
+        default:
+            preconditionFailure("Validated task method changed")
+        }
+    }
+
+    mutating func settle(_ task: TaskValue, output: inout String) throws(LanguageError) {
+        switch task.claim() {
+        case .completed, .failed, .cancelled:
+            return
+        case .running:
+            throw error("Task is already running", code: .invalidContext)
+        case .start(let plan, let inputs):
+            context.pendingTasks.removeAll { $0 == task }
+            let result: [Value]
+            do {
+                result = try executeIsolated(
+                    plan, inputs: inputs,
+                    taskOwner: task.identity, output: &output
+                )
+            } catch let failure {
+                task.fail(failure)
+                return
+            }
+            guard result.count == 1, let value = result.first else {
+                let failure = error(
+                    "Task produced \(result.count) outputs; expected 1",
+                    code: .stackUnderflow
+                )
+                task.fail(failure)
+                return
+            }
+            let callbacks = task.complete(value)
+            for callback in callbacks {
+                _ = try executeIsolated(
+                    callback.plan, inputs: [value],
+                    taskOwner: task.identity, output: &output
+                )
+            }
+        }
+    }
+
+    mutating func drainPendingTasks(output: inout String) throws(LanguageError) {
+        while let task = context.pendingTasks.first(where: { $0.state == "pending" }) {
+            try settle(task, output: &output)
+        }
+        context.pendingTasks.removeAll { $0.state != "pending" }
+    }
+
+    mutating func executeIsolated(
+        _ plan: TaskExecutionPlan, inputs: [Value], taskOwner: UUID,
+        output: inout String
+    ) throws(LanguageError) -> [Value] {
+        let function = plan.function
+        var capturedParent: Int?
+        for bindings in plan.capturedScopes {
+            capturedParent = context.makeScope(
+                bindings: bindings, parent: capturedParent, taskOwner: taskOwner
+            )
+            if let capturedParent {
+                context.taskCaptureScopes.insert(capturedParent)
+            }
+        }
+        let childScope = context.makeScope(
+            bindings: function.captured, parent: capturedParent, taskOwner: taskOwner
+        )
+        let activeCalls = context.activeCalls
+        context.activeCalls.append(function)
+        var child = Parser(
+            body: function.body, stack: EvaluationStack(inputs), context: context,
+            scopeID: childScope, taskOwner: taskOwner
+        )
+        var failure: LanguageError?
+        do {
+            while let next = child.nextPosition {
+                child.position = next
+                child.instructionStart = next
+                try child.executeInstruction(output: &output)
+            }
+        } catch let caught {
+            failure = caught
+        }
+        context = child.context
+        context.activeCalls = activeCalls
+        if let failure { throw failure }
+        switch function.outputs {
+        case .fixed(let count):
+            guard child.stack.segmentCount >= count else {
+                throw error(
+                    "Task callback produced fewer than \(count) declared outputs",
+                    code: .stackUnderflow
+                )
+            }
+            return Array(child.stack.suffix(count))
+        case .collection:
+            return [.array(child.stack.values)]
+        case .shared:
+            return child.stack.values
+        }
+    }
+
+    func taskCapturedScopes(from scopeID: Int) -> [[String: Value]] {
+        var captured: [[String: Value]] = []
+        var current: Int? = scopeID
+        while let scope = current, let lexical = context.scopes[scope] {
+            captured.append(lexical.bindings)
+            current = lexical.parent
+        }
+        return captured.reversed()
     }
 
     mutating func errorRecoveryClause(output: inout String) throws(LanguageError) -> ErrorRecovery {
@@ -2021,7 +2249,7 @@ fileprivate struct Parser: Sendable {
                 characters: characters, locations: locations, base: importBase
             ),
             stack: EvaluationStack([]), context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         child.structContext = structContext
         child.contextualInvocationSignature = (.fixed(0), .fixed(1))
@@ -2059,7 +2287,7 @@ fileprivate struct Parser: Sendable {
         var evaluator = Parser(
             body: FunctionBody(characters: [], locations: [location]),
             stack: EvaluationStack([]), context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         evaluator.structContext = structContext
         defer { context = evaluator.context }
@@ -2150,6 +2378,16 @@ fileprivate struct Parser: Sendable {
             throw error("Attach a destination name to storage", code: code)
         }
         let destination = try scopedName()
+        if let taskOwner {
+            guard context.taskScopeOwner[destination.scope] == taskOwner else {
+                throw error("A task cannot store into an outer ordinary binding",
+                            code: .invalidContext)
+            }
+            guard !context.taskCaptureScopes.contains(destination.scope) else {
+                throw error("A task cannot store into a captured ordinary binding",
+                            code: .invalidContext)
+            }
+        }
         if position + 1 < characters.count,
            characters[position] == ":",
            isIdentifierStart(characters[position + 1]) {
@@ -2263,7 +2501,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
-             .resource, .fileHandle, .stdioHandle:
+             .resource, .fileHandle, .stdioHandle, .task:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -3242,8 +3480,9 @@ fileprivate struct Parser: Sendable {
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .null: return .boolean(false)
-        case .function, .error, .array, .tuple, .record, .regex, .type, .shape, .errorType, .structType,
-             .structure, .boundary, .module, .resource, .fileHandle, .stdioHandle:
+        case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
+             .errorType, .structType, .structure, .boundary, .module,
+             .resource, .fileHandle, .stdioHandle, .task:
             return .boolean(true)
         }
     }
@@ -3855,7 +4094,7 @@ fileprivate struct Parser: Sendable {
                 sourceURL: sourceURL
             ),
             stack: stack, context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         child.position = position + 2
         child.structContext = structContext
@@ -4001,7 +4240,7 @@ fileprivate struct Parser: Sendable {
                 characters: characters, locations: locations, base: importBase
             ),
             stack: EvaluationStack([]), context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         child.structContext = structContext
         child.controlDepth = controlDepth + 1
@@ -4976,11 +5215,14 @@ fileprivate struct Parser: Sendable {
                     value = literalDefault
                 }
             } else if let defaultValue = option.defaultValue {
-                let local = context.makeScope(bindings: captured, parent: function.parentScope)
+                let local = context.makeScope(
+                    bindings: captured, parent: function.parentScope,
+                    taskOwner: taskOwner
+                )
                 var parser = Parser(
                     body: defaultValue,
                     stack: EvaluationStack([]), context: context,
-                    scopeID: local, debugging: debugging
+                    scopeID: local, debugging: debugging, taskOwner: taskOwner
                 )
                 if let receiver {
                     parser.structContext = .method(receiver)
@@ -5112,7 +5354,9 @@ fileprivate struct Parser: Sendable {
         for field in definition.fields {
             bindings[field.name] = suppliedFields[.string(field.name)] ?? .null
         }
-        let local = context.makeScope(bindings: bindings, parent: definition.parentScope)
+        let local = context.makeScope(
+            bindings: bindings, parent: definition.parentScope, taskOwner: taskOwner
+        )
         let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
         let definitionURL = debugger?.sourceURL(for: definition.identity)
         debugger?.enterSource(definitionURL)
@@ -5120,7 +5364,7 @@ fileprivate struct Parser: Sendable {
         var seed = Parser(
             body: definition.seed,
             stack: EvaluationStack([]), context: context,
-            scopeID: local, debugging: debugging
+            scopeID: local, debugging: debugging, taskOwner: taskOwner
         )
         seed.structContext = .seed(definition, keepExtras ? source : RecordValue([:]))
         defer { context = seed.context }
@@ -5274,10 +5518,12 @@ fileprivate struct Parser: Sendable {
                 return false
             }
         }
-        let local = context.makeScope(bindings: bindings, parent: parentScope)
+        let local = context.makeScope(
+            bindings: bindings, parent: parentScope, taskOwner: taskOwner
+        )
         var parser = Parser(
             body: recovery, stack: EvaluationStack([]), context: context,
-            scopeID: local, debugging: debugging
+            scopeID: local, debugging: debugging, taskOwner: taskOwner
         )
         parser.pendingRecoveryStack = []
         parser.pendingRecoveryOutputs = .fixed(1)
@@ -5312,10 +5558,12 @@ fileprivate struct Parser: Sendable {
                 return false
             }
         }
-        let local = context.makeScope(bindings: bindings, parent: parentScope)
+        let local = context.makeScope(
+            bindings: bindings, parent: parentScope, taskOwner: taskOwner
+        )
         var parser = Parser(
             body: body, stack: EvaluationStack(initial), context: context,
-            scopeID: local, debugging: debugging
+            scopeID: local, debugging: debugging, taskOwner: taskOwner
         )
         parser.contextualInvocationSignature = invocationSignature
         parser.allowsPartialAnonymousCall = allowsPartialAnonymousCall
@@ -5695,14 +5943,16 @@ fileprivate struct Parser: Sendable {
         if let contract = function.callback, let callback {
             bindings[contract.name] = .function(callback)
         }
-        let childScope = context.makeScope(bindings: bindings, parent: function.parentScope)
+        let childScope = context.makeScope(
+            bindings: bindings, parent: function.parentScope, taskOwner: taskOwner
+        )
         protectMethodFields(in: childScope, structContext: structContext)
         context.activeCalls.append(function)
         let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
         debugger?.enterSource(debugger?.sourceURL(for: function))
         var child = Parser(
             body: function.body, stack: childStack, context: context,
-            scopeID: childScope, debugging: debugging
+            scopeID: childScope, debugging: debugging, taskOwner: taskOwner
         )
         child.structContext = structContext
         var failure: LanguageError?
@@ -6516,7 +6766,7 @@ fileprivate struct Parser: Sendable {
         var child = Parser(
             body: body,
             stack: EvaluationStack([]), context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         child.structContext = structContext
         var output = ""
@@ -6587,7 +6837,7 @@ fileprivate struct Parser: Sendable {
              .resource, .stdioHandle: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
-             .regex:
+             .regex, .task:
             throw error("This value cannot be interpolated", code: .typeError)
         }
     }
@@ -6657,7 +6907,7 @@ fileprivate struct Parser: Sendable {
                 base: importBase
             ),
             stack: EvaluationStack([]), context: context,
-            scopeID: scopeID, debugging: debugging
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
         )
         child.structContext = structContext
         do {

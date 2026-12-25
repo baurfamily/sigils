@@ -190,6 +190,9 @@ public struct ScriptRun: Sendable {
             case .stdioHandle:
                 kind = "standard stream"
                 text = value.description
+            case .task:
+                kind = "task"
+                text = value.description
             case .boundary:
                 kind = "boundary"
                 text = value.description
@@ -296,6 +299,7 @@ public struct ScriptRun: Sendable {
         case .resource: ("resource", value.description)
         case .fileHandle: ("file handle", value.description)
         case .stdioHandle: ("standard stream", value.description)
+        case .task: ("task", value.description)
         case .boundary: ("boundary", value.description)
         }
     }

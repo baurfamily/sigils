@@ -238,9 +238,9 @@ internal enum SessionSnapshotCodec {
                 ]
             case .error(let error):
                 return ["type": "error", "error": try encodeError(error)]
-            case .resource, .fileHandle, .stdioHandle:
+            case .resource, .fileHandle, .stdioHandle, .task:
                 throw SessionSnapshotError.unsupportedValue(
-                    "Session state contains a non-serializable resource or I/O handle"
+                    "Session state contains a non-serializable resource, task, or I/O handle"
                 )
             }
         }

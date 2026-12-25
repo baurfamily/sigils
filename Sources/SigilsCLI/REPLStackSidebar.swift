@@ -182,6 +182,7 @@ enum REPLStackDisplay {
         case .resource: return "resource"
         case .fileHandle: return "file"
         case .stdioHandle: return "stream"
+        case .task: return "task"
         case .boundary: return "boundary"
         }
     }

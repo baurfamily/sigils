@@ -26,17 +26,62 @@
 # may execute independent task frames concurrently without changing the syntax
 # or observable contracts below.
 ---
-name: detached invocation has an ordinary one-result task contract
+name: detached invocation defaults to zero inputs and one result
 confidence: low
 commentary: |
-  !% is the detached-invocation sigil. Its anonymous callable declares that one
-  ordinary input is transferred into an isolated task frame and that the frame
-  produces one result.
+  !% is the detached-invocation sigil. An omitted callable signature is
+  completed as <0>1, matching the ordinary one-result task contract.
 code: |
-  5 !%{<1 2 * }>1
+  !%{ 10 }
   !
 output:
 stack: [10]
+---
+name: detached side-effect callable may declare zero results
+confidence: low
+commentary: |
+  Detached invocation permits an explicit >0 task. Forcing it waits and adds
+  nothing; concrete value use of that task is an invalid context.
+code: |
+  99
+  !%{<0 "side effect" !print }>0 ->work
+  work !
+output: |
+  side effect
+stack: [99]
+---
+name: implicit concrete use of a zero-output task is an invalid context
+confidence: low
+code: |
+  2 !%{<0 .null }>0 ->work
+  work 1 +
+output:
+error: invalid-context
+stack:
+  - 2
+  - {task: completed}
+  - 1
+---
+name: explicit zero-output force succeeds before ordinary stack behavior
+confidence: low
+commentary: |
+  Bare ! means wait for completion and publish declared outputs. A >0 task
+  publishes none, so the following + sees the ordinary surrounding stack.
+code: |
+  2
+  !%{<0 .null }>0 ->work
+  work !
+  1 +
+output:
+stack: [3]
+---
+name: detached callable cannot produce multiple task values
+confidence: low
+code: |
+  !%{<0 1 2 }>2
+output:
+error: type-error
+stack:
 ---
 name: detached invocation accepts a named callable
 confidence: low
@@ -145,9 +190,57 @@ code: |
   !%{<0 10 }>1 ->original
   original ->alias
   original !-
-  alias ?! .cancelled ==
+  alias ?! .cancelled == ->state
+  <-
+  state
 output:
 stack: [true]
+---
+name: task state inspection is non-consuming
+confidence: low
+commentary: |
+  ?! follows the question-mark convention: it asks without taking. The task
+  remains on the stack and the lifecycle value is pushed above it.
+code: |
+  !%{<0 10 }>1
+  ?! ->state
+  state
+output:
+stack:
+  - {task: completed}
+  - .pending
+---
+name: task state can be inspected inside a bracketed expression
+confidence: low
+code: |
+  !%{<0 10 }>1 ->work
+  work [?! == .pending] ->state
+  <-
+  state
+output:
+stack: [true]
+---
+name: field access implicitly resolves a lazy task value
+confidence: low
+commentary: |
+  Field access is a concrete observation. Like arithmetic, it resolves the
+  task first and then performs ordinary record access.
+code: |
+  !%{<0 #(foo: "bar") }>1 ->value
+  value.foo
+output:
+stack: ["bar"]
+---
+name: chained field access resolves once before ordinary access
+confidence: low
+commentary: |
+  Only the outer task is special. The first .nested access resolves it to a
+  record; .value then operates on the resulting ordinary record.
+code: |
+  !%{<0 #(nested: #(value: 42)) }>1 ->value
+  value.nested.value
+output:
+stack: [42]
 ---
 name: forcing a cancelled task raises a recoverable task cancellation
 confidence: low
@@ -168,7 +261,9 @@ code: |
   21 !%{<1 2 * }>1 ->work
   work ! ->result
   work !-
-  work ?! .completed ==
+  work ?! .completed == ->state
+  <-
+  state
   result
 output:
 stack: [true, 42]
@@ -179,7 +274,9 @@ code: |
   !%{<0 10 }>1 ->work
   work !-
   work !-
-  work ?! .cancelled ==
+  work ?! .cancelled == ->state
+  <-
+  state
 output:
 stack: [true]
 ---
@@ -214,7 +311,9 @@ confidence: low
 code: |
   !%{<0 !missingOperation }>1 ->work
   work $0
-  work ?! .pending ==
+  work ?! .pending == ->state
+  <-
+  state
 output:
 stack: [true]
 ---
@@ -329,7 +428,9 @@ confidence: low
 code: |
   21 !%{<1 2 * }>1 ->work
   work ! ->result
-  work ?! .completed ==
+  work ?! .completed == ->state
+  <-
+  state
   result
 output:
 stack: [true, 42]

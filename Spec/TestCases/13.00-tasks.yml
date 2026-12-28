@@ -1,0 +1,335 @@
+# Proposed task values, cooperative suspension, and task-local execution.
+#
+# A task is an opaque, reference-like lazy value. !% starts a private execution
+# frame and immediately returns one task handle. The attached callable declares
+# the task's ordinary input and output contract. The initial design requires
+# exactly one task result; a task representing a side effect can return .null.
+#
+# A task remains a handle while copied, stored, or passed. An operation that
+# requires its represented value resolves it first. A lone ! on a task is an
+# explicit force point. A failed task retains an immutable error outcome,
+# including its original identity, source, and context. Resolution raises that
+# outcome without consuming it, so another alias can observe the same failure.
+# Resolving a cancelled task raises task-cancelled.
+#
+# A task's !- form cancels pending work; task aliases share one operation,
+# settlement, and cancellation state. A task
+# capture snapshots ordinary values. Outer bindings remain readable through
+# scope access, but a task cannot store into an outer ordinary binding.
+#
+# Detached % starts work: input !%work or input !%{...}. % attaches to an
+# existing task value for completion: work %handler. $ attaches a task failure
+# handler: work $handler. These use the ordinary callback/recovery channels.
+#
+# These cases specify language behavior independently of the scheduler. The
+# initial implementation may cooperate on one thread; later implementations
+# may execute independent task frames concurrently without changing the syntax
+# or observable contracts below.
+---
+name: detached invocation has an ordinary one-result task contract
+confidence: low
+commentary: |
+  !% is the detached-invocation sigil. Its anonymous callable declares that one
+  ordinary input is transferred into an isolated task frame and that the frame
+  produces one result.
+code: |
+  5 !%{<1 2 * }>1
+  !
+output:
+stack: [10]
+---
+name: detached invocation accepts a named callable
+confidence: low
+code: |
+  {:double<1 2 * }>1
+  5 !%double ->work
+  work !
+output:
+stack: [10]
+---
+name: detached invocation accepts a callable already on the stack
+confidence: low
+commentary: |
+  !% is attached to the stack callable just as an ordinary trailing ! is.
+  The callable is consumed before its ordinary inputs are transferred.
+code: |
+  {:double<1 2 * }>1
+  5 double !% ->work
+  work !
+output:
+stack: [10]
+---
+name: concrete operations implicitly resolve a lazy task value
+confidence: low
+commentary: |
+  Binding and stack placement preserve the task handle. Arithmetic is the
+  first concrete observation and therefore forces one resolution.
+code: |
+  5 !%{<1 2 * }>1 ->work
+  work 3 +
+output:
+stack: [13]
+---
+name: interpolation implicitly resolves a lazy task value
+confidence: low
+code: |
+  5 !%{<1 2 * }>1 ->work
+  "result={{work}}"
+output:
+stack: ["result=10"]
+---
+name: printing implicitly resolves a lazy task value
+confidence: low
+code: |
+  5 !%{<1 2 * }>1 ->work
+  work !print
+output: |
+  10
+stack:
+---
+name: a task can be returned from an ordinary function
+confidence: low
+commentary: |
+  findOrder is not declared async. Its one ordinary result is a task handle.
+  The caller decides whether to continue or resolve that result.
+code: |
+  {:findOrder<1
+    !%{<1 100 + }>1
+  }>1
+  23 !findOrder
+  !
+output:
+stack: [123]
+---
+name: an ordinary function can force a task without an async declaration
+confidence: low
+commentary: |
+  Waiting is a runtime operation inside load, not a property of load's
+  declaration. A caller invokes load exactly like any other function.
+code: |
+  {:load<1
+    !%{<1 2 * }>1
+    !
+  }>1
+  21 !load
+output:
+stack: [42]
+---
+name: forcing a task preserves surrounding caller stack
+confidence: low
+code: |
+  99 5 !%{<1 2 * }>1 ->work
+  work !
+output:
+stack: [99, 10]
+---
+name: stack copies alias the same task and preserve its settled result
+confidence: low
+commentary: |
+  Copying and rebinding a task duplicate the handle, not the operation. Each
+  force observes the one settled value. The first force may suspend; once the
+  task is settled, every later force returns immediately without re-running or
+  otherwise duplicating the task.
+code: |
+  5 !%{<1 2 * }>1
+  ?@0 ->alias
+  ! ->first
+  alias ! ->second
+  first second
+output:
+stack: [10, 10]
+---
+name: task aliases observe shared cancellation state
+confidence: low
+code: |
+  !%{<0 10 }>1 ->original
+  original ->alias
+  original !-
+  alias ?! .cancelled ==
+output:
+stack: [true]
+---
+name: forcing a cancelled task raises a recoverable task cancellation
+confidence: low
+code: |
+  !%{<0 10 }>1 ->work
+  work !-
+  work !
+output:
+error: task-cancelled
+stack:
+---
+name: cancelling a completed task is an idempotent no-op
+confidence: low
+commentary: |
+  Cancellation only changes a pending task. Calling cleanup unconditionally
+  cannot turn an already successful task into an error or cancellation.
+code: |
+  21 !%{<1 2 * }>1 ->work
+  work ! ->result
+  work !-
+  work ?! .completed ==
+  result
+output:
+stack: [true, 42]
+---
+name: cancelling a cancelled task remains cancelled
+confidence: low
+code: |
+  !%{<0 10 }>1 ->work
+  work !-
+  work !-
+  work ?! .cancelled ==
+output:
+stack: [true]
+---
+name: task failure is preserved until resolution
+confidence: low
+commentary: |
+  Starting a task is successful even when its body later fails. Resolution is
+  where that failure enters the current frame's ordinary error model.
+code: |
+  !%{<0 !missingOperation }>1 ->work
+  work !
+output:
+error:
+  type: unknown-function
+  message: "Undefined variable missingOperation"
+stack:
+---
+name: a task accepts an attached failure callback without resolving immediately
+confidence: low
+commentary: |
+  $ attaches the task's failure continuation. Attaching it preserves the
+  lazy handle; later resolution applies the handler to the preserved error.
+code: |
+  !%{<0 !missingOperation }>1 ->work
+  work ${<1 ->failure "recovered {{failure.type}}" }>1
+  work !
+output:
+stack: ["recovered unknown-function"]
+---
+name: task failure attachment does not resolve the task while stored
+confidence: low
+code: |
+  !%{<0 !missingOperation }>1 ->work
+  work $0
+  work ?! .pending ==
+output:
+stack: [true]
+---
+name: forcing a failed task participates in ordinary error recovery
+confidence: low
+code: |
+  {fallback<0 .null }>1
+  !%{<0 !missingOperation }>1 ->work
+  work $!fallback
+  work !
+output:
+stack: [null]
+---
+name: forcing a failed task repeatedly observes the preserved error
+confidence: low
+commentary: |
+  Recovery does not consume or mutate the task's failure outcome. Each
+  alias receives an independently thrown copy of the same preserved error.
+code: |
+  !%{<0 !missingOperation }>1 ->work
+  work ${<1 ->error error.type }>1
+  work ! ->first
+  work ${<1 ->error error.type }>1
+  work ! ->second
+  first second
+output:
+stack: ["unknown-function", "unknown-function"]
+---
+name: task capture reads retain definition-time ordinary values
+confidence: low
+code: |
+  7 ->limit
+  !%{<0 :limit }>1 ->work
+  9 ->limit
+  work !
+output:
+stack: [7]
+---
+name: a task may create and update its own local bindings
+confidence: low
+code: |
+  5 !%{<1
+    ->value
+    value 2 * ->value
+    value 1 +
+  }>1
+  !
+output:
+stack: [11]
+---
+name: a task cannot store into an outer ordinary binding
+confidence: low
+commentary: |
+  A task may read a captured outer binding, but crossing the task boundary
+  changes that binding into an immutable capture for the task body.
+code: |
+  0 ->count
+  !%{<0
+    1 ->:count
+    :count
+  }>1 ->work
+  work !
+output:
+error: invalid-context
+stack:
+---
+name: a task callback receives the successful result
+confidence: low
+commentary: |
+  Attaching % directly to a task registers an event-style completion callback.
+  It is not needed for ordinary sequencing because concrete-value use resolves
+  tasks automatically.
+code: |
+  7 !%{<1 2 * }>1 ->work
+  work %{<1 1 + !print }>0
+  work !
+output: |
+  15
+stack: [14]
+---
+name: multiple callbacks can observe one task completion
+confidence: low
+commentary: |
+  Callback execution order is intentionally unspecified. The task result
+  remains available independently of all registered callbacks.
+code: |
+  5 !%{<1 2 * }>1 ->work
+  work %{<1 ->result "first: " result !toString + !print }>0
+  work %{<1 ->result "second: " result !toString + !print }>0
+  work !
+output_matches:
+  - "first: 10"
+  - "second: 10"
+stack: [10]
+---
+name: a callback runs with a private stack frame
+confidence: low
+code: |
+  99
+  5 !%{<1 2 * }>1 ->work
+  work %{<1
+    1 +
+    !print
+  }>0
+  work !
+output: |
+  11
+stack: [99, 10]
+---
+name: task inspection returns completed lifecycle value
+confidence: low
+code: |
+  21 !%{<1 2 * }>1 ->work
+  work ! ->result
+  work ?! .completed ==
+  result
+output:
+stack: [true, 42]

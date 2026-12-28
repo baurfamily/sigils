@@ -172,6 +172,8 @@ struct REPLPersistence {
 
 enum REPLMetaCommand: Equatable {
     case help
+    case bindings
+    case tasks
     case save(String?)
     case sessions
     case delete(String)
@@ -191,6 +193,12 @@ enum REPLMetaCommand: Equatable {
         switch name {
         case "/help":
             return argument.isEmpty ? .success(.help) : .failure("/help accepts no argument")
+        case "/bindings":
+            return argument.isEmpty ? .success(.bindings)
+                : .failure("/bindings accepts no argument")
+        case "/tasks":
+            return argument.isEmpty ? .success(.tasks)
+                : .failure("/tasks accepts no argument")
         case "/save":
             return .success(.save(argument.isEmpty ? nil : argument))
         case "/sessions":
@@ -210,6 +218,8 @@ enum REPLMetaCommand: Equatable {
     static let helpText = """
     REPL commands:
       /help             Show this command list
+      /bindings         List active bindings
+      /tasks            List task and timer handles
       /save <name>      Save the current state as a named session
       /sessions         List named sessions
       /delete <name>    Delete a named session

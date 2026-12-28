@@ -421,6 +421,7 @@ final class WorkspaceModel: ObservableObject {
     private var runURL: URL?
     private var testTask: Task<Void, Never>?
     private var automaticTestTask: Task<Void, Never>?
+    private var consolePumpTask: Task<Void, Never>?
     private var suppressAutomaticTestsOnSave = false
     private var activeRunInput = ""
     private var debugSession: StudioDebugSession?
@@ -1324,6 +1325,7 @@ final class WorkspaceModel: ObservableObject {
             runTask = nil
             isAwaitingRunInput = false
             isRunning = false
+            startConsolePump(runtime: runtime)
         }
     }
 
@@ -1639,6 +1641,36 @@ final class WorkspaceModel: ObservableObject {
             if let diagnostic = result.diagnostic { consoleTranscript += "\(diagnostic)\n" }
             consoleResult = result
             isConsoleRunning = false
+            if debugSession == nil, let runtime { startConsolePump(runtime: runtime) }
+        }
+    }
+
+    func cancelRuntimeTask(_ id: UUID) {
+        guard let runtime else { return }
+        Task {
+            let updated = await runtime.cancelTask(id: id)
+            guard self.runtime === runtime else { return }
+            if let consoleResult {
+                self.consoleResult = consoleResult.replacingTasks(updated.tasks)
+            }
+        }
+    }
+
+    private func startConsolePump(runtime: StudioRuntime) {
+        consolePumpTask?.cancel()
+        consolePumpTask = Task {
+            while !Task.isCancelled, self.runtime === runtime {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard self.runtime === runtime else { return }
+                let pumped = await runtime.pumpTimers()
+                if !pumped.output.isEmpty {
+                    consoleTranscript += pumped.output
+                }
+                if let consoleResult {
+                    self.consoleResult = consoleResult.replacingTasks(pumped.tasks)
+                }
+                if !pumped.tasks.contains(where: \.cancellable) { return }
+            }
         }
     }
 

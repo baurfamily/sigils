@@ -1,0 +1,41 @@
+&:collections
+&:numbers
+
+// Each task owns one file-processing operation. The returned handles can be
+// stored, moved, copied, or awaited independently.
+{:countNumbers<0
+  file://numbers.txt !open#(mode: "read") ->input
+  input !readLines ->lines
+  input !close
+  lines !collections:length
+}>1
+
+{:sumNumbers<0
+  file://numbers.txt !open#(mode: "read") ->input
+  input !readLines ->lines
+  input !close
+  lines !collections:map%numbers:parse ->values
+  values !collections:sum
+}>1
+
+{:longestNumber<0
+  file://numbers.txt !open#(mode: "read") ->input
+  input !readLines ->lines
+  input !close
+  lines !collections:map%{<1 ->line #line }>1 ->lengths
+  lengths !collections:max
+}>1
+
+!%{<0 !countNumbers }>1 ->countWork
+!%{<0 !sumNumbers }>1 ->sumWork
+!%{<0 !longestNumber }>1 ->longestWork
+
+countWork ! ->count
+sumWork ! ->total
+longestWork ! ->longest
+
+| "numeric lines={{count}}"
+  "total={{total}}"
+  "longest entry={{longest}} graphemes"
+  stdio://out
+|!writeLines

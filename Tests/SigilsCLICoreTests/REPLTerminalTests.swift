@@ -115,7 +115,20 @@ import Testing
     #expect(first.contains("STACK  (1)"))
     let second = try run(input: Data("/help\r\u{1B}[A\r\u{4}".utf8))
     #expect(second.contains("/save <name>"))
+    #expect(second.contains("/bindings"))
+    #expect(second.contains("/tasks"))
     #expect(second.contains("> 1 2 +"))
+    let third = try run(input: Data("""
+    42 ->answer
+    /bindings
+    &:time
+    !time:delay#(milliseconds: 1000) ->later
+    /tasks
+    \u{4}
+    """.replacingOccurrences(of: "\n", with: "\r").utf8))
+    #expect(third.contains("answer = 42"))
+    #expect(third.contains("task  pending  later"))
+    #expect(!third.contains("Unable to autosave REPL session"))
 }
 
 @Test func namedAndLastSessionsRestoreInterpreterStateWithoutReplay() throws {

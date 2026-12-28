@@ -902,6 +902,31 @@ struct WorkspaceView: View {
 
         var body: some View {
             List {
+                PersistentDisclosure(id: "tasks", state: $state) {
+                    if let tasks = result?.tasks, !tasks.isEmpty {
+                        ForEach(tasks) { task in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                RuntimeDataRow(
+                                    name: task.name, detail: "\(task.kind) · \(task.state)",
+                                    kind: task.kind
+                                )
+                                Spacer()
+                                if task.cancellable {
+                                    Button("Cancel") {
+                                        workspace.cancelRuntimeTask(task.id)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("No tasks").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Tasks (\(result?.tasks.count ?? 0))",
+                          systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                }
+
                 PersistentDisclosure(id: "bindings", state: $state) {
                     if let bindings = result?.bindings, !bindings.isEmpty {
                         ForEach(bindings, id: \.name) { entry in

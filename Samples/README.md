@@ -26,3 +26,5 @@ bin/sigils <path/to/sample>.sigils
 - **StandardLibraries/** — compositions using the bundled collections and
   math libraries, including transforms, filters, reductions, and captured
   callback state
+- **Tasks/** — deferred file work, shared task aliases and callbacks,
+  cancellation, and preserved task failures

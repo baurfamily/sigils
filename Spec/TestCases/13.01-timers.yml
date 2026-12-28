@@ -1,0 +1,256 @@
+# Proposed native timers and recurring event sources.
+#
+# &:time provides !delay and !interval. A delay returns an ordinary one-shot
+# task immediately. It completes with .null after a positive millisecond
+# duration and otherwise uses the normal task cancellation, failure, callback,
+# alias, state, lazy-resolution, callback, and recovery contracts.
+#
+# An interval is not a task: it is a recurring event source with running,
+# stopped, and failed states. Tick numbers start at one and increase for each
+# scheduled tick. !next returns a one-shot task that receives the next tick.
+# !each attaches a callback for every tick. !- is idempotent and stops future
+# delivery. Timer and delay handles use !- to request cancellation/stop.
+# !completion returns a task that yields .stopped on normal shutdown
+# or preserves the terminal callback failure.
+#
+# Timer callback frames are isolated like task frames. Tick delivery does not
+# overlap: a tick is skipped while an attached callback is still running.
+# Native timing is scheduler-owned and must not block the interpreter host
+# thread.
+---
+name: delay returns a task that completes with null
+confidence: low
+commentary: |
+  delay starts when it is called. The caller may keep working before resolving
+  its one-shot completion.
+code: |
+  &:time
+  !time:delay#(milliseconds: 100) ->later
+  later ?! .pending == ->initial
+  later ! ->result
+  later ?! .completed == ->final
+  initial result final
+output:
+stack: [true, null, true]
+---
+name: a delay can attach a callback through its task handle
+confidence: low
+code: |
+  &:time
+  !time:delay#(milliseconds: 10) ->later
+  later %{<1
+    "elapsed" !print
+  }>0
+  later !
+output: |
+  elapsed
+stack: [null]
+---
+name: delay callback syntax is directly attached
+confidence: low
+commentary: |
+  A callback attached directly to delay receives the task's .null completion
+  value. The call still returns the task handle, so forcing, cancellation,
+  aliases, and additional % callbacks remain available.
+code: |
+  &:time
+  !time:delay#(milliseconds: 10)%{<1
+    "elapsed" !print
+  }>0 ->later
+  later !
+output: |
+  elapsed
+stack: [null]
+---
+name: delay accepts aliases and can be recovered after cancellation
+confidence: low
+code: |
+  &:time
+  !time:delay#(milliseconds: 50) ->delay
+  delay ->alias
+  delay !-
+  alias $"cancelled"
+  alias !
+output:
+stack: ["cancelled"]
+---
+name: cancelling a completed delay is an idempotent no-op
+confidence: low
+code: |
+  &:time
+  !time:delay#(milliseconds: 1) ->later
+  later !
+  later !-
+  later ?! .completed ==
+output:
+stack: [null, true]
+---
+name: delay duration must be a positive integer
+confidence: low
+code: |
+  &:time
+  !time:delay#(milliseconds: 0)
+output:
+error: argument-error
+stack:
+---
+name: delay duration must be measured in explicit milliseconds
+confidence: low
+commentary: |
+  Unitless or misspelled timing options are rejected rather than guessed.
+code: |
+  &:time
+  !time:delay#(seconds: 1)
+output:
+error: argument-error
+stack:
+---
+name: interval inspection returns running lifecycle value
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 10) ->ticks
+  ticks ?! .running ==
+output:
+stack: [true]
+---
+name: next returns a task for the next interval tick
+confidence: low
+commentary: |
+  !next itself is nonblocking and returns an ordinary task. Tick numbers begin
+  at one for the first scheduled interval.
+code: |
+  &:time
+  !time:interval#(milliseconds: 1) ->ticks
+  ticks !next ->firstTick
+  firstTick ! ->tick
+  ticks !-
+  tick
+output:
+stack: [1]
+---
+name: multiple next tasks consume consecutive ticks
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 1) ->ticks
+  ticks !next ->first
+  ticks !next ->second
+  first ! ->one
+  second ! ->two
+  ticks !-
+  one two
+output:
+stack: [1, 2]
+---
+name: forcing an interval directly is an invalid-context operation
+confidence: low
+commentary: |
+  An interval has no single terminal result. Callers choose !next for one tick
+  or !completion for eventual termination.
+code: |
+  &:time
+  !time:interval#(milliseconds: 10) ->ticks
+  ticks !
+output:
+error: invalid-context
+---
+name: interval accepts an attached callback
+confidence: low
+commentary: |
+  A callback attached directly to interval receives each tick. The interval
+  handle is still returned, so the caller can stop it or obtain its completion
+  task. This direct attachment is the native construction form.
+code: |
+  &:time
+  !time:interval#(milliseconds: 1)%{<1
+    ->tick
+    "tick {{tick}}" !print
+  }>0 ->ticks
+  !time:delay#(milliseconds: 20) ->later
+  later !
+  ticks !-
+output_matches: "tick [0-9]+"
+stack: [null]
+---
+name: each attaches isolated callbacks to interval ticks
+confidence: low
+commentary: |
+  Tick delivery occurs in an isolated callback frame. The delay below provides
+  enough wall-clock time for at least one callback without specifying exact
+  callback count.
+code: |
+  &:time
+  !time:interval#(milliseconds: 1) ->ticks
+  ticks !each%{<1
+    ->tick
+    "tick {{tick}}" !print
+  }>0
+  !time:delay#(milliseconds: 20) ->later
+  later !
+  ticks !-
+output_matches: "tick [0-9]+"
+stack: [null]
+---
+name: stopping an interval is idempotent
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 10) ->ticks
+  ticks !-
+  ticks !-
+  ticks ?! .stopped ==
+output:
+stack: [true]
+---
+name: interval completion is a one-shot task yielding stopped
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 10) ->ticks
+  ticks !completion ->finished
+  ticks !-
+  finished ! .stopped ==
+output:
+stack: [true]
+---
+name: interval completion aliases observe one terminal state
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 10) ->ticks
+  ticks !completion ->first
+  ticks !completion ->second
+  ticks !-
+  first ! ->one
+  second ! ->two
+  one .stopped == two .stopped ==
+output:
+stack: [true, true]
+---
+name: interval callback failure stops and fails completion
+confidence: low
+commentary: |
+  A timer callback is not a detached error island. Its first unhandled failure
+  becomes the interval's immutable terminal failure and also ends delivery.
+code: |
+  &:time
+  !time:interval#(milliseconds: 1) ->ticks
+  ticks !each%{<1 !missingOperation }>0
+  ticks !completion !
+output:
+error: unknown-function
+stack:
+---
+name: interval state reports callback failure
+confidence: low
+code: |
+  &:time
+  !time:interval#(milliseconds: 1) ->ticks
+  ticks !each%{<1 !missingOperation }>0
+  ticks !completion ->finished
+  finished $"handled"
+  finished !
+  ticks ?! .failed ==
+output:
+stack: ["handled", true]

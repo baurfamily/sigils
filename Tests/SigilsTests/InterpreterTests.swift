@@ -2,6 +2,302 @@ import Foundation
 import Testing
 @testable import Sigils
 
+@Test func taskAwaitReturnsPrivateResultAndPreservesCallerStack() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    99 5 !task%{<1 2 * }>1 ->work
+    work !await
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(99), .number(10)])
+}
+
+@Test func detachedInvocationSupportsNamedAndStackCallables() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {:double<1 2 * }>1
+    5 !%double ->named
+    6 double !% ->stacked
+    named ! ->first
+    stacked ! ->second
+    first second
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(10), .number(12)])
+}
+
+@Test func failedImplicitResolutionRestoresTaskOperandsAtomically() throws {
+    var interpreter = Interpreter()
+    #expect(interpreter.evaluate("""
+    2 !%{<1 3 + }>1 ->left
+    1 !%{<1 !missingOperation }>1 ->right
+    left right
+    """).error == nil)
+    let left = try #require(interpreter.stack.first)
+    let right = try #require(interpreter.stack.last)
+    let result = interpreter.evaluate("+")
+    #expect(result.error?.identifier == "unknown-function")
+    #expect(interpreter.stack == [left, right])
+}
+
+@Test func taskAliasesShareIdentityAndSettledFailure() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    !task%{<0 !missingOperation }>1 ->original
+    original ->alias
+    original !await${<1 ->failure failure.type }>1 ->first
+    alias !await${<1 ->failure failure.type }>1 ->second
+    first second
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [
+        .string("unknown-function"), .string("unknown-function"),
+    ])
+    let original = try #require(interpreter.variables["original"])
+    let alias = try #require(interpreter.variables["alias"])
+    guard case .task(let originalTask) = original,
+          case .task(let aliasTask) = alias else {
+        Issue.record("task aliases must retain task values")
+        return
+    }
+    #expect(originalTask === aliasTask)
+}
+
+@Test func taskCancellationIsIdempotentAfterCompletion() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    21 !task%{<1 2 * }>1 ->work
+    work !await ->value
+    work !cancel
+    work !state ->state
+    value state
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(42), .string("completed")])
+}
+
+@Test func taskCapturesAreFrozenAndCannotBeStoredThrough() {
+    var interpreter = Interpreter()
+    let captured = interpreter.evaluate("""
+    7 ->limit
+    !task%{<0 :limit }>1 ->work
+    9 ->limit
+    work !await
+    """)
+    #expect(captured.error == nil)
+    #expect(interpreter.stack == [.number(7)])
+
+    var writer = Interpreter()
+    let rejected = writer.evaluate("""
+    0 ->count
+    !task%{<0 1 ->:count }>1 ->work
+    work !await
+    """)
+    #expect(rejected.error?.code == .invalidContext)
+    #expect(writer.variables["count"] == .number(0))
+}
+
+@Test func taskCaptureIsolationAlsoAppliesInsideInterpolation() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    0 ->count
+    !task%{<0 "{{1 ->:count :count}}" }>1 ->work
+    work !await
+    """)
+    #expect(result.error?.code == .invalidContext)
+    #expect(interpreter.variables["count"] == .number(0))
+}
+
+@Test func nativeDelayCompletesAsynchronouslyAndSupportsAttachedCallbacks() {
+    var interpreter = Interpreter()
+    let started = Date()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 20)%{<1
+      "elapsed" !print
+    }>0 ->later
+    later !await
+    """)
+    #expect(result.error == nil)
+    #expect(result.output == "elapsed\n")
+    #expect(Date().timeIntervalSince(started) >= 0.015)
+    #expect(interpreter.stack == [.null])
+}
+
+@Test func intervalNextAndCompletionUseOneShotTasks() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    ticks !next ->first
+    first !await ->tick
+    ticks !completion ->finished
+    ticks !stop
+    finished !await ->state
+    tick state
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(1), .taskState(.stopped)])
+}
+
+@Test func completedExternalTaskStillRunsNewlyAttachedCallback() throws {
+    var interpreter = Interpreter()
+    let created = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 5) ->later
+    """)
+    #expect(created.error == nil)
+    Thread.sleep(forTimeInterval: 0.015)
+    let completed = interpreter.evaluate("""
+    later !then%{<1 "later" !print }>0
+    """)
+    #expect(completed.error == nil)
+    #expect(completed.output == "later\n")
+}
+
+@Test func cancelledIntervalWaiterDoesNotConsumeTheNextTick() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    ticks !next ->cancelled
+    ticks !next ->live
+    cancelled !cancel
+    live !await ->tick
+    ticks !stop
+    tick
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(1)])
+}
+
+@Test func timerPumpDeliversRecurringCallbacksBetweenEvaluations() throws {
+    var interpreter = Interpreter()
+    let created = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5)%{<1
+      ->tick
+      "tick {{tick}}" !print
+    }>0 ->ticks
+    """)
+    #expect(created.error == nil)
+    func pump() -> ExecutionResult {
+        let deadline = Date().addingTimeInterval(0.2)
+        repeat {
+            Thread.sleep(forTimeInterval: 0.01)
+            let result = interpreter.pumpTimers()
+            if !result.output.isEmpty { return result }
+        } while Date() < deadline
+        return ExecutionResult(output: "", error: nil)
+    }
+    let first = pump()
+    let second = pump()
+    #expect(first.output.contains("tick "))
+    #expect(second.output.contains("tick "))
+    #expect(first.output != second.output)
+    #expect(interpreter.evaluate("ticks !stop").error == nil)
+}
+
+@Test func timerPumpDeliversCompletedDelayCallbacksWithoutForcingTask() throws {
+    var interpreter = Interpreter()
+    #expect(interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 5)%{<1 "done" !print }>0 ->later
+    """).error == nil)
+    let deadline = Date().addingTimeInterval(0.2)
+    var output = ""
+    while output.isEmpty, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+        output += interpreter.pumpTimers().output
+    }
+    #expect(output == "done\n")
+}
+
+@Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
+    var interpreter = Interpreter()
+    let started = interpreter.evaluate("""
+    &:time
+    !time:interval#(milliseconds: 5) ->ticks
+    !missing
+    """)
+    #expect(started.error?.code == .unknownFunction)
+    guard let timer = interpreter.variables["ticks"], case .timer(let value) = timer else {
+        Issue.record("Expected ticks binding to retain its timer")
+        return
+    }
+    #expect(value.status == "stopped")
+}
+
+@Test func runtimeTaskSnapshotsExposeBindingsAndCancellation() {
+    var interpreter = Interpreter()
+    let started = interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 1000) ->later
+    """)
+    #expect(started.error == nil)
+    let task = interpreter.taskSnapshots().first
+    #expect(task?.name == "later")
+    #expect(task?.kind == "task")
+    #expect(task?.state == "pending")
+    if let id = task?.id {
+        #expect(interpreter.cancelTask(id: id))
+    }
+    #expect(interpreter.taskSnapshots().first?.state == "cancelled")
+}
+
+@Test(arguments: [
+    ("deferred-file-report", """
+    numeric lines=5
+    total=160
+    longest entry=3 graphemes
+
+    """),
+    ("callbacks-and-cancellation", """
+    first observer: 10
+    observed 10
+    state before await=.pending
+    result=10
+    state after cleanup=.completed
+    cancelled before use
+
+    """),
+    ("isolated-failures", """
+    first lookup failed: order-not-found
+    second lookup failed: order-not-found
+    .failed
+    captured answer=30
+
+    """),
+])
+func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let directory = root.appendingPathComponent("Samples/Tasks")
+    let source = try String(
+        contentsOf: directory.appendingPathComponent("\(name).sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    interpreter.importRoot = directory
+    #expect(try interpreter.execute(source) == expected)
+    #expect(interpreter.stack.isEmpty)
+}
+
+@Test func timedTaskSampleRunsAHeartbeatAndStopsCleanly() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(
+        contentsOf: root.appendingPathComponent("Samples/Tasks/timed-heartbeat.sigils"),
+        encoding: .utf8
+    )
+    var interpreter = Interpreter()
+    let output = try interpreter.execute(source)
+    #expect(output.contains("heartbeat 1\n"))
+    #expect(output.contains("delay completed\n"))
+    #expect(output.hasSuffix("heartbeat state=.stopped\n"))
+    #expect(interpreter.stack.isEmpty)
+}
+
 @Test func bundledGrimoireResourceIsAvailable() throws {
     let root = try #require(StandardLibrary.grimoireURL)
     var isDirectory: ObjCBool = false

@@ -33,12 +33,17 @@ internal enum SessionSnapshotCodec {
         let encoder = Encoder()
         let scopes = try context.scopes.keys.sorted().map { id -> [String: Any] in
             let scope = context.scopes[id]!
+            let handlers: [(String, RegisteredErrorHandler)] =
+                scope.errorHandlers.compactMap { entry in
+                guard encoder.canPersist(entry.value) else { return nil }
+                return (entry.key, entry.value)
+            }
             return [
                 "id": id,
                 "parent": scope.parent as Any? ?? NSNull(),
                 "bindings": try encoder.encodeBindings(scope.bindings),
                 "immutableStructFields": Array(scope.immutableStructFields).sorted(),
-                "handlers": try scope.errorHandlers.map { identifier, handler in
+                "handlers": try handlers.map { identifier, handler in
                     [
                         "identifier": identifier,
                         "handler": try encoder.encodeHandler(handler),
@@ -155,6 +160,177 @@ internal enum SessionSnapshotCodec {
         private var structValues: [String: StructDefinition] = [:]
         private var errorValues: [String: ErrorDefinition] = [:]
 
+        func canPersist(_ handler: RegisteredErrorHandler) -> Bool {
+            switch handler {
+            case .callable(let function):
+                return canPersist(.function(function))
+            case .value(let value):
+                return canPersist(value)
+            }
+        }
+
+        func canPersist(_ value: Value) -> Bool {
+            var functions: Set<UUID> = []
+            var modules: Set<UUID> = []
+            var structs: Set<UUID> = []
+            var errors: Set<UUID> = []
+            return canPersist(
+                value, functions: &functions, modules: &modules,
+                structs: &structs, errors: &errors
+            )
+        }
+
+        private func canPersist(
+            _ value: Value, functions: inout Set<UUID>, modules: inout Set<UUID>,
+            structs: inout Set<UUID>, errors: inout Set<UUID>
+        ) -> Bool {
+            switch value {
+            case .resource, .fileHandle, .stdioHandle, .task, .timer:
+                return false
+            case .array(let values), .tuple(let values):
+                return values.allSatisfy {
+                    canPersist(
+                        $0, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                }
+            case .record(let record):
+                return record.fields.allSatisfy {
+                    canPersist(
+                        $0.key, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    ) && canPersist(
+                        $0.value, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                }
+            case .function(let function):
+                guard functions.insert(function.identity).inserted else { return true }
+                return canPersist(
+                    function.captured, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            case .module(let module):
+                guard modules.insert(module.identity).inserted else { return true }
+                return canPersist(
+                    module.table, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            case .shape(let shape):
+                return canPersist(
+                    shape.captured, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                ) && shape.fields.allSatisfy { field in
+                    (field.literalDefault.map {
+                        canPersist(
+                            $0, functions: &functions, modules: &modules,
+                            structs: &structs, errors: &errors
+                        )
+                    } ?? true) && canPersist(
+                        field.type, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                }
+            case .type(let type):
+                return canPersist(
+                    type, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            case .structType(let definition):
+                return canPersist(
+                    definition, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            case .structure(let structure):
+                return canPersist(
+                    structure.definition, functions: &functions,
+                    modules: &modules, structs: &structs, errors: &errors
+                ) && canPersist(
+                    .record(structure.fields), functions: &functions,
+                    modules: &modules, structs: &structs, errors: &errors
+                )
+            case .errorType(let definition):
+                return canPersist(
+                    definition, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            case .error(let error):
+                return error.context.fields.allSatisfy {
+                    canPersist(
+                        $0.key, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    ) && canPersist(
+                        $0.value, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                }
+            default:
+                return true
+            }
+        }
+
+        private func canPersist(
+            _ bindings: [String: Value], functions: inout Set<UUID>,
+            modules: inout Set<UUID>, structs: inout Set<UUID>, errors: inout Set<UUID>
+        ) -> Bool {
+            bindings.values.allSatisfy {
+                canPersist(
+                    $0, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            }
+        }
+
+        private func canPersist(
+            _ type: LanguageType, functions: inout Set<UUID>, modules: inout Set<UUID>,
+            structs: inout Set<UUID>, errors: inout Set<UUID>
+        ) -> Bool {
+            guard case .structure(let definition) = type else { return true }
+            return canPersist(
+                definition, functions: &functions, modules: &modules,
+                structs: &structs, errors: &errors
+            )
+        }
+
+        private func canPersist(
+            _ definition: StructDefinition, functions: inout Set<UUID>,
+            modules: inout Set<UUID>, structs: inout Set<UUID>, errors: inout Set<UUID>
+        ) -> Bool {
+            guard structs.insert(definition.identity).inserted else { return true }
+            return definition.captured.values.allSatisfy {
+                canPersist(
+                    $0, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            } && definition.methods.values.flatMap { $0 }.allSatisfy {
+                canPersist(
+                    .function($0.function), functions: &functions,
+                    modules: &modules, structs: &structs, errors: &errors
+                )
+            } && definition.fields.allSatisfy { field in
+                (field.literalDefault.map {
+                    canPersist(
+                        $0, functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                } ?? true) && canPersist(
+                    field.type, functions: &functions, modules: &modules,
+                    structs: &structs, errors: &errors
+                )
+            }
+        }
+
+        private func canPersist(
+            _ definition: ErrorDefinition, functions: inout Set<UUID>,
+            modules: inout Set<UUID>, structs: inout Set<UUID>, errors: inout Set<UUID>
+        ) -> Bool {
+            guard errors.insert(definition.identity).inserted else { return true }
+            return canPersist(
+                .shape(definition.context), functions: &functions,
+                modules: &modules, structs: &structs, errors: &errors
+            )
+        }
+
         func finishDefinitions() throws {
             for (id, function) in functionValues where functions[id] == nil {
                 functions[id] = try encodeFunction(function)
@@ -171,11 +347,11 @@ internal enum SessionSnapshotCodec {
         }
 
         func encodeValues(_ values: [Value]) throws -> [[String: Any]] {
-            try values.map(encodeValue)
+            try values.filter(canPersist).map(encodeValue)
         }
 
         func encodeBindings(_ bindings: [String: Value]) throws -> [String: Any] {
-            try bindings.reduce(into: [:]) { result, entry in
+            try bindings.filter { canPersist($0.value) }.reduce(into: [:]) { result, entry in
                 result[entry.key] = try encodeValue(entry.value)
             }
         }
@@ -195,6 +371,7 @@ internal enum SessionSnapshotCodec {
             case .string(let text): return ["type": "string", "value": text]
             case .boolean(let boolean): return ["type": "boolean", "value": boolean]
             case .null: return ["type": "null"]
+            case .taskState(let state): return ["type": "taskState", "value": state.rawValue]
             case .boundary: return ["type": "boundary"]
             case .regex(let regex):
                 return ["type": "regex", "pattern": regex.pattern, "flags": regex.flags]
@@ -238,9 +415,9 @@ internal enum SessionSnapshotCodec {
                 ]
             case .error(let error):
                 return ["type": "error", "error": try encodeError(error)]
-            case .resource, .fileHandle, .stdioHandle:
+            case .resource, .fileHandle, .stdioHandle, .task, .timer:
                 throw SessionSnapshotError.unsupportedValue(
-                    "Session state contains a non-serializable resource or I/O handle"
+                    "Session state contains a non-serializable resource, task, or I/O handle"
                 )
             }
         }
@@ -478,6 +655,12 @@ internal enum SessionSnapshotCodec {
                 guard let value = object["value"] as? Bool else { break }
                 return .boolean(value)
             case "null": return .null
+            case "taskState":
+                guard let raw = object["value"] as? String,
+                      let state = TaskState(rawValue: raw) else {
+                    throw SessionSnapshotError.invalidSnapshot("Task state is invalid")
+                }
+                return .taskState(state)
             case "boundary": return .boundary
             case "regex":
                 guard let pattern = object["pattern"] as? String,

@@ -83,7 +83,7 @@ A named REPL saves:
 
 - to its named snapshot and the last-session snapshot after the same save
   points;
-- or to neither if the snapshot cannot be serialized safely.
+- or to neither if the remaining serializable state cannot be encoded safely.
 
 Saving failure is reported explicitly and must not claim that the session was
 saved. The REPL remains usable in memory.
@@ -107,6 +107,7 @@ The snapshot does not store:
 
 - live input/output handles;
 - open file handles;
+- task, timer, delay, and other transient event handles;
 - output transcripts;
 - pending multiline input;
 - active call frames or paused execution;
@@ -118,10 +119,13 @@ Scalars, arrays, tuples, records, regexes, errors, boundaries, functions,
 modules, shapes, struct/error definitions, and struct values are eligible for
 graph serialization.
 
-Resources and file/stdio handles are not restorable in the first slice. If any
-reachable state contains one, the save operation fails with a clear
-non-serializable-value diagnostic rather than dropping it or producing a
-partial snapshot.
+Resources, file/stdio handles, tasks, timers, and other transient host handles
+are not restorable. They are omitted from the saved snapshot rather than
+causing autosave to fail. A composite value, binding, or callable whose captured
+graph contains one of those transient values is omitted as a unit. The rest of
+the serializable stack and bindings are retained. Resume therefore restores a
+stable subset of the prior REPL state; it does not claim that external work or
+open handles survived.
 
 Function closures and shared values use reference IDs. The serializer must
 preserve:
@@ -161,6 +165,8 @@ The running terminal REPL supports:
 
 ```text
 /save <name>       save the current state as a named session
+/bindings          list current bindings
+/tasks             list task and timer handles with current status
 /sessions          list named sessions and identify last
 /delete <name>     delete one named session
 /resume <name>     save the current state, then restore the named session

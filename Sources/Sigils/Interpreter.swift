@@ -1514,9 +1514,9 @@ fileprivate struct Parser: Sendable {
         }
         advanceToCallbackClause()
         let suppliedCallback = try callbackClause()
-        let timerNative = nativeFunction(for: preparedFunction.identity)
-            .map { $0 == .delay || $0 == .interval } ?? false
-        if preparedFunction.callback == nil, suppliedCallback != nil, !timerNative {
+        let callbackNative = nativeFunction(for: preparedFunction.identity)
+            .map { $0 == .delay || $0 == .interval || $0 == .httpGet } ?? false
+        if preparedFunction.callback == nil, suppliedCallback != nil, !callbackNative {
             throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
         }
         let callback: FunctionValue?
@@ -1529,7 +1529,7 @@ fileprivate struct Parser: Sendable {
                 suppliedCallback, inputs: contract.inputs, outputs: contract.outputs,
                 role: "Callback \(contract.name)"
             )
-        } else if timerNative, let suppliedCallback {
+        } else if callbackNative, let suppliedCallback {
             callback = try adapting(
                 suppliedCallback, inputs: .fixed(1), outputs: .fixed(0),
                 role: "Timer callback"
@@ -2212,6 +2212,9 @@ fileprivate struct Parser: Sendable {
         switch (method, receiver) {
         case ("open", .resource):
             break
+        case ("get", .resource(let location))
+            where location.uri.hasPrefix("http://") || location.uri.hasPrefix("https://"):
+            break
         case ("read", .fileHandle),
              ("readLine", .fileHandle),
              ("readLines", .fileHandle),
@@ -2245,6 +2248,47 @@ fileprivate struct Parser: Sendable {
         position = end
         switch receiver {
         case .resource(let location):
+            if method == "get" {
+                let timeout: Int
+                if position < characters.count, characters[position] == "#" {
+                    let options = try structInputExpression(depth: 0)
+                    guard case .record(let record) = try evaluateExpression(options),
+                          record.fields.keys.allSatisfy({ $0 == .string("timeoutMilliseconds") }),
+                          record.fields.count <= 1
+                    else {
+                        throw error(
+                            "http:get options accept timeoutMilliseconds",
+                            code: .argumentError
+                        )
+                    }
+                    if let supplied = record.fields[.string("timeoutMilliseconds")] {
+                        guard case .number(let number) = supplied,
+                              let parsed = Int(exactly: number), parsed > 0 else {
+                            throw error(
+                                "http:get requires positive integer timeoutMilliseconds",
+                                code: .argumentError
+                            )
+                        }
+                        timeout = parsed
+                    } else {
+                        timeout = 30_000
+                    }
+                } else {
+                    timeout = 30_000
+                }
+                guard let url = URL(string: location.uri), url.host != nil else {
+                    throw error("http:get requires an HTTP URL", code: .argumentError)
+                }
+                _ = stack.removeLast()
+                let task = TaskValue(external: true)
+                context.pendingTasks.append(task)
+                HTTPClient.startGet(
+                    url: url, timeoutMilliseconds: timeout, task: task,
+                    sourceURL: sourceURL
+                )
+                stack.append(.task(task))
+                return .fixed(1)
+            }
             let mode: FileHandleMode
             if position < characters.count, characters[position] == "#" {
                 let options = try structInputExpression(depth: 0)

@@ -23,13 +23,54 @@ loopback_http:
     headers: {Content-Type: text/plain, X-Sigils: fixture}
     body: hello
 code: |
-  &:http
-  "http://127.0.0.1:8765/ok" !http:get ->response
+  http://127.0.0.1:8765/ok !get ->response
   response ?! .pending == ->state
   <-
   state
 output:
 stack: [true]
+---
+name: HTTP scheme infers the get method without an import
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
+code: |
+  http://127.0.0.1:8765/ok !get ->response
+  response.body
+output:
+stack: ["hello"]
+---
+name: bare HTTP resources preserve paths and query strings
+confidence: low
+loopback_http:
+  - path: /search?q=sigils
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: found
+code: |
+  &:http
+  http://127.0.0.1:8765/search?q=sigils !http:get ->response
+  response.body
+output:
+stack: ["found"]
+---
+name: quoted HTTP strings support dynamic URLs
+confidence: low
+loopback_http:
+  - path: /orders
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: orders
+code: |
+  &:http
+  "orders" ->path
+  "http://127.0.0.1:8765/{{path}}" !http:get ->response
+  response.body
+output:
+stack: ["orders"]
 ---
 name: forcing an HTTP get yields a structured response
 confidence: low
@@ -41,7 +82,7 @@ loopback_http:
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:8765/ok" !http:get ->response
+  http://127.0.0.1:8765/ok !http:get ->response
   response.status
   response.headers
   response.body
@@ -79,7 +120,7 @@ loopback_http:
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:8765/not-found" !http:get ->response
+  http://127.0.0.1:8765/not-found !http:get ->response
   response !
 output:
 stack:
@@ -103,7 +144,7 @@ loopback_http:
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:8765/redirect" !http:get ->response
+  http://127.0.0.1:8765/redirect !http:get ->response
   response.status
   response.finalURL
 output:
@@ -119,7 +160,7 @@ loopback_http:
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:8765/slow"
+  http://127.0.0.1:8765/slow
     !http:get#(timeoutMilliseconds: 10)
     !
 output:
@@ -130,21 +171,21 @@ name: timeout must be a positive integer
 confidence: low
 code: |
   &:http
-  "http://127.0.0.1:8765/ok"
+  http://127.0.0.1:8765/ok
     !http:get#(timeoutMilliseconds: 0)
 output:
 error: argument-error
-stack: ["http://127.0.0.1:8765/ok"]
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
 ---
 name: unknown GET options are rejected before network work starts
 confidence: low
 code: |
   &:http
-  "http://127.0.0.1:8765/ok"
+  http://127.0.0.1:8765/ok
     !http:get#(seconds: 1)
 output:
 error: argument-error
-stack: ["http://127.0.0.1:8765/ok"]
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
 ---
 name: GET rejects non-HTTP URLs before creating a task
 confidence: low
@@ -165,7 +206,7 @@ loopback_http:
     body: slow
 code: |
   &:http
-  "http://127.0.0.1:8765/slow" !http:get ->response
+  http://127.0.0.1:8765/slow !http:get ->response
   response !-
   response $"cancelled"
   response !
@@ -178,7 +219,7 @@ loopback_http: []
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:1/unavailable" !http:get ->response
+  http://127.0.0.1:1/unavailable !http:get ->response
   response $0
   response !
 output:
@@ -194,7 +235,7 @@ loopback_http:
 timeout: 2
 code: |
   &:http
-  "http://127.0.0.1:8765/ok" !http:get ->response
+  http://127.0.0.1:8765/ok !http:get ->response
   response %{<1
     ->response
     response.status !print

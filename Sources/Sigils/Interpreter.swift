@@ -3157,7 +3157,7 @@ fileprivate struct Parser: Sendable {
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
-        if case .task(let task) = stack[stack.count - 1] {
+        if stack.count > 0, case .task(let task) = stack[stack.count - 1] {
             var output = ""
             stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
             pendingOutput += output

@@ -321,6 +321,12 @@ public struct Interpreter {
         return ExecutionResult(output: output, error: failure)
     }
 
+    public var hasPendingAsyncObservers: Bool {
+        context.pendingTasks.contains {
+            $0.isExternalPending && $0.hasAsyncObservers
+        }
+    }
+
     public func cancelTransientWork() {
         context.pendingTasks.forEach { $0.cancel() }
         context.pendingTimers.forEach { $0.stop() }
@@ -1150,6 +1156,7 @@ fileprivate struct Parser: Sendable {
                 }
                 task.attachFailureRecovery(recovery)
                 _ = stack.popLast()
+                try drainTimerCallbacks(output: &output)
             } else {
                 try registerErrorHandler()
             }
@@ -1814,7 +1821,10 @@ fileprivate struct Parser: Sendable {
             while task.isExternalPending {
                 try drainTimerCallbacks(output: &output)
                 if task.isExternalPending {
-                    Thread.sleep(forTimeInterval: 0.001)
+                    RunLoop.current.run(
+                        mode: .default,
+                        before: Date().addingTimeInterval(0.001)
+                    )
                 }
             }
             try drainTimerCallbacks(output: &output)
@@ -1883,6 +1893,28 @@ fileprivate struct Parser: Sendable {
         for task in context.pendingTasks where task.isCompleted {
             try runReadyTaskCallbacks(task, output: &output)
         }
+        for task in context.pendingTasks where task.state == "failed" {
+            if let (failure, recoveries) = task.takeUnhandledFailureRecoveries() {
+                for recovery in recoveries {
+                    _ = try taskRecoveryValue(
+                        recovery, failure: failure, task: task, output: &output
+                    )
+                }
+                context.handledErrors.append(failure)
+            }
+        }
+        for task in context.pendingTasks where task.state == "cancelled" {
+            let failure = error("Task was cancelled", code: .taskCancelled)
+            let recoveries = task.takeUnhandledCancellationRecoveries()
+            for recovery in recoveries {
+                _ = try taskRecoveryValue(
+                    recovery, failure: failure, task: task, output: &output
+                )
+            }
+            if !recoveries.isEmpty {
+                context.handledErrors.append(failure)
+            }
+        }
         context.pendingTasks.removeAll { $0.isCompleted && $0.state == "completed" }
     }
 
@@ -1893,7 +1925,7 @@ fileprivate struct Parser: Sendable {
             try settle(task, output: &output)
         }
         context.pendingTasks.removeAll {
-            $0.state != "pending" || (!$0.isExternalPending && $0.state == "pending")
+            $0.isSettled
         }
     }
 

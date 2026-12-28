@@ -161,6 +161,7 @@ internal struct FunctionContext: Sendable {
             + pendingTasks.map(Value.task) + pendingTimers.map(Value.timer)
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
+        var tasks: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
@@ -210,7 +211,7 @@ internal struct FunctionContext: Sendable {
                     }
                 case .module(let module) where modules.insert(module.identity).inserted:
                     values.append(contentsOf: module.table.values)
-                case .task(let task):
+                case .task(let task) where tasks.insert(task.identity).inserted:
                     values.append(contentsOf: task.references())
                 case .timer(let timer):
                     values.append(contentsOf: timer.references())

@@ -52,6 +52,15 @@ func runSource(
     }
     writeOutput(result.output)
     if let error = result.error { throw error }
+    while interpreter.hasPendingAsyncObservers {
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        let asyncResult = interpreter.pumpTimers()
+        if !asyncResult.output.isEmpty { writeOutput(asyncResult.output) }
+        if !asyncResult.standardError.isEmpty {
+            FileHandle.standardError.write(Data(asyncResult.standardError.utf8))
+        }
+        if let error = asyncResult.error { throw error }
+    }
 }
 
 func readStandardInput() throws -> String {

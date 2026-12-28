@@ -223,6 +223,17 @@ code: |
 output:
 stack: [0]
 ---
+name: transport failure runs its recovery observer without explicit force
+confidence: low
+loopback_http: []
+timeout: 2
+code: |
+  http://127.0.0.1:1/unavailable !get ->response
+  response ${ "failed" !print }
+output: |
+  failed
+stack:
+---
 name: task completion callback receives the HTTP response
 confidence: low
 loopback_http:

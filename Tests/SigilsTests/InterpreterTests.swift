@@ -228,6 +228,16 @@ import Testing
     #expect(interpreter.stack[2] == .number(0))
 }
 
+@Test func failedTaskRecoveryCanCaptureTheTaskWithoutCollectorRecursion() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    http://127.0.0.1:1/profile !get ->profileResponse
+    profileResponse ${ "recovered" !print }
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.taskSnapshots().contains { $0.name == "profileResponse" })
+}
+
 @Test func requestObjectsRetainConfigurationAcrossSnapshots() throws {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("""

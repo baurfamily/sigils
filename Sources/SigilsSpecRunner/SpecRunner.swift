@@ -308,16 +308,29 @@ public enum SpecRunner {
                 }
                 defer { server?.stop() }
                 let execution = interpreter.evaluate(executableSource)
-                let output = execution.output
+                var output = execution.output
+                var asynchronousError: LanguageError?
+                while interpreter.hasPendingAsyncObservers {
+                    RunLoop.current.run(
+                        mode: .default, before: Date().addingTimeInterval(0.001)
+                    )
+                    let observed = interpreter.pumpTimers()
+                    output += observed.output
+                    if let failure = observed.error {
+                        asynchronousError = failure
+                        break
+                    }
+                }
                 interpreter.cancelTransientWork()
-                let receivedError = execution.error.map {
+                let effectiveError = asynchronousError ?? execution.error
+                let receivedError = effectiveError.map {
                     describeError($0, relativeTo: root)
                 } ?? "none"
                 var differences: [String] = []
                 var comparisons: [SpecComparison] = []
                 if timedOut {
                     differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
-                } else if execution.error?.identifier != spec.error {
+                } else if effectiveError?.identifier != spec.error {
                     differences.append(
                         "error expected \(spec.error ?? "none"), got \(receivedError)"
                     )
@@ -328,32 +341,32 @@ public enum SpecRunner {
                     ))
                 }
                 if let expectedMessage = spec.errorMessage,
-                   execution.error?.message != expectedMessage {
+                   effectiveError?.message != expectedMessage {
                     differences.append(
                         "error message expected \(String(reflecting: expectedMessage)), "
-                            + "got \(String(reflecting: execution.error?.message ?? "none"))"
+                            + "got \(String(reflecting: effectiveError?.message ?? "none"))"
                     )
                     comparisons.append(SpecComparison(
                         id: "error-message", title: "Error message",
-                        expected: expectedMessage, received: execution.error?.message ?? "none"
+                        expected: expectedMessage,                         received: effectiveError?.message ?? "none"
                     ))
                 }
                 if let expectedContext = spec.errorContext,
-                   !expectedContext.matches(.record(execution.error?.context ?? RecordValue([:]))) {
+                   !expectedContext.matches(.record(effectiveError?.context ?? RecordValue([:]))) {
                     differences.append(
                         "error context expected \(expectedContext.description), "
-                            + "got \(Value.record(execution.error?.context ?? RecordValue([:])).description)"
+                            + "got \(Value.record(effectiveError?.context ?? RecordValue([:])).description)"
                     )
                     comparisons.append(SpecComparison(
                         id: "error-context", title: "Error context",
                         expected: expectedContext.description,
                         received: Value.record(
-                            execution.error?.context ?? RecordValue([:])
+                            effectiveError?.context ?? RecordValue([:])
                         ).description
                     ))
                 }
                 if let expectedSource = spec.errorSource {
-                    let actualSource = execution.error?.sourceURL?.path ?? ""
+                    let actualSource = effectiveError?.sourceURL?.path ?? ""
                     if !actualSource.hasSuffix(expectedSource) {
                         differences.append(
                             "error source expected \(String(reflecting: expectedSource)), got \(String(reflecting: actualSource))"

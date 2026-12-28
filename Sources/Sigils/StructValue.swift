@@ -2,10 +2,12 @@ import Foundation
 
 public enum LanguageCapability: Hashable, Sendable {
     case readable
+    case http
 
     public var name: String {
         switch self {
         case .readable: "readable"
+        case .http: "http"
         }
     }
 }
@@ -37,6 +39,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case (.capability(.readable), .fileHandle(let handle)):
             return handle.mode == .read && !handle.closed
         case (.capability(.readable), .stdioHandle(.input)): return true
+        case (.capability(.http), .resource(let resource)):
+            return resource.uri.hasPrefix("http://") || resource.uri.hasPrefix("https://")
         case (.structure(let expected), .structure(let actual)):
             return expected == actual.definition
         case (.structure, .record):

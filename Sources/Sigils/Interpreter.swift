@@ -1044,9 +1044,11 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
+            } else if position < characters.count, characters[position] == "#" {
+                try conformsTo()
             } else if position < characters.count, characters[position] == "!" {
                 position += 1
-                guard let value = stack.last else {
+                guard let value = stack.popLast() else {
                     throw error("Task state inspection needs a value", code: .stackUnderflow)
                 }
                 if case .task(let task) = value {
@@ -4016,6 +4018,54 @@ fileprivate struct Parser: Sendable {
         let result = try evaluateModulo(left, right: right)
         stack.removeLast(min(2, available))
         stack.append(result)
+    }
+
+    mutating func conformsTo() throws(LanguageError) {
+        position += 1
+        guard position < characters.count else {
+            throw error("Attach a conformance target to ?#", code: .missingAttachedDestination)
+        }
+        let target: Value
+        if isIdentifierStart(characters[position]) {
+            let saved = position
+            let name = identifier()
+            if name == "http" {
+                target = .type(.capability(.http))
+            } else {
+                position = saved
+                target = try evaluateExpression(
+                    expressionOperand(depth: 0, allowFields: false)
+                )
+            }
+        } else {
+            target = try evaluateExpression(
+                expressionOperand(depth: 0, allowFields: false)
+            )
+        }
+        guard let value = stack.popLast() else {
+            throw error("Conformance needs a value", code: .stackUnderflow)
+        }
+        let result: Bool
+        switch target {
+        case .shape(let shape):
+            result = shapeConforms(value, to: shape)
+        case .type(let type):
+            result = type.accepts(value)
+        default:
+            throw error("Conformance target must be a shape, capability, or type",
+                        code: .typeError)
+        }
+        stack.append(.boolean(result))
+    }
+
+    func shapeConforms(_ value: Value, to shape: ShapeValue) -> Bool {
+        guard let record = keyedFields(value) else { return false }
+        return shape.fields.allSatisfy { field in
+            guard let actual = record.fields[.string(field.name)] else {
+                return field.optional
+            }
+            return field.type.accepts(actual)
+        }
     }
 
     mutating func applyPostfixOperation() throws(LanguageError) {

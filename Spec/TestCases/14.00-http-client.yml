@@ -24,9 +24,8 @@ loopback_http:
     body: hello
 code: |
   http://127.0.0.1:8765/ok !get ->response
-  response ?! .pending == ->state
-  <-
-  state
+  response ?!
+  .pending ==
 output:
 stack: [true]
 ---
@@ -104,9 +103,8 @@ loopback_http:
 code: |
   &:http
   http://127.0.0.1:8765/ok !http:get ->response
-  response ?! .pending == ->state
-  <-
-  state
+  response ?!
+  .pending ==
 output:
 stack: [true]
 ---

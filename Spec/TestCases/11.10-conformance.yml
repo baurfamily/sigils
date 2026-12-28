@@ -1,0 +1,74 @@
+# Proposed structural shape and runtime capability conformance.
+#
+# ?# consumes its ordinary value input and pushes a boolean. A shape right
+# operand checks structural conformance: required fields exist and satisfy their
+# declared types, while extra fields are allowed. A capability right operand
+# asks the runtime whether the value currently supports that behavior.
+---
+name: record conforms to a structural shape
+confidence: low
+code: |
+  #<(legs:integer) ->MammalShape
+  #(legs: 4, bark: .true) ?#MammalShape
+output:
+stack: [true]
+---
+name: record can conform to multiple independent shapes
+confidence: low
+code: |
+  #<(legs:integer) ->MammalShape
+  #<(legs:integer, bark:boolean) ->DogShape
+  #(legs: 4, bark: .true) ->spot
+  spot ?#MammalShape
+  spot ?#DogShape
+output:
+stack: [true, true]
+---
+name: record conformance rejects a missing required field
+confidence: low
+code: |
+  #<(legs:integer, cellPhone:boolean) ->HumanShape
+  #(legs: 4, bark: .true) ?#HumanShape
+output:
+stack: [false]
+---
+name: conformance permits extra fields
+confidence: low
+code: |
+  #<(legs:integer) ->AnimalShape
+  #(legs: 4, bark: .true, name: "Spot") ?#AnimalShape
+output:
+stack: [true]
+---
+name: readable capability reflects current handle state
+confidence: low
+files:
+  input.txt: hello
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input ?->copy
+  copy ?#readable
+  input !close
+  input ?#readable
+output:
+stack:
+  - file-handle:
+      location: file://input.txt
+      mode: read
+      closed: true
+  - true
+  - false
+---
+name: HTTP resource advertises the http capability without an import
+confidence: low
+code: |
+  http://127.0.0.1:8765/ok ?#http
+output:
+stack: [true]
+---
+name: file resource does not advertise the http capability
+confidence: low
+code: |
+  file://input.txt ?#http
+output:
+stack: [false]

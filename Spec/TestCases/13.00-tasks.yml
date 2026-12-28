@@ -190,35 +190,29 @@ code: |
   !%{<0 10 }>1 ->original
   original ->alias
   original !-
-  alias ?! .cancelled == ->state
-  <-
-  state
+  alias ?!
+  .cancelled ==
 output:
 stack: [true]
 ---
-name: task state inspection is non-consuming
+name: task state inspection consumes the task and produces state
 confidence: low
 commentary: |
-  ?! follows the question-mark convention: it asks without taking. The task
-  remains on the stack and the lifecycle value is pushed above it.
+  ?! asks for lifecycle state. It consumes the inspected task copy and pushes
+  the lifecycle value; retain another alias when the task is still needed.
 code: |
-  !%{<0 10 }>1
-  ?! ->state
-  state
+  !%{<0 10 }>1 ?->work
+  work ?!
 output:
-stack:
-  - {task: completed}
-  - .pending
+stack: [{task: completed}, .pending]
 ---
 name: task state can be inspected inside a bracketed expression
 confidence: low
 code: |
   !%{<0 10 }>1 ->work
-  work [?! == .pending] ->state
-  <-
-  state
+  work [?! == .pending]
 output:
-stack: [true]
+stack: [{task: completed}, true]
 ---
 name: field access implicitly resolves a lazy task value
 confidence: low
@@ -261,9 +255,8 @@ code: |
   21 !%{<1 2 * }>1 ->work
   work ! ->result
   work !-
-  work ?! .completed == ->state
-  <-
-  state
+  work ?!
+  .completed ==
   result
 output:
 stack: [true, 42]
@@ -274,9 +267,8 @@ code: |
   !%{<0 10 }>1 ->work
   work !-
   work !-
-  work ?! .cancelled == ->state
-  <-
-  state
+  work ?!
+  .cancelled ==
 output:
 stack: [true]
 ---
@@ -311,9 +303,8 @@ confidence: low
 code: |
   !%{<0 !missingOperation }>1 ->work
   work $0
-  work ?! .pending == ->state
-  <-
-  state
+  work ?!
+  .pending ==
 output:
 stack: [true]
 ---
@@ -428,9 +419,8 @@ confidence: low
 code: |
   21 !%{<1 2 * }>1 ->work
   work ! ->result
-  work ?! .completed == ->state
-  <-
-  state
+  work ?!
+  .completed ==
   result
 output:
 stack: [true, 42]

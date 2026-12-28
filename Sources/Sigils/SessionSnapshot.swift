@@ -538,6 +538,7 @@ internal enum SessionSnapshotCodec {
             case .boolean: return ["name": "boolean"]
             case .resource: return ["name": "resource"]
             case .capability(.readable): return ["name": "readable"]
+            case .capability(.http): return ["name": "http"]
             case .structure(let definition):
                 let id = definition.identity.uuidString
                 structValues[id] = definition
@@ -944,6 +945,7 @@ internal enum SessionSnapshotCodec {
             case "boolean": return .boolean
             case "resource": return .resource
             case "readable": return .capability(.readable)
+            case "http": return .capability(.http)
             case "structure":
                 guard let id = object["id"] as? String else { break }
                 return .structure(try decodeStruct(id))

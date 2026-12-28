@@ -143,6 +143,7 @@ public enum ErrorCode: String, Sendable {
     case missingAttachedDestination = "missing-attached-destination"
     case invalidDestination = "invalid-destination"
     case invalidStackIndex = "invalid-stack-index"
+    case timeout = "timeout-error"
     case stackIndexOutOfBounds = "stack-index-out-of-bounds"
     case mixedStackOperandStyles = "mixed-stack-operand-styles"
     case undefinedField = "undefined-field"
@@ -899,6 +900,9 @@ fileprivate struct Parser: Sendable {
     private static let intervalIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C021"
     )!
+    private static let httpGetIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C030"
+    )!
     private static let compileRegexIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C010"
     )!
@@ -1042,7 +1046,7 @@ fileprivate struct Parser: Sendable {
                 try loopTest()
             } else if position < characters.count, characters[position] == "!" {
                 position += 1
-                guard let value = stack.popLast() else {
+                guard let value = stack.last else {
                     throw error("Task state inspection needs a value", code: .stackUnderflow)
                 }
                 if case .task(let task) = value {
@@ -1613,18 +1617,21 @@ fileprivate struct Parser: Sendable {
             function = callable
             position += 1
         }
-        guard function.inputs != .shared,
-              case .fixed(1) = function.outputs else {
+        let prepared = completing(function, inputs: .fixed(0), outputs: .fixed(1))
+        guard case .fixed(let outputCount) = prepared.outputs, outputCount <= 1,
+              prepared.inputs == .fixed(0)
+                || prepared.inputs == .fixed(1)
+                || prepared.inputs == .bounded else {
             throw error(
-                "Detached tasks require a private input signature and one output",
+                "Detached tasks require a private input signature and zero or one output",
                 code: .typeError
             )
         }
-        let inputs = try functionInputStack(function, segmentInput: false)
+        let inputs = try functionInputStack(prepared, segmentInput: false)
         let task = TaskValue(
             plan: TaskExecutionPlan(
-                function: function,
-                capturedScopes: taskCapturedScopes(from: function.parentScope)
+                function: prepared,
+                capturedScopes: taskCapturedScopes(from: prepared.parentScope)
             ),
             inputs: inputs.values
         )
@@ -1816,14 +1823,16 @@ fileprivate struct Parser: Sendable {
                 task.fail(failure)
                 return
             }
-            guard result.count == 1, let value = result.first else {
+            let expected = task.hasValue ? 1 : 0
+            guard result.count == expected else {
                 let failure = error(
-                    "Task produced \(result.count) outputs; expected 1",
-                    code: .stackUnderflow
+                    "Task produced \(result.count) outputs; expected \(expected)",
+                    code: result.count < expected ? .stackUnderflow : .typeError
                 )
                 task.fail(failure)
                 return
             }
+            let value = result.first ?? .null
             let callbacks = task.complete(value)
             for callback in callbacks {
                 _ = try executeIsolated(
@@ -2116,8 +2125,12 @@ fileprivate struct Parser: Sendable {
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
         pendingRecoveryStack = stack.values
         pendingRecoveryOutputs = .fixed(1)
-        stack.append(try resolvedTaskValue(task, output: &output))
-        return .fixed(1)
+        let result = try resolvedTaskValue(task, output: &output)
+        if task.hasValue {
+            stack.append(result)
+            return .fixed(1)
+        }
+        return .fixed(0)
     }
 
     @inline(never)
@@ -2151,6 +2164,17 @@ fileprivate struct Parser: Sendable {
         case .start, .external, .running:
             throw error("Task is still running", code: .invalidContext)
         }
+    }
+
+    @inline(never)
+    mutating func concreteTaskValue(
+        _ task: TaskValue, output: inout String
+    ) throws(LanguageError) -> Value {
+        guard task.hasValue else {
+            try settle(task, output: &output)
+            throw error("Task completed without a value", code: .invalidContext)
+        }
+        return try resolvedTaskValue(task, output: &output)
     }
 
     @inline(never)
@@ -2638,7 +2662,7 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.popLast()
             if case .task(let task) = value {
-                let resolved = try resolvedTaskValue(task, output: &output)
+                let resolved = try concreteTaskValue(task, output: &output)
                 if resolved != .null { output += resolved.description + "\n" }
                 return nil
             }
@@ -3635,6 +3659,30 @@ fileprivate struct Parser: Sendable {
             context.loadedModules[key] = module
             return module
         }
+        if name == "http" {
+            let key = "native:http"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "get": .function(nativeFunction(
+                        named: "get", kind: .httpGet, outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "timeoutMilliseconds", typeName: "integer",
+                                type: .integer, optional: true,
+                                defaultValue: nil, literalDefault: .number(30_000),
+                                converter: nil, recovery: nil
+                            )
+                        ],
+                        inputs: .fixed(1)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         var roots: [URL] = []
         if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
             roots.append(URL(fileURLWithPath: override))
@@ -3663,6 +3711,7 @@ fileprivate struct Parser: Sendable {
         case .randomInt: Self.randomIntIdentity
         case .delay: Self.delayIdentity
         case .interval: Self.intervalIdentity
+        case .httpGet: Self.httpGetIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -3884,7 +3933,16 @@ fileprivate struct Parser: Sendable {
         guard let source = stack.last else {
             throw error("Field access requires a value", code: .stackUnderflow)
         }
-        let value = try fieldValue(source, name: name)
+        let resolved: Value
+        if case .task(let task) = source {
+            var output = pendingOutput
+            pendingOutput = ""
+            resolved = try concreteTaskValue(task, output: &output)
+            pendingOutput = output
+        } else {
+            resolved = source
+        }
+        let value = try fieldValue(resolved, name: name)
         _ = stack.removeLast()
         stack.append(value)
     }
@@ -3944,6 +4002,10 @@ fileprivate struct Parser: Sendable {
 
     mutating func resolveTask(at index: Int, output: inout String) throws(LanguageError) {
         guard case .task(let task) = stack[index] else { return }
+        guard task.hasValue else {
+            try settle(task, output: &output)
+            throw error("Task completed without a value", code: .invalidContext)
+        }
         stack[index] = try resolvedTaskValue(task, output: &output)
     }
 
@@ -4085,6 +4147,10 @@ fileprivate struct Parser: Sendable {
                 throw error("Stack value operands require a scalar index", code: .typeError)
             }
             expression = .stack(selector, false, start)
+        } else if characters[position] == "?", position + 1 < characters.count,
+                  characters[position + 1] == "!" {
+            position += 2
+            expression = .taskState(start)
         } else if position + 1 < characters.count,
                   characters[position] == "<", characters[position + 1] == "-" {
             position += 2
@@ -4416,6 +4482,18 @@ fileprivate struct Parser: Sendable {
                 ? evaluation.values.count { $0 != .boundary }
                 : evaluation.values.count - evaluation.segmentStart
             return .number(Double(count))
+        case .taskState(let start):
+            instructionStart = start
+            guard let value = evaluation.values.last else {
+                throw error("Task state inspection needs a value", code: .stackUnderflow)
+            }
+            if case .task(let task) = value {
+                return .taskState(TaskState(rawValue: task.state)!)
+            }
+            if case .timer(let timer) = value {
+                return .taskState(TaskState(rawValue: timer.status)!)
+            }
+            throw error("Task state inspection requires a task or timer", code: .typeError)
         case .pop(let start):
             instructionStart = start
             let position = evaluation.values.count - 1 - evaluation.popCount
@@ -4461,6 +4539,12 @@ fileprivate struct Parser: Sendable {
         case .field(let expression, let name, let start):
             let source = try evaluateExpression(expression, evaluation: &evaluation)
             instructionStart = start
+            if case .task(let task) = source {
+                var output = ""
+                let resolved = try concreteTaskValue(task, output: &output)
+                pendingOutput += output
+                return try fieldValue(resolved, name: name)
+            }
             return try fieldValue(source, name: name)
         case .binary(let operation, let left, let right, let start):
             let lhs = try evaluateExpression(left, evaluation: &evaluation)
@@ -4503,7 +4587,7 @@ fileprivate struct Parser: Sendable {
         _ expression: ParsedExpression, stack: inout Bool, pop: inout Bool
     ) {
         switch expression {
-        case .stack, .stackCount:
+        case .stack, .stackCount, .taskState:
             stack = true
         case .pop:
             pop = true
@@ -6568,6 +6652,47 @@ fileprivate struct Parser: Sendable {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
         switch native {
+        case .httpGet:
+            guard let target = stack.last else {
+                throw error("http:get requires a URL", code: .stackUnderflow)
+            }
+            let text: String
+            switch target {
+            case .string(let value):
+                text = value
+            case .resource(let resource):
+                text = resource.uri
+            default:
+                throw error("http:get requires a URL string or resource", code: .typeError)
+            }
+            guard let url = URL(string: text),
+                  let scheme = url.scheme?.lowercased(),
+                  ["http", "https"].contains(scheme),
+                  url.host != nil else {
+                throw error("http:get requires an http:// or https:// URL",
+                            code: .argumentError)
+            }
+            guard case .number(let timeoutValue) = function.captured["timeoutMilliseconds"],
+                  let timeout = Int(exactly: timeoutValue), timeout > 0 else {
+                throw error(
+                    "http:get requires positive integer timeoutMilliseconds",
+                    code: .argumentError
+                )
+            }
+            _ = stack.popLast()
+            let task = TaskValue(external: true)
+            if let callback { _ = task.attachSuccessCallback(TaskCallback(
+                plan: TaskExecutionPlan(
+                    function: callback,
+                    capturedScopes: taskCapturedScopes(from: callback.parentScope)
+                )
+            )) }
+            context.pendingTasks.append(task)
+            HTTPClient.startGet(
+                url: url, timeoutMilliseconds: timeout, task: task,
+                sourceURL: sourceURL
+            )
+            stack.append(.task(task))
         case .delay:
             guard case .number(let millisecondsValue) = function.captured["milliseconds"],
                   let milliseconds = Int(exactly: millisecondsValue),
@@ -6661,7 +6786,7 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.removeLast()
             if case .task(let task) = input {
-                let resolved = try resolvedTaskValue(task, output: &output)
+                let resolved = try concreteTaskValue(task, output: &output)
                 stack.append(.string(resolved.description))
                 break
             }
@@ -7052,6 +7177,7 @@ fileprivate struct Parser: Sendable {
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
+        if identity == Self.httpGetIdentity { return .httpGet }
         if identity == Self.compileRegexIdentity { return .compileRegex }
         if identity == Self.regexIsMatchIdentity { return .regexIsMatch }
         if identity == Self.regexFirstMatchIdentity { return .regexFirstMatch }
@@ -7454,7 +7580,7 @@ fileprivate struct Parser: Sendable {
         if case .task(let task) = value {
             var output = pendingOutput
             pendingOutput = ""
-            let resolved = try resolvedTaskValue(task, output: &output)
+            let resolved = try concreteTaskValue(task, output: &output)
             pendingOutput += output
             return try interpolationDescription(resolved)
         }

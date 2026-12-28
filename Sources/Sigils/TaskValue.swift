@@ -46,11 +46,14 @@ public final class TaskValue: Hashable, @unchecked Sendable {
     private var failureRecoveries: [TaskRecovery] = []
     private var isRunning = false
     private var cancellationRequested = false
+    private let producesValue: Bool
     internal init(plan: TaskExecutionPlan, inputs: [Value]) {
+        producesValue = plan.function.outputs != .fixed(0)
         pendingExecution = .pending(plan, inputs: inputs)
     }
 
     internal init(external: Bool) {
+        producesValue = true
         pendingExecution = .external
     }
 
@@ -79,6 +82,16 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         }
     }
 
+    internal func failExternally(_ error: LanguageError) -> Bool {
+        lock.withLock {
+            guard case .external = pendingExecution else { return false }
+            pendingExecution = .failed(error)
+            successCallbacks = []
+            lock.broadcast()
+            return true
+        }
+    }
+
     public var state: String {
         lock.withLock {
             if isRunning { return "running" }
@@ -90,6 +103,15 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             }
         }
     }
+
+    internal var hasValue: Bool { producesValue }
+
+    internal func onCancel(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { cancellationActions.append(action) }
+        if state == "cancelled" { action() }
+    }
+
+    private var cancellationActions: [@Sendable () -> Void] = []
 
     internal func claim() -> Execution {
         lock.withLock {
@@ -168,13 +190,19 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             if isRunning {
                 cancellationRequested = true
                 successCallbacks = []
+                cancellationActions.forEach { $0() }
+                cancellationActions = []
             } else if case .pending = pendingExecution {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                cancellationActions.forEach { $0() }
+                cancellationActions = []
                 lock.broadcast()
             } else if case .external = pendingExecution {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                cancellationActions.forEach { $0() }
+                cancellationActions = []
                 lock.broadcast()
             }
         }

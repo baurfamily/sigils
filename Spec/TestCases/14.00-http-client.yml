@@ -17,6 +17,11 @@
 ---
 name: HTTP get starts immediately and returns a lazy task
 confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
 code: |
   &:http
   "http://127.0.0.1:8765/ok" !http:get ->response
@@ -28,6 +33,11 @@ stack: [true]
 ---
 name: forcing an HTTP get yields a structured response
 confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
 timeout: 2
 code: |
   &:http
@@ -45,6 +55,11 @@ stack:
 ---
 name: HTTP resource values are accepted as GET inputs
 confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
 code: |
   &:http
   http://127.0.0.1:8765/ok !http:get ->response
@@ -56,11 +71,16 @@ stack: [true]
 ---
 name: HTTP status remains response data
 confidence: low
+loopback_http:
+  - path: /not-found
+    status: 404
+    headers: {Content-Type: text/plain}
+    body: missing
 timeout: 2
 code: |
   &:http
   "http://127.0.0.1:8765/not-found" !http:get ->response
-  response
+  response !
 output:
 stack:
   - record:
@@ -71,6 +91,15 @@ stack:
 ---
 name: redirect response reports the final URL
 confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
+  - path: /redirect
+    status: 302
+    headers: {Location: "http://127.0.0.1:{{port}}/ok"}
+    body: ""
 timeout: 2
 code: |
   &:http
@@ -82,11 +111,17 @@ stack: [200, "http://127.0.0.1:8765/ok"]
 ---
 name: timeout is supplied in explicit milliseconds
 confidence: low
+loopback_http:
+  - path: /slow
+    status: 200
+    delayMilliseconds: 100
+    body: slow
 timeout: 2
 code: |
   &:http
   "http://127.0.0.1:8765/slow"
     !http:get#(timeoutMilliseconds: 10)
+    !
 output:
 error: timeout-error
 stack:
@@ -99,7 +134,7 @@ code: |
     !http:get#(timeoutMilliseconds: 0)
 output:
 error: argument-error
-stack:
+stack: ["http://127.0.0.1:8765/ok"]
 ---
 name: unknown GET options are rejected before network work starts
 confidence: low
@@ -113,6 +148,7 @@ stack: ["http://127.0.0.1:8765/ok"]
 ---
 name: GET rejects non-HTTP URLs before creating a task
 confidence: low
+loopback_http: []
 code: |
   &:http
   "file://input.txt" !http:get
@@ -122,6 +158,11 @@ stack: ["file://input.txt"]
 ---
 name: cancellation prevents completion and remains recoverable
 confidence: low
+loopback_http:
+  - path: /slow
+    status: 200
+    delayMilliseconds: 100
+    body: slow
 code: |
   &:http
   "http://127.0.0.1:8765/slow" !http:get ->response
@@ -133,6 +174,7 @@ stack: ["cancelled"]
 ---
 name: transport failure remains a recoverable task failure
 confidence: low
+loopback_http: []
 timeout: 2
 code: |
   &:http
@@ -144,6 +186,11 @@ stack: [0]
 ---
 name: task completion callback receives the HTTP response
 confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
 timeout: 2
 code: |
   &:http
@@ -152,7 +199,7 @@ code: |
     ->response
     response.status !print
   }>0
-  response
+  response !
 output: |
   200
 stack:

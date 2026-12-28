@@ -1,6 +1,133 @@
 import Foundation
 import Sigils
 import Yams
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+private struct LoopbackRoute {
+    let path: String
+    let status: Int
+    let reason: String
+    let body: String
+    let headers: [String: String]
+    let delayMilliseconds: Int
+}
+
+private func reasonPhrase(for status: Int) -> String {
+    switch status {
+    case 200: "OK"
+    case 302: "Found"
+    case 404: "Not Found"
+    default: "Response"
+    }
+}
+
+private final class LoopbackHTTPServer: @unchecked Sendable {
+    private let routes: [LoopbackRoute]
+    private var socketFD: Int32 = -1
+    private var thread: Thread?
+    private var stopped = false
+    private(set) var port = 8765
+
+    init(routes: [LoopbackRoute]) {
+        self.routes = routes
+    }
+
+    func start() throws {
+        socketFD = socket(AF_INET, SOCK_STREAM, 0)
+        guard socketFD >= 0 else { throw POSIXError(.EIO) }
+        var enabled: Int32 = 1
+        setsockopt(socketFD, SOL_SOCKET, SO_REUSEADDR, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(8765).bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socketFD, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0, listen(socketFD, 8) == 0 else { throw POSIXError(.EIO) }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(socketFD, $0, &length)
+            }
+        }
+        port = Int(UInt16(bigEndian: address.sin_port))
+        thread = Thread { [weak self] in self?.serve() }
+        thread?.start()
+    }
+
+    func stop() {
+        stopped = true
+        if port > 0 {
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = UInt16(port).bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let wake = socket(AF_INET, SOCK_STREAM, 0)
+            _ = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(wake, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            close(wake)
+        }
+        if socketFD >= 0 { close(socketFD) }
+        socketFD = -1
+    }
+
+    private func serve() {
+        while !stopped {
+            let client = accept(socketFD, nil, nil)
+            guard client >= 0 else { continue }
+            handle(client)
+            close(client)
+        }
+    }
+
+    private func handle(_ client: Int32) {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let count = read(client, &buffer, buffer.count)
+        guard count > 0 else { return }
+        let request = String(decoding: buffer[..<count], as: UTF8.self)
+        let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        let response: String
+        guard let route = routes.first(where: { $0.path == path }) else {
+            response = http(500, reason: "Error", body: "unconfigured route")
+            _ = response.withCString { write(client, $0, strlen($0)) }
+            return
+        }
+        if route.delayMilliseconds > 0 {
+            Thread.sleep(forTimeInterval: Double(route.delayMilliseconds) / 1000)
+        }
+        response = http(
+            route.status, reason: route.reason, body: route.body,
+            headers: route.headers.mapValues {
+                $0.replacingOccurrences(of: "{{port}}", with: String(port))
+            }
+        )
+        _ = response.withCString { write(client, $0, strlen($0)) }
+    }
+
+
+    private func http(
+        _ status: Int, reason: String, body: String,
+        headers: [String: String] = ["Content-Type": "text/plain"]
+    ) -> String {
+        var fields = headers
+        fields["Content-Length"] = String(body.utf8.count)
+        fields["Connection"] = "close"
+        let head = fields.map { "\($0.key): \($0.value)" }.sorted()
+            .joined(separator: "\r\n")
+        return "HTTP/1.1 \(status) \(reason)\r\n\(head)\r\n\r\n\(body)"
+    }
+
+}
 
 public struct SpecReport: Sendable {
     public var passed = 0
@@ -136,7 +263,17 @@ public enum SpecRunner {
                 } else {
                     source = spec.code ?? ""
                 }
-                let execution = interpreter.evaluate(source)
+                var server: LoopbackHTTPServer?
+                var executableSource = source
+                if !spec.loopbackHTTP.isEmpty {
+                    server = LoopbackHTTPServer(routes: spec.loopbackHTTP)
+                    try server?.start()
+                    executableSource = executableSource.replacingOccurrences(
+                        of: "127.0.0.1:8765", with: "127.0.0.1:\(server!.port)"
+                    )
+                }
+                defer { server?.stop() }
+                let execution = interpreter.evaluate(executableSource)
                 let output = execution.output
                 interpreter.cancelTransientWork()
                 let receivedError = execution.error.map {
@@ -289,6 +426,7 @@ public enum SpecRunner {
         let confidence: Confidence
         let files: [String: String]
         let project: Bool
+        let loopbackHTTP: [LoopbackRoute]
         let stdin: String
         let timeout: TimeInterval
         let standardError: String?
@@ -313,6 +451,7 @@ public enum SpecRunner {
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
         case stdioHandle(String)
+        case task(String)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
             switch (lhs, rhs) {
@@ -330,6 +469,8 @@ public enum SpecRunner {
             case (.resource(let left), .resource(let right)):
                 return left == right
             case (.stdioHandle(let left), .stdioHandle(let right)):
+                return left == right
+            case (.task(let left), .task(let right)):
                 return left == right
             default: return false
             }
@@ -356,6 +497,8 @@ public enum SpecRunner {
             case (.stdioHandle(let stream), _):
                 if case .stdioHandle(let actual) = actual { return stream == actual.rawValue }
                 return false
+            case (.task(let state), .task(let actual)):
+                return state == actual.state
             default: return false
             }
         }
@@ -380,6 +523,8 @@ public enum SpecRunner {
                 return "resource:(\(String(reflecting: location)))"
             case .stdioHandle(let stream):
                 return "stdio-handle:(\(String(reflecting: stream)))"
+            case .task(let state):
+                return "task:(\(String(reflecting: state)))"
             }
         }
     }
@@ -389,7 +534,7 @@ public enum SpecRunner {
         let allowed: Set<String> = [
             "name", "code", "invoke", "output", "output_matches", "stack", "commentary",
             "confidence", "error", "files", "stdin", "stderr", "error-source", "project",
-            "timeout",
+            "timeout", "loopback_http",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -563,6 +708,50 @@ public enum SpecRunner {
         } else {
             project = false
         }
+        let loopbackHTTP: [LoopbackRoute]
+        if let node = node["loopback_http"] {
+            guard let sequence = node.sequence else {
+                throw invalid("loopback_http must be an array of route fixtures")
+            }
+            loopbackHTTP = try sequence.map { route in
+                guard let mapping = route.mapping else {
+                    throw invalid("loopback_http route must be a mapping")
+                }
+                let fields = Set(mapping.compactMap { $0.key.string })
+                let allowedFields = Set([
+                    "path", "status", "body", "headers", "delayMilliseconds",
+                ])
+                guard fields.contains("path"), fields.isSubset(of: allowedFields) else {
+                    throw invalid("loopback_http route requires path and only status, body, headers, delayMilliseconds")
+                }
+                guard let pathNode = route["path"], pathNode.tag == Tag(.str),
+                      let path = pathNode.string, path.hasPrefix("/") else {
+                    throw invalid("loopback_http path must be an absolute HTTP path")
+                }
+                let status = route["status"]?.int ?? 200
+                let reason = reasonPhrase(for: status)
+                let body = route["body"]?.string ?? ""
+                var headers: [String: String] = [:]
+                if let headerNode = route["headers"] {
+                    guard let mapping = headerNode.mapping else {
+                        throw invalid("loopback_http headers must be a mapping")
+                    }
+                    for pair in mapping {
+                        guard let name = pair.key.string, let value = pair.value.string else {
+                            throw invalid("loopback_http headers must map strings to strings")
+                        }
+                        headers[name] = value
+                    }
+                }
+                let delay = route["delayMilliseconds"]?.int ?? 0
+                return LoopbackRoute(
+                    path: path, status: status, reason: reason, body: body,
+                    headers: headers, delayMilliseconds: delay
+                )
+            }
+        } else {
+            loopbackHTTP = []
+        }
         let stdin: String
         if let node = node["stdin"] {
             if node.tag == Tag(.str), let text = node.string {
@@ -611,7 +800,7 @@ public enum SpecRunner {
             exactOutput: style == .literal || style == .folded, stack: stack,
             error: expectedError, errorMessage: expectedErrorMessage,
             errorContext: expectedErrorContext, confidence: confidence,
-            files: files, project: project,
+            files: files, project: project, loopbackHTTP: loopbackHTTP,
             stdin: stdin, timeout: timeout,
             standardError: standardError, errorSource: errorSource
         )
@@ -747,6 +936,11 @@ public enum SpecRunner {
                let stream = mapping[0].value.string,
                ["in", "out", "err"].contains(stream) {
                 return .stdioHandle(stream)
+            }
+            if tag == "task", mapping[0].value.tag == Tag(.str),
+               let state = mapping[0].value.string,
+               ["pending", "running", "completed", "failed", "cancelled"].contains(state) {
+                return .task(state)
             }
             throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
         }

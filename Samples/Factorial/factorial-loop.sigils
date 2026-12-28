@@ -1,3 +1,5 @@
+&:console
+
 {factorial<1
   ->n
   1 ->product
@@ -17,6 +19,6 @@
 0 ->index
 (*
   ?[index < 7]
-  index !factorial !print
+  index !factorial !console:print
   index 1 + ->index
 )

@@ -352,6 +352,29 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(interpreter.stack == [.number(5), .number(12.2), .number(-8), .number(0.1)])
 }
 
+@Test func standaloneExecutionRequiresAnExplicitConsoleImport() {
+    var interpreter = Interpreter()
+    interpreter.interactivePrelude = false
+    let result = interpreter.evaluate(#""hello" !print"#)
+    #expect(result.error?.code == .unknownFunction)
+}
+
+@Test func replSourceIntrospectionCoversFunctionsStructsAndShapes() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:console
+    {#:Named<#(text:string)
+      {:show .self.text !print}
+    }
+    #<(name:string) ->Person
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.sourceDescription(named: "console:print")?.contains("{:print<1") == true)
+    #expect(interpreter.sourceDescription(named: "Named")?.contains("{:show") == true)
+    #expect(interpreter.sourceDescription(named: "Named:show")?.contains(".self.text") == true)
+    #expect(interpreter.sourceDescription(named: "Person") == "#(name: string)")
+}
+
 @Test func additionConsumesOnlyTopTwoValues() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("9 1 4+ -2.5+")

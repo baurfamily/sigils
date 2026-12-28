@@ -216,7 +216,7 @@ enum REPLStackDisplay {
                 }
                 if characters[cursor] == "/", cursor + 1 < characters.count,
                    characters[cursor + 1] == "/" {
-                    while cursor < characters.count { cursor += 1 }
+                    while cursor < characters.count, characters[cursor] != "\n" { cursor += 1 }
                     append(String(characters[start..<cursor]), code: 90, to: &result)
                     continue
                 }

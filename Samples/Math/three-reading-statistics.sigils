@@ -1,3 +1,5 @@
+&:console
+
 {summarizeThree<|
   // Array or segment input unpacks into the private stack.
   ->third ->second ->first
@@ -18,17 +20,17 @@
 {printSummary<|
   // Unpack the summary from top to bottom.
   ->range ->mean
-  "mean" !print
-  mean !print
-  "range" !print
-  range !print
+  "mean" !console:print
+  mean !console:print
+  "range" !console:print
+  range !console:print
 }>0
 
 // The same function accepts a stored array.
-"array input" !print
+"array input" !console:print
 | 4 10 7 |>readings
-readings !summarizeThree !printSummary
+readings !summarizeThree !console:printSummary
 
 // Or an explicit stack segment, without collection storage.
-"segment input" !print
-| 2 8 5 |!summarizeThree |!printSummary
+"segment input" !console:print
+| 2 8 5 |!summarizeThree |!console:printSummary

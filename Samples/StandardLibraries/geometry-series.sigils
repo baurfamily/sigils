@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 &:math
 
@@ -13,14 +15,14 @@ areas !collections:map%{<1
   area 0.1 * 0 1000 !math:clamp
 }>1 ->scaledAreas
 
-"largest circle area" !print
-areas !collections:max !print
+"largest circle area" !console:print
+areas !collections:max !console:print
 
-"average scaled area" !print
-scaledAreas !math:mean !print
+"average scaled area" !console:print
+scaledAreas !math:mean !console:print
 
-"sum of diameters" !print
-radii !collections:map%{<1 2 * }>1 !collections:sum !print
+"sum of diameters" !console:print
+radii !collections:map%{<1 2 * }>1 !collections:sum !console:print
 
-"all radii positive" !print
-radii !collections:all%{<1 ->radius [radius > 0] }>1 !print
+"all radii positive" !console:print
+radii !collections:all%{<1 ->radius [radius > 0] }>1 !console:print

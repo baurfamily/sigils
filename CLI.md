@@ -69,6 +69,12 @@ source only; it never replays commands or restores interpreter state.
 Lines beginning with `/` are terminal REPL commands rather than Sigils source.
 Run `/help` to list them. `/bindings` lists current bindings, and `/tasks`
 lists active task/timer handles with state and binding aliases.
+`/modules [system|local]` discovers available rune modules, `/module <name>`
+shows module metadata, and `/exports <name>` lists its exported bindings.
+`/source <name>` prints retained source for functions, struct methods/types, and
+shapes; qualified names such as `/source console:print` select module exports.
+Module and export listings use `console:table`; source output is
+syntax-highlighted when terminal color is available.
 
 The REPL autosaves the single last-session snapshot after successful
 submissions and clean exit. Resume it with `bin/sigils repl --resume`. Named

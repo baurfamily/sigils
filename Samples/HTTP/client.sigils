@@ -26,7 +26,7 @@ echoResponse !console:pp
 echoRequest !send ->secondEcho
 secondEcho %{<1
   ->response
-  "Second send status={{response.status}}" !print
+  "Second send status={{response.status}}" !console:print
 }>0
 secondEcho !
 
@@ -35,6 +35,6 @@ secondEcho !
 http://127.0.0.1:8765/slow !get#(timeoutMilliseconds: 1000) ->slow
 slow !-
 slow $"Cancelled slow request"
-slow ! !print
+slow ! !console:print
 
 "HTTP sample complete" !console:print

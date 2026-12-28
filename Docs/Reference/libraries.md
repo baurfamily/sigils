@@ -38,12 +38,15 @@ explicitly supported interpreter primitives.
 | --- | --- |
 | `print` | converted top value → standard output with LF |
 | `prettyPrint`, `pp` | indented multiline rendering for records and nested records |
+| `table` | array of records → inferred header and row-oriented text |
 | `prompt` | display value exactly, then read one line from standard input |
 
 ```sigils
 &:console
 "Name? " !console:prompt ->name
 name !console:print
+| #(name: "Ada", role: "admin") #(name: "Grace", role: "researcher")
+|< !console:table
 ```
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
@@ -140,7 +143,7 @@ task through normal `%`/`$` handling.
 1 2 !stack:duplicate
 !stack:wrap#(count: 2)
 !stack:peek
-!stack:print
+!stack:dump
 ```
 
 The interactive REPL preloads `stack`, so programs entered there can use

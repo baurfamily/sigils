@@ -341,6 +341,7 @@ output:
 stack:
 files:
   noisy.rune: |
+    &:console
     {:nothing<0 }>0
     "loaded" !print
 ---

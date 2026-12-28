@@ -245,6 +245,9 @@ public struct Interpreter {
     public var standardOutputFlusher: ((String) -> Void)?
     public var standardErrorFlusher: ((String) -> Void)?
     public var standardInputCancellation: (() -> Bool)?
+    /// Host-provided interactive behavior. Non-interactive script hosts should
+    /// disable it so console symbols require an explicit import.
+    public var interactivePrelude = true
     private var context = FunctionContext()
 
     public init() {}
@@ -273,6 +276,7 @@ public struct Interpreter {
         context.standardIO.flushOutput = standardOutputFlusher
         context.standardIO.flushError = standardErrorFlusher
         context.standardIO.isInputCancelled = standardInputCancellation
+        context.interactivePrelude = interactivePrelude
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
@@ -330,6 +334,26 @@ public struct Interpreter {
     public func cancelTransientWork() {
         context.pendingTasks.forEach { $0.cancel() }
         context.pendingTimers.forEach { $0.stop() }
+    }
+
+    public mutating func renderConsoleTable(
+        headers: [String], rows: [[String]]
+    ) -> ExecutionResult {
+        let imported = evaluate("&:console")
+        if imported.error != nil { return imported }
+        let records = rows.map { row -> Value in
+            var fields: [Value: Value] = [:]
+            for (key, value) in zip(headers, row) {
+                fields[.string(key)] = .string(value)
+            }
+            return .record(RecordValue(fields))
+        }
+        let binding = "__replTableRows"
+        context.scopes[0]?.bindings[binding] = .array(records)
+        let result = evaluate("\(binding) !console:table")
+        context.scopes[0]?.bindings.removeValue(forKey: binding)
+        variables.removeValue(forKey: binding)
+        return result
     }
 
     public func taskSnapshots() -> [RuntimeTaskSnapshot] {
@@ -2265,7 +2289,6 @@ fileprivate struct Parser: Sendable {
              ("readLines", .fileHandle),
              ("write", .fileHandle),
              ("writeLines", .fileHandle),
-             ("print", .fileHandle),
              ("close", .fileHandle):
             break
         case ("read", .stdioHandle(.input)),
@@ -2282,8 +2305,6 @@ fileprivate struct Parser: Sendable {
              ("write", .stdioHandle(.error)),
              ("writeLines", .stdioHandle(.output)),
              ("writeLines", .stdioHandle(.error)),
-             ("print", .stdioHandle(.output)),
-             ("print", .stdioHandle(.error)),
              ("close", .stdioHandle):
             break
         default:
@@ -2479,18 +2500,6 @@ fileprivate struct Parser: Sendable {
                 catch { throw fileIOError(error, handle: handle) }
                 stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
                 return .fixed(0)
-            case "print":
-                guard !segmentInput, stack.segmentCount >= 2 else {
-                    throw error("print requires one value beneath its handle",
-                                code: .stackUnderflow)
-                }
-                let value = stack[stack.count - 2]
-                if value != .null {
-                    do { try handle.write(try printableDescription(value) + "\n") }
-                    catch { throw fileIOError(error, handle: handle) }
-                }
-                stack.removeLast(2)
-                return .fixed(0)
             case "close":
                 guard !segmentInput else {
                     throw error("close does not accept segment input", code: .typeError)
@@ -2575,19 +2584,6 @@ fileprivate struct Parser: Sendable {
                 }
                 writeStandard(stream, text: text, output: &output)
                 stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
-                return .fixed(0)
-            case "print":
-                guard stream != .input, !segmentInput, stack.segmentCount >= 2 else {
-                    throw error("Standard print requires a writable stream and one input",
-                                code: .invalidContext)
-                }
-                let value = stack[stack.count - 2]
-                if value != .null {
-                    writeStandard(
-                        stream, text: try printableDescription(value) + "\n", output: &output
-                    )
-                }
-                stack.removeLast(2)
                 return .fixed(0)
             case "close":
                 throw error("Standard stream stdio://\(stream.rawValue) cannot be closed",
@@ -2774,31 +2770,15 @@ fileprivate struct Parser: Sendable {
         } else {
             reference = (identifier(), scopeID)
         }
-        if reference.name == "print", reference.scope == scopeID {
-            guard position >= characters.count || characters[position] != "#" else {
-                throw error("!print does not declare options", code: .argumentError)
-            }
-            guard position >= characters.count || characters[position] != "%" else {
-                throw error("!print does not accept a callback", code: .typeError)
-            }
-            guard !segmentInput else {
-                throw error("|!print does not declare private inputs", code: .typeError)
-            }
-            guard let value = stack.last else {
-                throw error("!print needs a value on the stack", code: .stackUnderflow)
-            }
-            if case .array = value {
-                throw error("Array printing is not supported yet", code: .typeError)
-            }
-            _ = stack.popLast()
-            if case .task(let task) = value {
-                let resolved = try concreteTaskValue(task, output: &output)
-                if resolved != .null { output += resolved.description + "\n" }
-                return nil
-            }
-            if value != .null { output += value.description + "\n" }
-            return nil
-        } else if reference.name == "toString", reference.scope == scopeID {
+        if reference.name == "print", reference.scope == scopeID,
+           context.interactivePrelude,
+           context.scopes[scopeID]?.bindings["print"] == nil,
+           importedExportCandidates(named: "print").isEmpty,
+           case .module(let console) = try loadSystemLibrary(named: "console"),
+           case .function(let function) = console.table["print"] {
+            return function
+        }
+        if reference.name == "toString", reference.scope == scopeID {
             return nativeFunction(
                 named: "toString", kind: .toString, outputs: .fixed(1)
             )
@@ -7542,6 +7522,12 @@ fileprivate struct Parser: Sendable {
             childStack = EvaluationStack(Array(arrays.reversed()))
             if !function.copiesInputs { stack = source }
         case .fixed(let count):
+            if function.name == "print",
+               function.body.sourceURL?.lastPathComponent == "console.rune",
+               count == 1,
+               stack.values.last == .boundary {
+                return EvaluationStack([.null])
+            }
             guard stack.segmentCount >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
             }

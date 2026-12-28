@@ -476,7 +476,7 @@ into the aggregate:
 
 `!print` now dispatches to a public `print` method when the top stack value is
 a struct that declares one. A struct without `print`, and every non-struct
-value, continues to use intrinsic print.
+value, continues to use the imported console `print`.
 
 The state and customer callbacks become:
 

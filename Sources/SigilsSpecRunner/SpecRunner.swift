@@ -253,6 +253,12 @@ public enum SpecRunner {
                 let lowConfidence = spec.confidence == .low
                 if lowConfidence { location += " [low confidence; non-blocking]" }
                 var interpreter = Interpreter()
+                let consolePrelude = interpreter.executeInteractive("&:console")
+                if let error = consolePrelude.error {
+                    throw SpecError(
+                        description: "\(location): console prelude failed: \(error.description)"
+                    )
+                }
                 var fixtureRoot: URL?
                 defer {
                     if let root = fixtureRoot { try? FileManager.default.removeItem(at: root) }

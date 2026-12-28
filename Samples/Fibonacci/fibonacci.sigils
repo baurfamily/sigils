@@ -1,3 +1,5 @@
+&:console
+
 {makeFibonacci<0
   // These live bindings are retained by the returned closure.
   0 ->previous
@@ -15,13 +17,13 @@
 // Store one closure, then advance it one term at a time.
 !makeFibonacci ->nextFibonacci
 
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
-!nextFibonacci !print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print
+!nextFibonacci !console:print

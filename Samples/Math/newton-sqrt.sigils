@@ -1,3 +1,5 @@
+&:console
+
 {abs<1
   ->value
   (? [value < 0] 0 value -)
@@ -27,9 +29,9 @@
 }>1
 
 // Exercise the math directly, then through the composed operation.
-2 !sqrt !print
-9 !sqrt !print
-3 4 !hypotenuse !print
-5 12 !hypotenuse !print
+2 !sqrt !console:print
+9 !sqrt !console:print
+3 4 !hypotenuse !console:print
+5 12 !hypotenuse !console:print
 // A null result is replaced lazily by the attached ~ fallback.
--1 !sqrt ~"no real root" !print
+-1 !sqrt ~"no real root" !console:print

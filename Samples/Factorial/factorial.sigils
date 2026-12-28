@@ -1,3 +1,5 @@
+&:console
+
 {makeFactorial<0
   // The factory's variables survive in the returned closure.
   0 ->index
@@ -14,10 +16,10 @@
 // The sequence now advances each time the same closure is called.
 !makeFactorial ->nextFactorial
 
-!nextFactorial !print
-!nextFactorial !print
-!nextFactorial !print
-!nextFactorial !print
-!nextFactorial !print
-!nextFactorial !print
-!nextFactorial !print
+!nextFactorial !console:print
+!nextFactorial !console:print
+!nextFactorial !console:print
+!nextFactorial !console:print
+!nextFactorial !console:print
+!nextFactorial !console:print
+!nextFactorial !console:print

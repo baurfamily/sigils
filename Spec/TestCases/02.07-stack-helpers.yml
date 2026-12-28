@@ -299,30 +299,30 @@ output: |
   <empty stack>
 stack: [99, [1]]
 ---
-name: print prints and preserves the complete active segment
+name: dump prints and preserves the complete active segment
 confidence: high
 code: |
   &:stack
-  99 "two" #(active: .true) !stack:print
+  99 "two" #(active: .true) !stack:dump
 output: |
   [99, "two", #(active: .true)]
 stack: [99, "two", {record: {active: true}}]
 ---
-name: print excludes values below a stack boundary
+name: dump excludes values below a stack boundary
 confidence: high
 code: |
   &:stack
-  99 | 1 2 !stack:print |>items
+  99 | 1 2 !stack:dump |>items
   items
 output: |
   [1, 2]
 stack: [99, [1, 2]]
 ---
-name: print renders an empty segment as an array
+name: dump renders an empty segment as an array
 confidence: high
 code: |
   &:stack
-  99 | !stack:print
+  99 | !stack:dump
   1 |>items
   items
 output: |

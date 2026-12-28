@@ -1,3 +1,5 @@
+&:console
+
 // Models a small delivery route manifest: the dispatcher maintains a catalog of
 // stops, while the day's route is stored separately as an ordered list of
 // one-based catalog numbers. The program resolves that route, supplies a default
@@ -12,7 +14,7 @@
   // Omitted minutes begin as null and are initialized by the seed.
   minutes~15 ->minutes
 ;
-  {:describe "{{name}} / {{zone}} / {{minutes}}m" !print}
+  {:describe "{{name}} / {{zone}} / {{minutes}}m" !console:print}
 }
 
 // Route positions use the one-based stop numbers from a real manifest.
@@ -50,4 +52,4 @@
   ?@0 1 +
 )>1 ->visited
 
-"Visited {{visited}} stops" !print
+"Visited {{visited}} stops" !console:print

@@ -16,12 +16,12 @@ lines !ordering:Orders:parseOrders ->orders
 |
   ( 1, {
     "state (for example OR): " !console:prompt ->state
-     orders !fromState#(state_code: state) !printOrders
+     orders !fromState#(state_code: state) !console:printOrders
      .true
   })
   ( 2, {
     "destination city: " !console:prompt ->city
-    orders !fromDestination#(city_name: city) !printOrders
+    orders !fromDestination#(city_name: city) !console:printOrders
     .true
   })
   ( 3, {

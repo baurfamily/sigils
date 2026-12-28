@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 
 // Storage reads top-first, so each pair is named right then left.
@@ -10,4 +12,4 @@
 )
 |< <-
 
-pairs (->pair pair !toString !print)
+pairs (->pair pair !toString !console:print)

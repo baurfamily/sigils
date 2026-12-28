@@ -6,10 +6,18 @@ usage:
   - '"hello" !console:print'
   - '"Continue? " !console:prompt'
   - '#(name: "Ada") !console:prettyPrint'
+  - '| #(name: "Ada", role: "admin") |< !console:table'
 ---
 
 &collections
 &:strings
+
+{:print<1
+  ->value
+  (? [value <> .null]
+    | value !toString stdio://out |!writeLines
+  )
+}>0
 
 {indent<1
   ->depth
@@ -51,10 +59,60 @@ usage:
   !prettyPrint
 }>0
 
-{:print<1
-  ->value
+{columnWidth<2
+  ->rows ->key
+  key !toString !strings:length ->headerLength
+  rows (
+    ->row
+    row^@key !toString !strings:length
+  )>| ->lengths
+  lengths headerLength !collections:append ->lengths
+  lengths !collections:max
+}>1
+
+{padded<2
+  ->width ->value
   value !toString ->text
-  text stdio://out !print
+  text !strings:length ->length
+  width length - ->padding
+  padding^ (->ignored " " )>| ->spaceParts
+  spaceParts "" !strings:join ->spaces
+  text spaces +
+}>1
+
+{:table<1
+  ->rows
+  rows !collections:length ->count
+  (? [count > 0]
+    rows^@0 ->first
+    first^ (->entry entry^@0)>| ->keys
+    keys (
+      ->key
+      key rows !columnWidth ->width
+      #(key: key, width: width)
+    )>| ->columns
+
+    columns (->column column.key column.width !padded)>| ->headerFields
+    headerFields "  " !strings:join !print
+    columns (->column
+      column.width ->span
+      span^ (->ignored "-")>| ->dashes
+      dashes "" !strings:join
+    )>| ->rules
+    rules "  " !strings:join !print
+
+    rows (
+      ->row
+      columns (
+        ->column
+        column.key ->key
+        column.width ->width
+        row^@key ->value
+        value width !padded
+      )>| ->fields
+      fields "  " !strings:join !print
+    )
+  )
 }>0
 
 {:prompt<1

@@ -80,12 +80,16 @@ usage:
 }
 
 {:peek
-  (? [# == 0] "<empty stack>" !print)
-  (? [# > 0] ?@0 !toString stdio://out !print)
+  (? [# == 0] | "<empty stack>" stdio://out |!writeLines)
+  (? [# > 0]
+    ?@0 !toString ->value
+    | value stdio://out |!writeLines
+  )
 }
 
-{:print
+{:dump
   {capture?<| |<}>1
   |!capture ->snapshot
-  snapshot !toString stdio://out !print
+  snapshot !toString ->display
+  | display stdio://out |!writeLines
 }

@@ -1,3 +1,5 @@
+&:console
+
 {$order-not-found<#(orderId:integer)}
 
 {:loadOrder<1
@@ -16,15 +18,15 @@ lookup ${<1
   ->failure
   "first lookup failed: {{failure.type}}"
 }>1
-lookup ! !print
+lookup ! !console:print
 
 sharedLookup ${<1
   ->failure
   "second lookup failed: {{failure.type}}"
 }>1
-sharedLookup ! !print
+sharedLookup ! !console:print
 
-lookup ?! !print
+lookup ?! !console:print
 
 // Captured ordinary values are immutable snapshots, so this task still reads
 // the value that existed when it was created.
@@ -32,4 +34,4 @@ lookup ?! !print
 10 !%{<1 :multiplier * }>1 ->calculation
 8 ->multiplier
 calculation ! ->answer
-"captured answer={{answer}}" !print
+"captured answer={{answer}}" !console:print

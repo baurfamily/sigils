@@ -58,6 +58,7 @@ commentary: |
   instance, but does not insert them separately into the rune module table.
 files:
   animals.rune: |
+    &:console
     {#:Mammal<#(sound:string)
       {:speak sound !print}
     }
@@ -206,6 +207,7 @@ name: an exported struct remains constructible by its local name in the rune
 confidence: medium
 files:
   animals.rune: |
+    &:console
     {#:Mammal<#(sound:string)
       {:speak sound !print}
     }

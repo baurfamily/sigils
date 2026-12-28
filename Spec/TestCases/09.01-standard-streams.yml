@@ -4,14 +4,14 @@
 # handles, not locations that require !open. Re-evaluating a standard URI
 # aliases the same stream state. Standard handles cannot be closed.
 #
-# Global !print remains available when the top value is not a writable handle:
+# Interactive prelude !print delegates to console. Runtime stream output uses
+# exact writes:
 #
-#   "hello" !print
-#   "hello" stdio://out !print
+#   "hello" stdio://out !write
+#   | "hello" stdio://out |!writeLines
 #
-# Receiver print adds one LF after the scalar display form. Receiver write
-# remains exact and accepts a string. Explicit qualified !console:print
-# selects the global output path rather than receiver dispatch.
+# Receiver write remains exact and accepts a string. Marked writeLines adds
+# one LF after each scalar display form.
 #
 # The spec runner's stdin field supplies bytes to stdio://in. stderr observes
 # writes to stdio://err independently from ordinary interpreter output.
@@ -25,7 +25,7 @@ code: |
 output:
 stack: [true]
 ---
-name: global print writes LF-terminated output
+name: console print writes LF-terminated output
 confidence: medium
 code: |
   "hello" !print
@@ -33,20 +33,21 @@ output: |
   hello
 stack:
 ---
-name: stdout receiver print matches global scalar formatting
+name: stdout writeLines matches console scalar formatting
 confidence: medium
 code: |
-  42 stdio://out !print
+  | 42 stdio://out |!writeLines
 output: |
   42
 stack:
 ---
-name: stdout receiver print consumes handle alias and scalar
+name: stdout writeLines consumes handle alias and scalar
 confidence: medium
 code: |
   99
   "hello" stdio://out ->output
-  output !print
+  ->text
+  | text output |!writeLines
   100
 output: |
   hello
@@ -76,7 +77,7 @@ output: out
 stderr: warning
 stack:
 ---
-name: global print is not redirected to a stored output handle
+name: console print is not redirected to a stored output handle
 confidence: medium
 code: |
   stdio://err ->target

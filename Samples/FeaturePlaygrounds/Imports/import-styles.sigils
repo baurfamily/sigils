@@ -1,3 +1,5 @@
+&:console
+
 // File, folder, alias, and system-library imports.
 &greeting
 &shapes
@@ -5,12 +7,12 @@
 &:stats
 
 // A qualified call stays outside the imported module's private names.
-"world" !greeting:greet !print
+"world" !greeting:greet !console:print
 
 // Folder imports become nested module tables.
-3 !shapes:circle:area !print
-4 !shapes:square:area !print
-5 !sq:area !print
+3 !shapes:circle:area !console:print
+4 !shapes:square:area !console:print
+5 !sq:area !console:print
 
 // &:name resolves from Grimoire/ beside this program.
-| 3 6 9 |!stats:mean !print
+| 3 6 9 |!stats:mean !console:print

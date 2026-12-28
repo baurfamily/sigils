@@ -142,7 +142,7 @@ internal struct FunctionContext: Sendable {
     var pendingTimers: [TimerValue] = []
     var taskScopeOwner: [Int: UUID] = [:]
     var taskCaptureScopes: Set<Int> = []
-
+    var interactivePrelude = true
     mutating func makeScope(
         bindings: [String: Value], parent: Int?, taskOwner: UUID? = nil
     ) -> Int {

@@ -1,18 +1,20 @@
+&:console
+
 &:time
 
 // The interval is a recurring event source. Its callback is independent of the
 // one-shot delay that decides when the application stops.
 !time:interval#(milliseconds: 5)%{<1
   ->tick
-  "heartbeat {{tick}}" !print
+  "heartbeat {{tick}}" !console:print
 }>0 ->heartbeat
 
 !time:delay#(milliseconds: 25)%{<1
-  "delay completed" !print
+  "delay completed" !console:print
 }>0 ->later
 
 later ! <-
 heartbeat !-
 heartbeat !completion ->finished
 finished ! ->state
-"heartbeat state={{state}}" !print
+"heartbeat state={{state}}" !console:print

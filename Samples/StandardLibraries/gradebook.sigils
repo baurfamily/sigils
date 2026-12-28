@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 &:math
 
@@ -24,19 +26,19 @@ morningScores 55 !collections:prepend ->morningScores
 afternoonScores 91 !collections:append ->afternoonScores
 morningScores afternoonScores !collections:concat ->scores
 
-"combined student count" !print
-scores !collections:length !print
+"combined student count" !console:print
+scores !collections:length !console:print
 
 scores !collections:map%curveScore ->curved
 
-"curved mean" !print
-curved !math:mean !print
+"curved mean" !console:print
+curved !math:mean !console:print
 
-"passing scores" !print
-curved !collections:filter%isPassing !collections:length !print
+"passing scores" !console:print
+curved !collections:filter%isPassing !collections:length !console:print
 
-"all combined scores at least 50" !print
-curved !collections:all%isStrong !print
+"all combined scores at least 50" !console:print
+curved !collections:all%isStrong !console:print
 
-"at least one perfect score" !print
-curved !collections:any%{<1 ->score [score == 100] }>1 !print
+"at least one perfect score" !console:print
+curved !collections:any%{<1 ->score [score == 100] }>1 !console:print

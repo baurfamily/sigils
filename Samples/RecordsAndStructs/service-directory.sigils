@@ -1,3 +1,5 @@
+&:console
+
 // A route key is itself a record. Reordering its fields does not change lookup.
 #(
   #(method: "GET", path: "/health"): #(status: 200, body: "ok"),
@@ -6,7 +8,7 @@
 
 {render<1
   ->response
-  "{{response.status}} {{response.body}}" !print
+  "{{response.status}} {{response.body}}" !console:print
 }>0
 
 "GET" ->method
@@ -23,4 +25,4 @@ routes^@submit !render
 routes^@missing ~#(status: 404, body: "not found") !render
 
 health #(method: "GET", path: "/health") == ->equivalent
-"Equivalent route keys: {{equivalent}}" !print
+"Equivalent route keys: {{equivalent}}" !console:print

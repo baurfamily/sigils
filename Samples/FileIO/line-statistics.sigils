@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 
 file://line-lengths.txt !open#(mode: "read") ->input
@@ -22,5 +24,5 @@ file://line-statistics.txt !open#(mode: "write") ->output
 output !close
 
 file://line-statistics.txt !open#(mode: "read") ->report
-report !read !print
+report !read !console:print
 report !close

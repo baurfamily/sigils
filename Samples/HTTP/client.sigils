@@ -1,0 +1,40 @@
+// Start the local fixture with: python3 Samples/HTTP/server.py
+&:http
+&:console
+
+// Resource scheme dispatch infers the HTTP library and the GET verb.
+http://127.0.0.1:8765/profile !get ->profileResponse
+
+profileResponse !console:pp
+
+// A reusable request object separates description from execution.
+http://127.0.0.1:8765/echo
+  !http:request#(
+    method: "POST",
+    headers: #(
+      "Content-Type": "text/plain",
+      "X-Request-ID": "sigils-demo"
+    ),
+    body: "Hello from Sigils",
+    timeoutMilliseconds: 1000
+  ) ->echoRequest
+
+echoRequest !send ->echoResponse
+echoResponse !console:pp
+
+// The same immutable request can be sent again.
+echoRequest !send ->secondEcho
+secondEcho %{<1
+  ->response
+  "Second send status={{response.status}}" !console:print
+}>0
+secondEcho !
+
+// Cancellation remains a task control operation. Recovery lets the program
+// continue while the transport work is stopped.
+http://127.0.0.1:8765/slow !get#(timeoutMilliseconds: 1000) ->slow
+slow !-
+slow $"Cancelled slow request"
+slow ! !console:print
+
+"HTTP sample complete" !console:print

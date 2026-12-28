@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 &:math
 
@@ -21,16 +23,16 @@ readings !collections:filter%{<1
   [[reading >= lower] && [reading <= upper]]
 }>1 ->inRange
 
-"mean" !print
-mean !print
+"mean" !console:print
+mean !console:print
 
-"standard deviation" !print
-deviation !print
+"standard deviation" !console:print
+deviation !console:print
 
-"in-range samples" !print
-inRange !collections:length !print
+"in-range samples" !console:print
+inRange !collections:length !console:print
 
-"range" !print
+"range" !console:print
 readings !collections:max ->maximum
 readings !collections:min ->minimum
-maximum minimum - !print
+maximum minimum - !console:print

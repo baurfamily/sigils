@@ -39,6 +39,7 @@ func runSource(
     interpreter.sourceURL = sourceURL
     interpreter.allowsFrontmatter = allowsFrontmatter
     interpreter.standardInput = standardInput
+    interpreter.interactivePrelude = interactive
     if interactive {
         interpreter.standardInputReader = { readLine() }
         interpreter.standardOutputFlusher = writeOutput
@@ -52,6 +53,15 @@ func runSource(
     }
     writeOutput(result.output)
     if let error = result.error { throw error }
+    while interpreter.hasPendingAsyncObservers {
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        let asyncResult = interpreter.pumpTimers()
+        if !asyncResult.output.isEmpty { writeOutput(asyncResult.output) }
+        if !asyncResult.standardError.isEmpty {
+            FileHandle.standardError.write(Data(asyncResult.standardError.utf8))
+        }
+        if let error = asyncResult.error { throw error }
+    }
 }
 
 func readStandardInput() throws -> String {
@@ -114,19 +124,32 @@ func startREPL(_ startup: REPLStartup) {
         }
     }
     if case .fresh = startup {
-        let preload = interpreter.executeInteractive("&:stack")
-        if let error = preload.error {
-            writeError("Unable to preload stack helpers: \(error.description)\n")
-            return
+        for prelude in ["&:stack", "&:console"] {
+            let loaded = interpreter.executeInteractive(prelude)
+            if let error = loaded.error {
+                writeError("Unable to load \(prelude): \(error.description)\n")
+                return
+            }
         }
-    } else if case .named = startup, interpreter.variables["stack"] == nil {
-        let preload = interpreter.executeInteractive("&:stack")
-        if let error = preload.error {
-            writeError("Unable to preload stack helpers: \(error.description)\n")
-            return
+    } else if case .named = startup {
+        if interpreter.variables["stack"] == nil {
+            let loaded = interpreter.executeInteractive("&:stack")
+            if let error = loaded.error {
+                writeError("Unable to preload stack helpers: \(error.description)\n")
+                return
+            }
+        }
+        if interpreter.variables["console"] == nil {
+            let loaded = interpreter.executeInteractive("&:console")
+            if let error = loaded.error {
+                writeError("Unable to preload console helpers: \(error.description)\n")
+                return
+            }
         }
     }
-    writeOutput("Sigils REPL. Enter code; EOF exits.\n")
+    writeOutput(
+        "Sigils REPL. Enter code; EOF exits.\n&:stack\n&:console\n"
+    )
     if let terminal = REPLTerminal() {
         runTerminalREPL(
             using: terminal, interpreter: &interpreter,
@@ -222,6 +245,38 @@ func runTerminalREPL(
                     writeOutput(
                         "\r\u{1B}[2K> \(source)\n"
                             + (entries.isEmpty ? "(no tasks)" : entries.joined(separator: "\n"))
+                            + "\n"
+                    )
+                case .success(.modules(let scope)):
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + formatModuleListings(
+                                interpreter.availableModules(), scope: scope,
+                                interpreter: &interpreter
+                            )
+                            + "\n"
+                    )
+                case .success(.module(let name)):
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + inspectModule(name, interpreter: &interpreter, exports: false)
+                            + "\n"
+                    )
+                case .success(.exports(let name)):
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + inspectModule(name, interpreter: &interpreter, exports: true)
+                            + "\n"
+                    )
+                case .success(.source(let name)):
+                    loadModuleForSource(name, interpreter: &interpreter)
+                    let description = interpreter.sourceDescription(named: name)
+                        ?? "No source found for \(name)."
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\n"
+                            + REPLStackDisplay.highlightedCommand(
+                                description, enabled: terminal.supportsColor()
+                            )
                             + "\n"
                     )
                 case .success(.save(let requestedName)):
@@ -361,8 +416,87 @@ func runSimpleREPL(interpreter: inout Interpreter) {
             writeOutput("\n")
             return
         }
+        if let parsed = REPLMetaCommand.parse(line) {
+            switch parsed {
+            case .success(.modules(let scope)):
+                writeOutput(
+                    formatModuleListings(
+                        interpreter.availableModules(), scope: scope, interpreter: &interpreter
+                    ) + "\n"
+                )
+            case .success(.module(let name)):
+                writeOutput(inspectModule(name, interpreter: &interpreter, exports: false) + "\n")
+            case .success(.exports(let name)):
+                writeOutput(inspectModule(name, interpreter: &interpreter, exports: true) + "\n")
+            case .success(.source(let name)):
+                loadModuleForSource(name, interpreter: &interpreter)
+                writeOutput(
+                    (interpreter.sourceDescription(named: name) ?? "No source found for \(name).")
+                        + "\n"
+                )
+            default:
+                displayREPLResult(interpreter.executeInteractive(line), interpreter: &interpreter)
+            }
+            continue
+        }
         displayREPLResult(interpreter.executeInteractive(line), interpreter: &interpreter)
     }
+}
+
+func formatModuleListings(
+    _ listings: [REPLModuleListing], scope: String?,
+    interpreter: inout Interpreter
+) -> String {
+    let selected = listings.filter { scope == nil || $0.origin == scope }
+    guard !selected.isEmpty else { return "(no modules)" }
+    return renderConsoleTable(
+        headers: ["origin", "name"], rows: selected.map { [$0.origin, $0.name] },
+        interpreter: &interpreter
+    )
+}
+
+func inspectModule(
+    _ name: String, interpreter: inout Interpreter, exports: Bool
+) -> String {
+    if interpreter.moduleInfo(named: name) == nil {
+        let available = interpreter.availableModules().filter { $0.name == name }
+        let listing = available.first { $0.origin == "system" } ?? available.first
+        guard let listing else { return "Module \(name) is not available." }
+        let command = listing.origin == "system" ? "&:\(name)" : "&\(name)"
+        let result = interpreter.evaluate(command)
+        if let error = result.error { return error.description }
+    }
+    guard let info = interpreter.moduleInfo(named: name) else {
+        return "Module \(name) is unavailable."
+    }
+    if !exports {
+        return [
+            "\(info.name)  (\(info.origin))",
+            "location: \(info.location)",
+            "exports: \(info.exports.count)"
+        ].joined(separator: "\n")
+    }
+    if info.exports.isEmpty { return "\(info.name) has no exports." }
+    return renderConsoleTable(
+        headers: ["name", "kind", "summary"],
+        rows: info.exports.map { [$0.name, $0.kind, $0.summary] },
+        interpreter: &interpreter
+    )
+}
+
+func loadModuleForSource(_ reference: String, interpreter: inout Interpreter) {
+    guard let name = reference.split(separator: ":").first.map(String.init),
+          interpreter.moduleInfo(named: name) == nil else { return }
+    _ = inspectModule(name, interpreter: &interpreter, exports: false)
+}
+
+func renderConsoleTable(
+    headers: [String], rows: [[String]], interpreter: inout Interpreter
+) -> String {
+    guard !rows.isEmpty else { return "(no rows)" }
+    let result = interpreter.renderConsoleTable(headers: headers, rows: rows)
+    if let error = result.error { return error.description }
+    return result.output.trimmingCharacters(in: .newlines)
 }
 
 func redrawREPLLine(

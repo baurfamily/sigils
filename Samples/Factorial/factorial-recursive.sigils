@@ -1,3 +1,5 @@
+&:console
+
 {factorial<1
   ->n
   // Separate gates choose the base and recursive cases.
@@ -10,6 +12,6 @@
 0 ->index
 (*
   ?[index < 7]
-  index !factorial !print
+  index !factorial !console:print
   index 1 + ->index
 )

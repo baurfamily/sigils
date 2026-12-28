@@ -14,6 +14,8 @@ bin/sigils <path/to/sample>.sigils
 - **FileIO/** — reading, transforming, and rewriting a line-oriented file
 - **Fibonacci/** — closure, loop, and recursive versions, mirroring Factorial
 - **Interactive/** — terminal prompts and stateful console games
+- **HTTP/** — task-backed GET/POST requests, reusable request objects,
+  callbacks, cancellation, and a deterministic local HTTP fixture
 - **Math/** — small numeric algorithms
 - **OrderingSystem/** — an interactive order lookup that parses text-file
   records with regexes into typed structs, then filters, sorts, and summarizes

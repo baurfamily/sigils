@@ -372,6 +372,13 @@ internal enum SessionSnapshotCodec {
             case .boolean(let boolean): return ["type": "boolean", "value": boolean]
             case .null: return ["type": "null"]
             case .taskState(let state): return ["type": "taskState", "value": state.rawValue]
+            case .httpRequest(let request):
+                return [
+                    "type": "httpRequest", "url": request.url,
+                    "method": request.method, "headers": request.headers,
+                    "body": request.body,
+                    "timeoutMilliseconds": request.timeoutMilliseconds,
+                ]
             case .boundary: return ["type": "boundary"]
             case .regex(let regex):
                 return ["type": "regex", "pattern": regex.pattern, "flags": regex.flags]
@@ -538,6 +545,7 @@ internal enum SessionSnapshotCodec {
             case .boolean: return ["name": "boolean"]
             case .resource: return ["name": "resource"]
             case .capability(.readable): return ["name": "readable"]
+            case .capability(.http): return ["name": "http"]
             case .structure(let definition):
                 let id = definition.identity.uuidString
                 structValues[id] = definition
@@ -661,6 +669,18 @@ internal enum SessionSnapshotCodec {
                     throw SessionSnapshotError.invalidSnapshot("Task state is invalid")
                 }
                 return .taskState(state)
+            case "httpRequest":
+                guard let url = object["url"] as? String,
+                      let method = object["method"] as? String,
+                      let headers = object["headers"] as? [String: String],
+                      let body = object["body"] as? String,
+                      let timeout = object["timeoutMilliseconds"] as? Int else {
+                    throw SessionSnapshotError.invalidSnapshot("HTTP request is invalid")
+                }
+                return .httpRequest(HTTPRequestValue(
+                    url: url, method: method, headers: headers,
+                    body: body, timeoutMilliseconds: timeout
+                ))
             case "boundary": return .boundary
             case "regex":
                 guard let pattern = object["pattern"] as? String,
@@ -944,6 +964,7 @@ internal enum SessionSnapshotCodec {
             case "boolean": return .boolean
             case "resource": return .resource
             case "readable": return .capability(.readable)
+            case "http": return .capability(.http)
             case "structure":
                 guard let id = object["id"] as? String else { break }
                 return .structure(try decodeStruct(id))

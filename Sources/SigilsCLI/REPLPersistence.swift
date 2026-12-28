@@ -174,6 +174,10 @@ enum REPLMetaCommand: Equatable {
     case help
     case bindings
     case tasks
+    case modules(String?)
+    case module(String)
+    case exports(String)
+    case source(String)
     case save(String?)
     case sessions
     case delete(String)
@@ -199,6 +203,20 @@ enum REPLMetaCommand: Equatable {
         case "/tasks":
             return argument.isEmpty ? .success(.tasks)
                 : .failure("/tasks accepts no argument")
+        case "/modules":
+            guard argument.isEmpty || argument == "system" || argument == "local" else {
+                return .failure("/modules accepts system or local")
+            }
+            return .success(.modules(argument.isEmpty ? nil : argument))
+        case "/module":
+            return argument.isEmpty ? .failure("/module requires a module name")
+                : .success(.module(argument))
+        case "/exports":
+            return argument.isEmpty ? .failure("/exports requires a module name")
+                : .success(.exports(argument))
+        case "/source":
+            return argument.isEmpty ? .failure("/source requires a symbol name")
+                : .success(.source(argument))
         case "/save":
             return .success(.save(argument.isEmpty ? nil : argument))
         case "/sessions":
@@ -220,6 +238,10 @@ enum REPLMetaCommand: Equatable {
       /help             Show this command list
       /bindings         List active bindings
       /tasks            List task and timer handles
+      /modules [scope]  List available modules (system, local, or all)
+      /module <name>    Describe an available module
+      /exports <name>   List a module's exported bindings
+      /source <name>    Show source for a function, method, struct, or shape
       /save <name>      Save the current state as a named session
       /sessions         List named sessions
       /delete <name>    Delete a named session

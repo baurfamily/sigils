@@ -228,6 +228,31 @@ import Testing
     #expect(interpreter.stack[2] == .number(0))
 }
 
+@Test func failedTaskRecoveryCanCaptureTheTaskWithoutCollectorRecursion() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    http://127.0.0.1:1/profile !get ->profileResponse
+    profileResponse ${ "recovered" !print }
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.taskSnapshots().contains { $0.name == "profileResponse" })
+}
+
+@Test func requestObjectsRetainConfigurationAcrossSnapshots() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:http
+    http://127.0.0.1:8765/orders
+      !http:request#(method: "POST", headers: #("X-Test": "yes"), body: "{}")
+      ->request
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.variables["request"] != nil)
+    let data = try interpreter.sessionSnapshotData()
+    let restored = try Interpreter(restoringSession: data)
+    #expect(restored.variables["request"] != nil)
+}
+
 @Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
     var interpreter = Interpreter()
     let started = interpreter.evaluate("""
@@ -325,6 +350,29 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     let output = try interpreter.execute("5\n12.2 -8 0.1 \"hello\" !print")
     #expect(output == "hello\n")
     #expect(interpreter.stack == [.number(5), .number(12.2), .number(-8), .number(0.1)])
+}
+
+@Test func standaloneExecutionRequiresAnExplicitConsoleImport() {
+    var interpreter = Interpreter()
+    interpreter.interactivePrelude = false
+    let result = interpreter.evaluate(#""hello" !print"#)
+    #expect(result.error?.code == .unknownFunction)
+}
+
+@Test func replSourceIntrospectionCoversFunctionsStructsAndShapes() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:console
+    {#:Named<#(text:string)
+      {:show .self.text !print}
+    }
+    #<(name:string) ->Person
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.sourceDescription(named: "console:print")?.contains("{:print<1") == true)
+    #expect(interpreter.sourceDescription(named: "Named")?.contains("{:show") == true)
+    #expect(interpreter.sourceDescription(named: "Named:show")?.contains(".self.text") == true)
+    #expect(interpreter.sourceDescription(named: "Person") == "#(name: string)")
 }
 
 @Test func additionConsumesOnlyTopTwoValues() throws {

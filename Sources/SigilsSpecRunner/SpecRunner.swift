@@ -7,6 +7,12 @@ import Darwin
 import Glibc
 #endif
 
+#if canImport(Glibc)
+private let loopbackSocketStreamType = Int32(SOCK_STREAM.rawValue)
+#else
+private let loopbackSocketStreamType = SOCK_STREAM
+#endif
+
 private struct LoopbackRoute {
     let path: String
     let status: Int
@@ -14,6 +20,8 @@ private struct LoopbackRoute {
     let body: String
     let headers: [String: String]
     let delayMilliseconds: Int
+    let expectedMethod: String?
+    let expectedBody: String?
 }
 
 private func reasonPhrase(for status: Int) -> String {
@@ -37,7 +45,7 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
     }
 
     func start() throws {
-        socketFD = socket(AF_INET, SOCK_STREAM, 0)
+        socketFD = socket(AF_INET, loopbackSocketStreamType, 0)
         guard socketFD >= 0 else { throw POSIXError(.EIO) }
         var enabled: Int32 = 1
         setsockopt(socketFD, SOL_SOCKET, SO_REUSEADDR, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
@@ -69,7 +77,7 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = UInt16(port).bigEndian
             address.sin_addr.s_addr = inet_addr("127.0.0.1")
-            let wake = socket(AF_INET, SOCK_STREAM, 0)
+            let wake = socket(AF_INET, loopbackSocketStreamType, 0)
             _ = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     connect(wake, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
@@ -92,13 +100,39 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
 
     private func handle(_ client: Int32) {
         var buffer = [UInt8](repeating: 0, count: 4096)
-        let count = read(client, &buffer, buffer.count)
-        guard count > 0 else { return }
-        let request = String(decoding: buffer[..<count], as: UTF8.self)
+        var bytes: [UInt8] = []
+        var expectedLength: Int?
+        repeat {
+            let count = read(client, &buffer, buffer.count)
+            guard count > 0 else { return }
+            bytes.append(contentsOf: buffer[..<count])
+            let text = String(decoding: bytes, as: UTF8.self)
+            if expectedLength == nil, let headerEnd = text.range(of: "\r\n\r\n") {
+                let headers = text[..<headerEnd.lowerBound]
+                let length = headers.split(separator: "\r\n").compactMap { line -> Int? in
+                    let parts = line.split(separator: ":", maxSplits: 1)
+                    guard parts.count == 2,
+                          parts[0].trimmingCharacters(in: .whitespaces)
+                            .lowercased() == "content-length" else { return nil }
+                    return Int(parts[1].trimmingCharacters(in: .whitespaces))
+                }.first ?? 0
+                expectedLength = text[..<headerEnd.upperBound].utf8.count + length
+            }
+        } while bytes.count < (expectedLength ?? Int.max)
+        let request = String(decoding: bytes, as: UTF8.self)
         let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
         let response: String
         guard let route = routes.first(where: { $0.path == path }) else {
             response = http(500, reason: "Error", body: "unconfigured route")
+            _ = response.withCString { write(client, $0, strlen($0)) }
+            return
+        }
+        let method = request.split(separator: " ").first.map(String.init)
+        let requestBody = request.components(separatedBy: "\r\n\r\n").dropFirst()
+            .joined(separator: "\r\n\r\n")
+        guard route.expectedMethod == nil || route.expectedMethod == method,
+              route.expectedBody == nil || route.expectedBody == requestBody else {
+            response = http(500, reason: "Fixture Mismatch", body: "fixture mismatch")
             _ = response.withCString { write(client, $0, strlen($0)) }
             return
         }
@@ -219,6 +253,12 @@ public enum SpecRunner {
                 let lowConfidence = spec.confidence == .low
                 if lowConfidence { location += " [low confidence; non-blocking]" }
                 var interpreter = Interpreter()
+                let consolePrelude = interpreter.executeInteractive("&:console")
+                if let error = consolePrelude.error {
+                    throw SpecError(
+                        description: "\(location): console prelude failed: \(error.description)"
+                    )
+                }
                 var fixtureRoot: URL?
                 defer {
                     if let root = fixtureRoot { try? FileManager.default.removeItem(at: root) }
@@ -274,16 +314,29 @@ public enum SpecRunner {
                 }
                 defer { server?.stop() }
                 let execution = interpreter.evaluate(executableSource)
-                let output = execution.output
+                var output = execution.output
+                var asynchronousError: LanguageError?
+                while interpreter.hasPendingAsyncObservers {
+                    RunLoop.current.run(
+                        mode: .default, before: Date().addingTimeInterval(0.001)
+                    )
+                    let observed = interpreter.pumpTimers()
+                    output += observed.output
+                    if let failure = observed.error {
+                        asynchronousError = failure
+                        break
+                    }
+                }
                 interpreter.cancelTransientWork()
-                let receivedError = execution.error.map {
+                let effectiveError = asynchronousError ?? execution.error
+                let receivedError = effectiveError.map {
                     describeError($0, relativeTo: root)
                 } ?? "none"
                 var differences: [String] = []
                 var comparisons: [SpecComparison] = []
                 if timedOut {
                     differences.append("execution timed out after \(formatTimeout(spec.timeout)) seconds")
-                } else if execution.error?.identifier != spec.error {
+                } else if effectiveError?.identifier != spec.error {
                     differences.append(
                         "error expected \(spec.error ?? "none"), got \(receivedError)"
                     )
@@ -294,32 +347,32 @@ public enum SpecRunner {
                     ))
                 }
                 if let expectedMessage = spec.errorMessage,
-                   execution.error?.message != expectedMessage {
+                   effectiveError?.message != expectedMessage {
                     differences.append(
                         "error message expected \(String(reflecting: expectedMessage)), "
-                            + "got \(String(reflecting: execution.error?.message ?? "none"))"
+                            + "got \(String(reflecting: effectiveError?.message ?? "none"))"
                     )
                     comparisons.append(SpecComparison(
                         id: "error-message", title: "Error message",
-                        expected: expectedMessage, received: execution.error?.message ?? "none"
+                        expected: expectedMessage,                         received: effectiveError?.message ?? "none"
                     ))
                 }
                 if let expectedContext = spec.errorContext,
-                   !expectedContext.matches(.record(execution.error?.context ?? RecordValue([:]))) {
+                   !expectedContext.matches(.record(effectiveError?.context ?? RecordValue([:]))) {
                     differences.append(
                         "error context expected \(expectedContext.description), "
-                            + "got \(Value.record(execution.error?.context ?? RecordValue([:])).description)"
+                            + "got \(Value.record(effectiveError?.context ?? RecordValue([:])).description)"
                     )
                     comparisons.append(SpecComparison(
                         id: "error-context", title: "Error context",
                         expected: expectedContext.description,
                         received: Value.record(
-                            execution.error?.context ?? RecordValue([:])
+                            effectiveError?.context ?? RecordValue([:])
                         ).description
                     ))
                 }
                 if let expectedSource = spec.errorSource {
-                    let actualSource = execution.error?.sourceURL?.path ?? ""
+                    let actualSource = effectiveError?.sourceURL?.path ?? ""
                     if !actualSource.hasSuffix(expectedSource) {
                         differences.append(
                             "error source expected \(String(reflecting: expectedSource)), got \(String(reflecting: actualSource))"
@@ -451,6 +504,7 @@ public enum SpecRunner {
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
         case stdioHandle(String)
+        case request(url: String, method: String, headers: [ExpectedField], body: String)
         case task(String)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
@@ -470,6 +524,9 @@ public enum SpecRunner {
                 return left == right
             case (.stdioHandle(let left), .stdioHandle(let right)):
                 return left == right
+            case (.request(let lu, let lm, let lh, let lb),
+                  .request(let ru, let rm, let rh, let rb)):
+                return lu == ru && lm == rm && lh == rh && lb == rb
             case (.task(let left), .task(let right)):
                 return left == right
             default: return false
@@ -499,6 +556,15 @@ public enum SpecRunner {
                 return false
             case (.task(let state), .task(let actual)):
                 return state == actual.state
+            case (.request(let url, let method, let headers, let body),
+                  .httpRequest(let actual)):
+                return url == actual.url && method == actual.method
+                    && body == actual.body
+                    && headers.allSatisfy { header in
+                        guard case .scalar(.string(let key)) = header.key,
+                              case .scalar(.string(let value)) = header.value else { return false }
+                        return actual.headers[key] == value
+                    }
             default: return false
             }
         }
@@ -525,6 +591,13 @@ public enum SpecRunner {
                 return "stdio-handle:(\(String(reflecting: stream)))"
             case .task(let state):
                 return "task:(\(String(reflecting: state)))"
+            case .request(let url, let method, let headers, let body):
+                let headerText = headers.map {
+                    "\($0.key.description): \($0.value.description)"
+                }.joined(separator: ", ")
+                return "request:(\(String(reflecting: url)), \(method), "
+                    + "#(\(headerText)), "
+                    + String(reflecting: body) + ")"
             }
         }
     }
@@ -720,6 +793,7 @@ public enum SpecRunner {
                 let fields = Set(mapping.compactMap { $0.key.string })
                 let allowedFields = Set([
                     "path", "status", "body", "headers", "delayMilliseconds",
+                    "expectMethod", "expectBody",
                 ])
                 guard fields.contains("path"), fields.isSubset(of: allowedFields) else {
                     throw invalid("loopback_http route requires path and only status, body, headers, delayMilliseconds")
@@ -746,7 +820,9 @@ public enum SpecRunner {
                 let delay = route["delayMilliseconds"]?.int ?? 0
                 return LoopbackRoute(
                     path: path, status: status, reason: reason, body: body,
-                    headers: headers, delayMilliseconds: delay
+                    headers: headers, delayMilliseconds: delay,
+                    expectedMethod: route["expectMethod"]?.string,
+                    expectedBody: route["expectBody"]?.string
                 )
             }
         } else {
@@ -866,7 +942,7 @@ public enum SpecRunner {
             guard mapping.count == 1,
                   mapping[0].key.tag == Tag(.str),
                   let tag = mapping[0].key.string else {
-                throw invalid("Expected composite values require a single 'tuple', 'record', 'struct:Name', or 'file-handle' field")
+                throw invalid("Expected composite values require one recognized tagged field")
             }
             if tag == "tuple", mapping[0].value.tag == Tag(.seq),
                let elements = mapping[0].value.sequence {
@@ -927,6 +1003,31 @@ public enum SpecRunner {
                     throw invalid("file-handle requires location, mode, and closed")
                 }
                 return .fileHandle(location: location, mode: mode, closed: closed)
+            }
+            if tag == "request", mapping[0].value.tag == Tag(.map),
+               let fields = mapping[0].value.mapping {
+                let values = Dictionary(uniqueKeysWithValues: fields.map {
+                    ($0.key.string!, $0.value)
+                })
+                guard let url = values["url"]?.string,
+                      let method = values["method"]?.string,
+                      let headersNode = values["headers"],
+                      let body = values["body"]?.string else {
+                    throw invalid("request requires url, method, headers, and body")
+                }
+                guard headersNode.tag == Tag(.map), let entries = headersNode.mapping,
+                      entries.count == 1, entries[0].key.string == "record" else {
+                    throw invalid("request headers must be a record mapping")
+                }
+                guard let recordEntries = entries[0].value.mapping else {
+                    throw invalid("request headers must be a record mapping")
+                }
+                let headerFields = try recordEntries.map {
+                    ExpectedField(key: try value($0.key), value: try value($0.value))
+                }
+                return .request(
+                    url: url, method: method, headers: headerFields, body: body
+                )
             }
             if tag == "resource", mapping[0].value.tag == Tag(.str),
                let location = mapping[0].value.string {

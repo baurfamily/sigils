@@ -20,6 +20,7 @@ public actor StudioRuntime {
         freshInterpreter.importRoot = interpreter.importRoot
         freshInterpreter.sourceURL = interpreter.sourceURL
         freshInterpreter.allowsFrontmatter = allowsFrontmatter
+        freshInterpreter.interactivePrelude = false
         freshInterpreter.standardInput = standardInput
         freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }
         freshInterpreter.standardOutputFlusher = io.map { io in { io.flushOutput($0) } }
@@ -45,11 +46,13 @@ public actor StudioRuntime {
 
     public func evaluate(_ source: String) -> ScriptRun {
         if !consolePreloaded {
-            let preload = interpreter.executeInteractive("&:stack")
-            precondition(
-                preload.error == nil,
-                "The bundled stack library must load: \(preload.error?.description ?? "")"
-            )
+            for prelude in ["&:stack", "&:console"] {
+                let preload = interpreter.executeInteractive(prelude)
+                precondition(
+                    preload.error == nil,
+                    "The bundled \(prelude) library must load: \(preload.error?.description ?? "")"
+                )
+            }
             consolePreloaded = true
         }
         interpreter.standardInput = ""

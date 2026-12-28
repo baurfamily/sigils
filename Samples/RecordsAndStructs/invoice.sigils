@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 
 // Prices are integer cents so the total does not depend on decimal rounding.
@@ -14,7 +16,7 @@
   {:description
     "{{name}} x{{quantity}}: {{quantity unitCents *}} cents ({{category}})"
   }
-  {:describe !!description !print }
+  {:describe !!description !console:print }
 }
 
 // These ordinary records are prepared as LineItem values for method dispatch.
@@ -24,15 +26,15 @@
   #(name: "Folders", quantity: 2, unitCents: 200, category: "office")
 |>items
 
-"Invoice" !print
+"Invoice" !console:print
 items (->item item !describe)
 
 items !collections:map%{<1 !lineTotal }>1 !collections:sum ->total
-"Total: {{total}} cents" !print
+"Total: {{total}} cents" !console:print
 
 // An explicit cast creates another typed value from the same contract fields.
 items^@0 ->source
 LineItem#source ->typed
-"Source category: {{source.category}}" !print
+"Source category: {{source.category}}" !console:print
 typed^@"category" ~"not retained" ->castCategory
-"Cast category lookup: {{castCategory}}" !print
+"Cast category lookup: {{castCategory}}" !console:print

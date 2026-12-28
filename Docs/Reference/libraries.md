@@ -37,12 +37,16 @@ explicitly supported interpreter primitives.
 | Export | Contract |
 | --- | --- |
 | `print` | converted top value → standard output with LF |
+| `prettyPrint`, `pp` | indented multiline rendering for records and nested records |
+| `table` | array of records → inferred header and row-oriented text |
 | `prompt` | display value exactly, then read one line from standard input |
 
 ```sigils
 &:console
 "Name? " !console:prompt ->name
 name !console:print
+| #(name: "Ada", role: "admin") #(name: "Grace", role: "researcher")
+|< !console:table
 ```
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
@@ -87,6 +91,8 @@ syntax for attaching a task continuation or interval `each` callback.
 | Export | Contract |
 | --- | --- |
 | `get` | HTTP/HTTPS string or resource → lazy task producing one response record |
+| `request` | URL receiver or `url` option plus method/options → reusable request value |
+| URL `post`/`put`/`patch`/`delete` | concise method-specific request task |
 
 ```sigils
 &:http
@@ -96,6 +102,20 @@ response.status
 response.headers
 response.body
 response.finalURL
+```
+
+An immutable request can be configured once and sent repeatedly:
+
+```sigils
+http://localhost:8080/orders
+  !http:request#(
+    method: "POST",
+    headers: #("Content-Type": "application/json"),
+    body: "{}"
+  ) ->request
+
+request !send ->first
+request !send ->second
 ```
 
 The result is a task until concrete use resolves it. `requireSuccess` behavior
@@ -123,7 +143,7 @@ task through normal `%`/`$` handling.
 1 2 !stack:duplicate
 !stack:wrap#(count: 2)
 !stack:peek
-!stack:print
+!stack:dump
 ```
 
 The interactive REPL preloads `stack`, so programs entered there can use

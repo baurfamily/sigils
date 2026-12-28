@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 &:numbers
 
@@ -21,5 +23,5 @@ file://numeric-statistics.txt !open#(mode: "write") ->output
 output !close
 
 file://numeric-statistics.txt !open#(mode: "read") ->report
-report !read !print
+report !read !console:print
 report !close

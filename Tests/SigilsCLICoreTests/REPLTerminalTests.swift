@@ -117,6 +117,8 @@ import Testing
     #expect(second.contains("/save <name>"))
     #expect(second.contains("/bindings"))
     #expect(second.contains("/tasks"))
+    #expect(second.contains("/modules"))
+    #expect(second.contains("/source <name>"))
     #expect(second.contains("> 1 2 +"))
     let third = try run(input: Data("""
     42 ->answer
@@ -129,6 +131,20 @@ import Testing
     #expect(third.contains("answer = 42"))
     #expect(third.contains("task  pending  later"))
     #expect(!third.contains("Unable to autosave REPL session"))
+
+    let introspection = try run(input: Data("""
+    /modules system
+    /module console
+    /exports console
+    /source console:print
+    \u{4}
+    """.replacingOccurrences(of: "\n", with: "\r").utf8))
+    #expect(introspection.contains("system"))
+    #expect(introspection.contains("console"))
+    #expect(introspection.contains("console  (system)"))
+    #expect(introspection.contains("print"))
+    #expect(introspection.contains("function"))
+    #expect(introspection.contains("{:print<1"))
 }
 
 @Test func namedAndLastSessionsRestoreInterpreterStateWithoutReplay() throws {

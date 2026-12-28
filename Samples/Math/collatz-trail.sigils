@@ -1,9 +1,11 @@
+&:console
+
 {collatzTrail<1
   // A Collatz trail repeatedly halves even numbers and maps odd numbers to 3n+1.
   // The conjecture is that every positive starting value eventually reaches 1;
   // this sample prints the complete trail for inspection.
   ->number
-  number !print
+  number !console:print
 
   (* ?[number > 1]
     // With a positive divisor, modulo 2 gives parity: 0 is even and 1 is odd.
@@ -15,7 +17,7 @@
         { number 3 * 1 + }
     ) ->number
 
-    number !print
+    number !console:print
   )
 }>0
 

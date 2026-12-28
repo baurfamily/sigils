@@ -64,7 +64,7 @@ code: |
 error: unknown-function
 stack: [{"struct:Greeting": {}}]
 ---
-name: a public print method overrides intrinsic print for a struct receiver
+name: a public print method overrides console print for a struct receiver
 confidence: medium
 code: |
   &:console
@@ -76,7 +76,7 @@ output: |
   hello
 stack: []
 ---
-name: intrinsic print remains available for non-struct values
+name: console print remains available for non-struct values
 confidence: medium
 code: |
   42 !print

@@ -27,30 +27,30 @@ lines !ordering:Orders:parseOrders ->orders
 ->handEnteredPattern
 
 
-// note: !print finds the righth method by looking at the top
+// note: !console:print finds the righth method by looking at the top
 // of the stack, since Orders has a print method it uses that,
 // otherwise it falls back to !console:print
 #( s: {
   "State (for example OR): " !console:prompt ->state
-  :orders !from#(state) !print
+  :orders !from#(state) !console:print
    .true
 
 }, u: {
   "Customer: " !console:prompt ->user_partial
-  :orders !from#(user: user_partial) !print
+  :orders !from#(user: user_partial) !console:print
   .true
 
 }, i: {
   // lookup by ID
   "Enter Ord ID: " !console:prompt ->order_number
-  :orders !find#(number: order_number) !summary !print
+  :orders !find#(number: order_number) !summary !console:print
   .true
 
 }, t: {
   :orders !stats ->summary
-  "Orders: {{summary.count}}" !print
-  "Total: ${{summary.total_cents 100 / }}" !print
-  "Average: ${{summary.average_cents 100 / }}" !print
+  "Orders: {{summary.count}}" !console:print
+  "Total: ${{summary.total_cents 100 / }}" !console:print
+  "Average: ${{summary.average_cents 100 / }}" !console:print
   .true
 
 }, n: {

@@ -46,6 +46,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case task(TaskValue)
     case timer(TimerValue)
     case taskState(TaskState)
+    case httpRequest(HTTPRequestValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -122,6 +123,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<timer \(timer.status)>"
         case .taskState(let state):
             return "." + state.rawValue
+        case .httpRequest(let request):
+            return "<http-request \(request.method) \(request.url)>"
         case .boundary:
             return "|"
         }
@@ -242,6 +245,9 @@ public struct Interpreter {
     public var standardOutputFlusher: ((String) -> Void)?
     public var standardErrorFlusher: ((String) -> Void)?
     public var standardInputCancellation: (() -> Bool)?
+    /// Host-provided interactive behavior. Non-interactive script hosts should
+    /// disable it so console symbols require an explicit import.
+    public var interactivePrelude = true
     private var context = FunctionContext()
 
     public init() {}
@@ -270,6 +276,7 @@ public struct Interpreter {
         context.standardIO.flushOutput = standardOutputFlusher
         context.standardIO.flushError = standardErrorFlusher
         context.standardIO.isInputCancelled = standardInputCancellation
+        context.interactivePrelude = interactivePrelude
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
@@ -318,9 +325,35 @@ public struct Interpreter {
         return ExecutionResult(output: output, error: failure)
     }
 
+    public var hasPendingAsyncObservers: Bool {
+        context.pendingTasks.contains {
+            $0.isExternalPending && $0.hasAsyncObservers
+        }
+    }
+
     public func cancelTransientWork() {
         context.pendingTasks.forEach { $0.cancel() }
         context.pendingTimers.forEach { $0.stop() }
+    }
+
+    public mutating func renderConsoleTable(
+        headers: [String], rows: [[String]]
+    ) -> ExecutionResult {
+        let imported = evaluate("&:console")
+        if imported.error != nil { return imported }
+        let records = rows.map { row -> Value in
+            var fields: [Value: Value] = [:]
+            for (key, value) in zip(headers, row) {
+                fields[.string(key)] = .string(value)
+            }
+            return .record(RecordValue(fields))
+        }
+        let binding = "__replTableRows"
+        context.scopes[0]?.bindings[binding] = .array(records)
+        let result = evaluate("\(binding) !console:table")
+        context.scopes[0]?.bindings.removeValue(forKey: binding)
+        variables.removeValue(forKey: binding)
+        return result
     }
 
     public func taskSnapshots() -> [RuntimeTaskSnapshot] {
@@ -903,6 +936,9 @@ fileprivate struct Parser: Sendable {
     private static let httpGetIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C030"
     )!
+    private static let httpRequestIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C031"
+    )!
     private static let compileRegexIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C010"
     )!
@@ -1044,9 +1080,11 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
+            } else if position < characters.count, characters[position] == "#" {
+                try conformsTo()
             } else if position < characters.count, characters[position] == "!" {
                 position += 1
-                guard let value = stack.last else {
+                guard let value = stack.popLast() else {
                     throw error("Task state inspection needs a value", code: .stackUnderflow)
                 }
                 if case .task(let task) = value {
@@ -1142,6 +1180,7 @@ fileprivate struct Parser: Sendable {
                 }
                 task.attachFailureRecovery(recovery)
                 _ = stack.popLast()
+                try drainTimerCallbacks(output: &output)
             } else {
                 try registerErrorHandler()
             }
@@ -1806,7 +1845,10 @@ fileprivate struct Parser: Sendable {
             while task.isExternalPending {
                 try drainTimerCallbacks(output: &output)
                 if task.isExternalPending {
-                    Thread.sleep(forTimeInterval: 0.001)
+                    RunLoop.current.run(
+                        mode: .default,
+                        before: Date().addingTimeInterval(0.001)
+                    )
                 }
             }
             try drainTimerCallbacks(output: &output)
@@ -1875,6 +1917,28 @@ fileprivate struct Parser: Sendable {
         for task in context.pendingTasks where task.isCompleted {
             try runReadyTaskCallbacks(task, output: &output)
         }
+        for task in context.pendingTasks where task.state == "failed" {
+            if let (failure, recoveries) = task.takeUnhandledFailureRecoveries() {
+                for recovery in recoveries {
+                    _ = try taskRecoveryValue(
+                        recovery, failure: failure, task: task, output: &output
+                    )
+                }
+                context.handledErrors.append(failure)
+            }
+        }
+        for task in context.pendingTasks where task.state == "cancelled" {
+            let failure = error("Task was cancelled", code: .taskCancelled)
+            let recoveries = task.takeUnhandledCancellationRecoveries()
+            for recovery in recoveries {
+                _ = try taskRecoveryValue(
+                    recovery, failure: failure, task: task, output: &output
+                )
+            }
+            if !recoveries.isEmpty {
+                context.handledErrors.append(failure)
+            }
+        }
         context.pendingTasks.removeAll { $0.isCompleted && $0.state == "completed" }
     }
 
@@ -1885,7 +1949,7 @@ fileprivate struct Parser: Sendable {
             try settle(task, output: &output)
         }
         context.pendingTasks.removeAll {
-            $0.state != "pending" || (!$0.isExternalPending && $0.state == "pending")
+            $0.isSettled
         }
     }
 
@@ -2212,15 +2276,19 @@ fileprivate struct Parser: Sendable {
         switch (method, receiver) {
         case ("open", .resource):
             break
-        case ("get", .resource(let location))
-            where location.uri.hasPrefix("http://") || location.uri.hasPrefix("https://"):
+        case ("get", .resource),
+             ("post", .resource),
+             ("put", .resource),
+             ("patch", .resource),
+             ("delete", .resource):
+            break
+        case ("send", .httpRequest):
             break
         case ("read", .fileHandle),
              ("readLine", .fileHandle),
              ("readLines", .fileHandle),
              ("write", .fileHandle),
              ("writeLines", .fileHandle),
-             ("print", .fileHandle),
              ("close", .fileHandle):
             break
         case ("read", .stdioHandle(.input)),
@@ -2237,8 +2305,6 @@ fileprivate struct Parser: Sendable {
              ("write", .stdioHandle(.error)),
              ("writeLines", .stdioHandle(.output)),
              ("writeLines", .stdioHandle(.error)),
-             ("print", .stdioHandle(.output)),
-             ("print", .stdioHandle(.error)),
              ("close", .stdioHandle):
             break
         default:
@@ -2247,14 +2313,30 @@ fileprivate struct Parser: Sendable {
 
         position = end
         switch receiver {
+        case .httpRequest(let request):
+            _ = stack.removeLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            HTTPClient.send(request, task: task, sourceURL: sourceURL)
+            stack.append(.task(task))
+            return .fixed(1)
         case .resource(let location):
-            if method == "get" {
+            if ["get", "post", "put", "patch", "delete"].contains(method) {
+                guard location.uri.hasPrefix("http://")
+                        || location.uri.hasPrefix("https://") else {
+                    return nil
+                }
                 let timeout: Int
+                var headers: [String: String] = [:]
+                var body = ""
                 if position < characters.count, characters[position] == "#" {
                     let options = try structInputExpression(depth: 0)
                     guard case .record(let record) = try evaluateExpression(options),
-                          record.fields.keys.allSatisfy({ $0 == .string("timeoutMilliseconds") }),
-                          record.fields.count <= 1
+                          record.fields.count <= 3,
+                          record.fields.keys.allSatisfy({
+                              [.string("timeoutMilliseconds"), .string("headers"), .string("body")]
+                                  .contains($0)
+                          })
                     else {
                         throw error(
                             "http:get options accept timeoutMilliseconds",
@@ -2273,6 +2355,27 @@ fileprivate struct Parser: Sendable {
                     } else {
                         timeout = 30_000
                     }
+                    if let headerValue = record.fields[.string("headers")] {
+                        guard case .record(let headerRecord) = headerValue else {
+                            throw error("HTTP headers require a record", code: .typeError)
+                        }
+                        for (key, value) in headerRecord.fields {
+                            guard case .string(let name) = key,
+                                  case .string(let headerValue) = value else {
+                                throw error(
+                                    "HTTP header names and values must be strings",
+                                    code: .typeError
+                                )
+                            }
+                            headers[name] = headerValue
+                        }
+                    }
+                    if let suppliedBody = record.fields[.string("body")] {
+                        guard case .string(let text) = suppliedBody else {
+                            throw error("HTTP body must be a string", code: .typeError)
+                        }
+                        body = text
+                    }
                 } else {
                     timeout = 30_000
                 }
@@ -2282,9 +2385,13 @@ fileprivate struct Parser: Sendable {
                 _ = stack.removeLast()
                 let task = TaskValue(external: true)
                 context.pendingTasks.append(task)
-                HTTPClient.startGet(
-                    url: url, timeoutMilliseconds: timeout, task: task,
-                    sourceURL: sourceURL
+                HTTPClient.send(
+                    HTTPClient.request(
+                        url: url.absoluteString, method: method.uppercased(),
+                        headers: headers, body: body,
+                        timeoutMilliseconds: timeout
+                    ),
+                    task: task, sourceURL: sourceURL
                 )
                 stack.append(.task(task))
                 return .fixed(1)
@@ -2393,18 +2500,6 @@ fileprivate struct Parser: Sendable {
                 catch { throw fileIOError(error, handle: handle) }
                 stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
                 return .fixed(0)
-            case "print":
-                guard !segmentInput, stack.segmentCount >= 2 else {
-                    throw error("print requires one value beneath its handle",
-                                code: .stackUnderflow)
-                }
-                let value = stack[stack.count - 2]
-                if value != .null {
-                    do { try handle.write(try printableDescription(value) + "\n") }
-                    catch { throw fileIOError(error, handle: handle) }
-                }
-                stack.removeLast(2)
-                return .fixed(0)
             case "close":
                 guard !segmentInput else {
                     throw error("close does not accept segment input", code: .typeError)
@@ -2489,19 +2584,6 @@ fileprivate struct Parser: Sendable {
                 }
                 writeStandard(stream, text: text, output: &output)
                 stack.removeLast(stack.count - start + (start > 0 ? 1 : 0))
-                return .fixed(0)
-            case "print":
-                guard stream != .input, !segmentInput, stack.segmentCount >= 2 else {
-                    throw error("Standard print requires a writable stream and one input",
-                                code: .invalidContext)
-                }
-                let value = stack[stack.count - 2]
-                if value != .null {
-                    writeStandard(
-                        stream, text: try printableDescription(value) + "\n", output: &output
-                    )
-                }
-                stack.removeLast(2)
                 return .fixed(0)
             case "close":
                 throw error("Standard stream stdio://\(stream.rawValue) cannot be closed",
@@ -2688,31 +2770,15 @@ fileprivate struct Parser: Sendable {
         } else {
             reference = (identifier(), scopeID)
         }
-        if reference.name == "print", reference.scope == scopeID {
-            guard position >= characters.count || characters[position] != "#" else {
-                throw error("!print does not declare options", code: .argumentError)
-            }
-            guard position >= characters.count || characters[position] != "%" else {
-                throw error("!print does not accept a callback", code: .typeError)
-            }
-            guard !segmentInput else {
-                throw error("|!print does not declare private inputs", code: .typeError)
-            }
-            guard let value = stack.last else {
-                throw error("!print needs a value on the stack", code: .stackUnderflow)
-            }
-            if case .array = value {
-                throw error("Array printing is not supported yet", code: .typeError)
-            }
-            _ = stack.popLast()
-            if case .task(let task) = value {
-                let resolved = try concreteTaskValue(task, output: &output)
-                if resolved != .null { output += resolved.description + "\n" }
-                return nil
-            }
-            if value != .null { output += value.description + "\n" }
-            return nil
-        } else if reference.name == "toString", reference.scope == scopeID {
+        if reference.name == "print", reference.scope == scopeID,
+           context.interactivePrelude,
+           context.scopes[scopeID]?.bindings["print"] == nil,
+           importedExportCandidates(named: "print").isEmpty,
+           case .module(let console) = try loadSystemLibrary(named: "console"),
+           case .function(let function) = console.table["print"] {
+            return function
+        }
+        if reference.name == "toString", reference.scope == scopeID {
             return nativeFunction(
                 named: "toString", kind: .toString, outputs: .fixed(1)
             )
@@ -3095,13 +3161,19 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
-             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState:
+             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
+             .httpRequest:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
+        if stack.count > 0, case .task(let task) = stack[stack.count - 1] {
+            var output = ""
+            stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
+            pendingOutput += output
+        }
         if position < characters.count, characters[position] == "@",
            let source = stack.last, let record = keyedFields(source) {
             position += 1
@@ -3722,6 +3794,41 @@ fileprivate struct Parser: Sendable {
                         ],
                         inputs: .fixed(1)
                     )),
+                    "request": .function(nativeFunction(
+                        named: "request", kind: .httpRequest, outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "url", typeName: "any", type: .any,
+                                optional: true, defaultValue: nil, literalDefault: .null,
+                                converter: nil, recovery: nil
+                            ),
+                            StructOption(
+                                name: "method", typeName: "string", type: .string,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .string("GET"), converter: nil,
+                                recovery: nil
+                            ),
+                            StructOption(
+                                name: "headers", typeName: "any", type: .any,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .record(RecordValue([:])),
+                                converter: nil, recovery: nil
+                            ),
+                            StructOption(
+                                name: "body", typeName: "string", type: .string,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .string(""), converter: nil,
+                                recovery: nil
+                            ),
+                            StructOption(
+                                name: "timeoutMilliseconds", typeName: "integer",
+                                type: .integer, optional: true, defaultValue: nil,
+                                literalDefault: .number(30_000), converter: nil,
+                                recovery: nil
+                            ),
+                        ],
+                        inputs: .shared
+                    )),
                 ]
             ))
             context.loadedModules[key] = module
@@ -3756,6 +3863,7 @@ fileprivate struct Parser: Sendable {
         case .delay: Self.delayIdentity
         case .interval: Self.intervalIdentity
         case .httpGet: Self.httpGetIdentity
+        case .httpRequest: Self.httpRequestIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -4018,6 +4126,60 @@ fileprivate struct Parser: Sendable {
         stack.append(result)
     }
 
+    mutating func conformsTo() throws(LanguageError) {
+        position += 1
+        guard position < characters.count else {
+            throw error("Attach a conformance target to ?#", code: .missingAttachedDestination)
+        }
+        let target: Value
+        if isIdentifierStart(characters[position]) {
+            let saved = position
+            let name = identifier()
+            if name == "http" {
+                target = .type(.capability(.http))
+            } else {
+                position = saved
+                target = try evaluateExpression(
+                    expressionOperand(depth: 0, allowFields: false)
+                )
+            }
+        } else {
+            target = try evaluateExpression(
+                expressionOperand(depth: 0, allowFields: false)
+            )
+        }
+        guard var value = stack.popLast() else {
+            throw error("Conformance needs a value", code: .stackUnderflow)
+        }
+        if case .task(let task) = value {
+            var output = pendingOutput
+            pendingOutput = ""
+            value = try concreteTaskValue(task, output: &output)
+            pendingOutput += output
+        }
+        let result: Bool
+        switch target {
+        case .shape(let shape):
+            result = shapeConforms(value, to: shape)
+        case .type(let type):
+            result = type.accepts(value)
+        default:
+            throw error("Conformance target must be a shape, capability, or type",
+                        code: .typeError)
+        }
+        stack.append(.boolean(result))
+    }
+
+    func shapeConforms(_ value: Value, to shape: ShapeValue) -> Bool {
+        guard let record = keyedFields(value) else { return false }
+        return shape.fields.allSatisfy { field in
+            guard let actual = record.fields[.string(field.name)] else {
+                return field.optional
+            }
+            return field.type.accepts(actual)
+        }
+    }
+
     mutating func applyPostfixOperation() throws(LanguageError) {
         let operation = try binaryOperation()
         let available = stack.segmentCount
@@ -4163,7 +4325,8 @@ fileprivate struct Parser: Sendable {
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
              .errorType, .structType, .structure, .boundary, .module,
-             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState:
+             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
+             .httpRequest:
             return .boolean(true)
         }
     }
@@ -6696,6 +6859,62 @@ fileprivate struct Parser: Sendable {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
         switch native {
+        case .httpRequest:
+            let optionURL: String? = function.captured["url"].flatMap {
+                if case .resource(let resource) = $0 { return resource.uri }
+                if case .string(let text) = $0 { return text }
+                return nil
+            }
+            let receiverURL: String?
+            if let receiver = stack.last {
+                switch receiver {
+                case .resource(let resource):
+                    receiverURL = resource.uri
+                case .string(let text):
+                    receiverURL = text
+                default:
+                    receiverURL = nil
+                }
+            } else {
+                receiverURL = nil
+            }
+            guard (receiverURL == nil) != (optionURL == nil),
+                  let url = receiverURL ?? optionURL,
+                  let parsedURL = URL(string: url),
+                  let scheme = parsedURL.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                throw error(
+                    "http:request requires exactly one HTTP URL receiver or option",
+                    code: .argumentError
+                )
+            }
+            guard case .string(let method) = function.captured["method"],
+                  ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method) else {
+                throw error("Unsupported HTTP method", code: .argumentError)
+            }
+            guard case .record(let headerRecord) = function.captured["headers"] else {
+                throw error("HTTP headers require a record", code: .typeError)
+            }
+            var headers: [String: String] = [:]
+            for (key, value) in headerRecord.fields {
+                guard case .string(let name) = key,
+                      case .string(let headerValue) = value else {
+                    throw error("HTTP header names and values must be strings",
+                                code: .typeError)
+                }
+                headers[name] = headerValue
+            }
+            guard case .string(let body) = function.captured["body"],
+                  case .number(let timeoutValue) = function.captured["timeoutMilliseconds"],
+                  let timeout = Int(exactly: timeoutValue), timeout > 0 else {
+                throw error("HTTP request body and timeout are invalid",
+                            code: .argumentError)
+            }
+            if receiverURL != nil { _ = stack.popLast() }
+            stack.append(.httpRequest(HTTPClient.request(
+                url: url, method: method, headers: headers,
+                body: body, timeoutMilliseconds: timeout
+            )))
         case .httpGet:
             guard let target = stack.last else {
                 throw error("http:get requires a URL", code: .stackUnderflow)
@@ -7222,6 +7441,7 @@ fileprivate struct Parser: Sendable {
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
         if identity == Self.httpGetIdentity { return .httpGet }
+        if identity == Self.httpRequestIdentity { return .httpRequest }
         if identity == Self.compileRegexIdentity { return .compileRegex }
         if identity == Self.regexIsMatchIdentity { return .regexIsMatch }
         if identity == Self.regexFirstMatchIdentity { return .regexFirstMatch }
@@ -7302,6 +7522,12 @@ fileprivate struct Parser: Sendable {
             childStack = EvaluationStack(Array(arrays.reversed()))
             if !function.copiesInputs { stack = source }
         case .fixed(let count):
+            if function.name == "print",
+               function.body.sourceURL?.lastPathComponent == "console.rune",
+               count == 1,
+               stack.values.last == .boundary {
+                return EvaluationStack([.null])
+            }
             guard stack.segmentCount >= count else {
                 throw error("Function needs \(count) input values", code: .stackUnderflow)
             }
@@ -7631,7 +7857,7 @@ fileprivate struct Parser: Sendable {
         switch value {
         case .string(let text): return text
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
-             .resource, .stdioHandle, .taskState: return value.description
+             .resource, .stdioHandle, .taskState, .httpRequest: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex, .task, .timer:

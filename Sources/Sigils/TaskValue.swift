@@ -46,6 +46,8 @@ public final class TaskValue: Hashable, @unchecked Sendable {
     private var failureRecoveries: [TaskRecovery] = []
     private var isRunning = false
     private var cancellationRequested = false
+    private var automaticFailureHandled = false
+    private var automaticCancellationHandled = false
     private let producesValue: Bool
     internal init(plan: TaskExecutionPlan, inputs: [Value]) {
         producesValue = plan.function.outputs != .fixed(0)
@@ -77,6 +79,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         lock.withLock {
             guard case .external = pendingExecution else { return false }
             pendingExecution = .completed(value)
+            cancellationActions = []
             lock.broadcast()
             return true
         }
@@ -87,6 +90,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             guard case .external = pendingExecution else { return false }
             pendingExecution = .failed(error)
             successCallbacks = []
+            cancellationActions = []
             lock.broadcast()
             return true
         }
@@ -105,6 +109,21 @@ public final class TaskValue: Hashable, @unchecked Sendable {
     }
 
     internal var hasValue: Bool { producesValue }
+
+    internal var hasAsyncObservers: Bool {
+        lock.withLock {
+            !successCallbacks.isEmpty || !failureRecoveries.isEmpty
+        }
+    }
+
+    internal var isSettled: Bool {
+        lock.withLock {
+            switch pendingExecution {
+            case .completed, .failed, .cancelled: return true
+            default: return false
+            }
+        }
+    }
 
     internal func onCancel(_ action: @escaping @Sendable () -> Void) {
         lock.withLock { cancellationActions.append(action) }
@@ -223,7 +242,24 @@ public final class TaskValue: Hashable, @unchecked Sendable {
     }
 
     internal func attachFailureRecovery(_ recovery: TaskRecovery) {
-        lock.withLock { failureRecoveries.append(recovery) }
+        lock.withLock {
+            failureRecoveries.append(recovery)
+            if isFailureSettled {
+                automaticFailureHandled = false
+            } else if isCancellationSettled {
+                automaticCancellationHandled = false
+            }
+        }
+    }
+
+    internal var isFailureSettled: Bool {
+        if case .failed = pendingExecution { return true }
+        return false
+    }
+
+    internal var isCancellationSettled: Bool {
+        if case .cancelled = pendingExecution { return true }
+        return false
     }
 
     internal func takeFailureRecoveries() -> (LanguageError, [TaskRecovery])? {
@@ -235,12 +271,32 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         }
     }
 
+    internal func takeUnhandledFailureRecoveries() -> (
+        LanguageError, [TaskRecovery]
+    )? {
+        lock.withLock {
+            guard !automaticFailureHandled,
+                  case .failed(let error) = pendingExecution else { return nil }
+            automaticFailureHandled = true
+            return (error, failureRecoveries)
+        }
+    }
+
     internal func takeCancellationRecoveries() -> [TaskRecovery] {
         lock.withLock {
             guard case .cancelled = pendingExecution else { return [] }
             let recoveries = failureRecoveries
             failureRecoveries = []
             return recoveries
+        }
+    }
+
+    internal func takeUnhandledCancellationRecoveries() -> [TaskRecovery] {
+        lock.withLock {
+            guard !automaticCancellationHandled,
+                  case .cancelled = pendingExecution else { return [] }
+            automaticCancellationHandled = true
+            return failureRecoveries
         }
     }
 

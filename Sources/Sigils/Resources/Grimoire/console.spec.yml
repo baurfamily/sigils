@@ -1,0 +1,37 @@
+name: pretty print displays records one field per line
+confidence: low
+code: |
+  &:console
+  | 9 10 |< ->scores
+  #(name: "Ada", scores: scores) !console:prettyPrint
+output: |
+  #(
+    name: Ada
+    scores: [9, 10]
+  )
+stack: []
+---
+name: table prints arrays of records with inferred columns
+confidence: low
+code: |
+  &:console
+  | #(name: "Ada", role: "admin")
+    #(name: "Grace", role: "researcher")
+  |>rows
+  rows !console:table
+output: "name   role      \n-----  ----------\nAda    admin     \nGrace  researcher\n"
+stack: []
+---
+name: pp is an alias for pretty print
+confidence: low
+code: |
+  &:console
+  #(outer: #(inner: 7)) !console:pp
+output: |
+  #(
+    outer:
+    #(
+      inner: 7
+    )
+  )
+stack: []

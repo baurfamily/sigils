@@ -1,0 +1,211 @@
+# Proposed reusable HTTP request objects and sendable request configuration.
+#
+# URL receiver verbs remain concise:
+#
+#   url !get
+#   url !post#(headers: ..., body: "...")
+#
+# A request object is a separate immutable description:
+#
+#   http://... !http:request#(
+#     method: "POST",
+#     headers: ...,
+#     body: "..."
+#   ) ->request
+#   request !send ->response
+#
+# Request resources are not tasks and do not perform I/O until !send. !send
+# returns a lazy response task using the existing HTTP task behavior. A request
+# URL may instead be supplied through the attached options:
+#
+#   !http:request#(url: http://..., method: "GET")
+#
+# Headers are an ordinary record with string keys and string values. The body
+# is UTF-8 text in this slice. Request fields are immutable; changing one
+# option constructs a new request rather than mutating a sent request.
+---
+name: request constructs an immutable description without sending
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/orders
+    !http:request#(method: "POST")
+    ->request
+  request ?! 
+output:
+error: type-error
+stack:
+  - request:
+      url: "http://127.0.0.1:8765/orders"
+      method: "POST"
+      headers: {record: {}}
+      body: ""
+---
+name: request can be sent into a lazy response task
+confidence: low
+loopback_http:
+  - path: /orders
+    status: 201
+    headers: {Content-Type: text/plain}
+    body: created
+code: |
+  &:http
+  http://127.0.0.1:8765/orders
+    !http:request#(method: "POST", body: "new order")
+    ->request
+  request !send ->response
+  response.status
+  response.body
+output:
+stack: [201, "created"]
+---
+name: request accepts URL through its options
+confidence: low
+loopback_http:
+  - path: /orders
+    status: 200
+    body: orders
+code: |
+  &:http
+  !http:request#(
+    url: http://127.0.0.1:8765/orders,
+    method: "GET"
+  ) ->request
+  request !send ->response
+  response.body
+output:
+stack: ["orders"]
+---
+name: request headers are immutable string records
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/orders
+    !http:request#(
+      method: "POST",
+      headers: #(
+        "Authorization": "Bearer token",
+        "Content-Type": "application/json"
+      ),
+      body: "{}"
+    )
+output:
+stack:
+  - request:
+      url: "http://127.0.0.1:8765/orders"
+      method: "POST"
+      headers: {record: {Authorization: "Bearer token", Content-Type: "application/json"}}
+      body: "{}"
+---
+name: URL receiver post sends request configuration
+confidence: low
+loopback_http:
+  - path: /orders
+    status: 201
+    headers: {Content-Type: text/plain}
+    body: created
+    expectMethod: POST
+    expectBody: "new order"
+code: |
+  &:http
+  http://127.0.0.1:8765/orders
+    !post#(
+      headers: #("Content-Type": "text/plain"),
+      body: "new order"
+    ) ->response
+  response.status
+  response.body
+output:
+stack: [201, "created"]
+---
+name: URL receiver verbs infer HTTP methods
+confidence: low
+loopback_http:
+  - path: /resource
+    status: 200
+    body: ok
+code: |
+  http://127.0.0.1:8765/resource !get ->getResponse
+  getResponse.status
+  http://127.0.0.1:8765/resource !put ->putResponse
+  putResponse.status
+  http://127.0.0.1:8765/resource !patch ->patchResponse
+  patchResponse.status
+  http://127.0.0.1:8765/resource !delete ->deleteResponse
+  deleteResponse.status
+output:
+stack: [200, 200, 200, 200]
+---
+name: request requires either a receiver URL or URL option
+confidence: low
+code: |
+  &:http
+  !http:request#(method: "GET")
+output:
+error: argument-error
+stack:
+---
+name: request URL option must not conflict with a receiver URL
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/a
+    !http:request#(url: http://127.0.0.1:8765/b)
+output:
+error: argument-error
+stack: [{resource: "http://127.0.0.1:8765/a"}]
+---
+name: request method must be a supported uppercase HTTP verb
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/ok
+    !http:request#(method: "FETCH")
+output:
+error: argument-error
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
+---
+name: request header values must be strings
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/ok
+    !http:request#(method: "GET", headers: #("X-Count": 2))
+output:
+error: type-error
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
+---
+name: request timeout remains part of reusable request configuration
+confidence: low
+loopback_http:
+  - path: /slow
+    status: 200
+    delayMilliseconds: 100
+    body: slow
+code: |
+  &:http
+  http://127.0.0.1:8765/slow
+    !http:request#(method: "GET", timeoutMilliseconds: 10)
+    ->request
+  request !send !
+output:
+error: timeout-error
+stack:
+---
+name: request object can be sent more than once
+confidence: low
+loopback_http:
+  - path: /repeat
+    status: 200
+    body: ok
+code: |
+  &:http
+  http://127.0.0.1:8765/repeat
+    !http:request#(method: "GET")
+    ->request
+  request !send ->first
+  request !send ->second
+  first.body
+  second.body
+output:
+stack: ["ok", "ok"]

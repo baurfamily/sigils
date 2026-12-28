@@ -27,11 +27,12 @@ the matching chapter.
 8. **Imports and libraries**
    - Imports, comments, rune metadata, and library isolation
 9. **Files and interactive I/O**
-   - File handles, standard streams, prompting, and random integers
+   - File handles, standard streams, prompting, random integers, and pretty
+     display
 10. **Working with strings**
     - String literals, interpolation, multiline strings, and string libraries
 11. **Composite values and upcoming forms**
-    - Tuples, tuple access, records, struct contracts, and methods
+    - Tuples, tuple access, records, struct contracts, methods, and conformance
 12. **Regular expressions**
     - Regex literals, captures, matching, splitting, and replacement
 13. **Tasks and asynchronous execution**
@@ -40,6 +41,7 @@ the matching chapter.
 14. **Networking**
     - Task-backed HTTP requests, structured responses, cancellation, timeouts,
       and transport failures
+   - Request construction, sending, shape conformance, and resource capabilities
 
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.

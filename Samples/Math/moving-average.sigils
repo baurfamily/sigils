@@ -1,3 +1,5 @@
+&:console
+
 {makeMovingAverage3<1
   ->window
 
@@ -19,7 +21,7 @@
 // Store the returned moving-average closure.
 | 10 12 14 |!makeMovingAverage3 ->average
 
-16 !average !print
-18 !average !print
-20 !average !print
-22 !average !print
+16 !average !console:print
+18 !average !console:print
+20 !average !console:print
+22 !average !console:print

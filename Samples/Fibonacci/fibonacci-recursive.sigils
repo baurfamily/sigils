@@ -1,3 +1,5 @@
+&:console
+
 {fibonacci<1
   ->n
   // The first two terms are the base case.
@@ -14,6 +16,6 @@
 0 ->index
 (*
   ?[index < 10]
-  index !fibonacci !print
+  index !fibonacci !console:print
   index 1 + ->index
 )

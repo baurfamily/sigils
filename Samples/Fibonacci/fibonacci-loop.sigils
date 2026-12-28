@@ -1,3 +1,5 @@
+&:console
+
 {fibonacci<1
   ->remaining
   0 ->previous
@@ -19,6 +21,6 @@
 0 ->index
 (*
   ?[index < 10]
-  index !fibonacci !print
+  index !fibonacci !console:print
   index 1 + ->index
 )

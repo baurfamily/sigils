@@ -723,8 +723,8 @@ public struct SigilsCompletionProvider: Sendable {
               filterText: "depth", insertionText: "depth"),
         .init(id: "operator:stack-peek", label: "!stack:peek", kind: .operator,
               filterText: "peek", insertionText: "peek"),
-        .init(id: "operator:stack-print", label: "!stack:print", kind: .operator,
-              filterText: "print", insertionText: "print"),
+        .init(id: "operator:stack-dump", label: "!stack:dump", kind: .operator,
+              filterText: "dump", insertionText: "dump"),
     ]
 }
 

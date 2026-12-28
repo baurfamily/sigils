@@ -24,9 +24,8 @@ loopback_http:
     body: hello
 code: |
   http://127.0.0.1:8765/ok !get ->response
-  response ?! .pending == ->state
-  <-
-  state
+  response ?!
+  .pending ==
 output:
 stack: [true]
 ---
@@ -104,9 +103,8 @@ loopback_http:
 code: |
   &:http
   http://127.0.0.1:8765/ok !http:get ->response
-  response ?! .pending == ->state
-  <-
-  state
+  response ?!
+  .pending ==
 output:
 stack: [true]
 ---
@@ -224,6 +222,17 @@ code: |
   response !
 output:
 stack: [0]
+---
+name: transport failure runs its recovery observer without explicit force
+confidence: low
+loopback_http: []
+timeout: 2
+code: |
+  http://127.0.0.1:1/unavailable !get ->response
+  response ${ "failed" !print }
+output: |
+  failed
+stack:
 ---
 name: task completion callback receives the HTTP response
 confidence: low

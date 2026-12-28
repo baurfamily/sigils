@@ -1,7 +1,9 @@
+&:console
+
 {:double<1 2 * }>1
 {:label<1
   ->value
-  "observed {{value}}" !print
+  "observed {{value}}" !console:print
 }>0
 
 5 !%{<1 !double }>1 ->work
@@ -11,7 +13,7 @@ work ->shared
 // significant, so this sample prints labels without depending on it.
 work %{<1
   ->value
-  "first observer: {{value}}" !print
+  "first observer: {{value}}" !console:print
 }>0
 shared %label
 
@@ -31,4 +33,4 @@ work ?! ->after
 discarded !-
 discarded !-
 discarded $"cancelled before use"
-discarded ! !print
+discarded ! !console:print

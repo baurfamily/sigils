@@ -1,3 +1,5 @@
+&:console
+
 &:collections
 
 // Keep transformed values away from the live input being consumed.
@@ -10,4 +12,4 @@
 )
 |< <-
 
-results (->value value !print)
+results (->value value !console:print)

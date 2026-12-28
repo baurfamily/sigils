@@ -3,10 +3,10 @@
 ## Tasks represent one eventual result
 
 An ordinary Sigils function can start work without declaring an asynchronous
-type. `!task` returns a reference-like task handle immediately:
+type. `!%` returns a reference-like task handle immediately:
 
 ```sigils
-5 !task%{<1
+5 !%{<1
   2 *
 }>1 ->work
 ```
@@ -22,18 +22,24 @@ work ->alias
 Wait when the result is needed:
 
 ```sigils
-work !await ->result
+work ! ->result
 ```
 
-`!await` may suspend the current execution frame, but it does not block the
+The lone `!` may suspend the current execution frame, but it does not block the
 host event loop. A completed task returns its stored result immediately on later
-awaits. Failure and cancellation are preserved in the task, so aliases observe
-the same outcome.
+forces. Concrete operations also force lazily:
+
+```sigils
+work 2 +
+```
+
+Failure and cancellation are preserved in the task, so aliases observe the same
+outcome.
 
 A callback is useful for event-style completion:
 
 ```sigils
-work !then%{<1
+work %{<1
   ->result
   "result={{result}}" !print
 }>0
@@ -52,7 +58,7 @@ The native `time` library creates a task that completes after a duration:
 
 !time:delay#(milliseconds: 250) ->later
 "work can continue" !print
-later !await
+later !
 ```
 
 `delay` completes with `.null`. It supports task handles, aliases, cancellation,
@@ -64,7 +70,8 @@ and callbacks:
 }>0 ->later
 ```
 
-The attached callback is convenience syntax for `later !then%...`.
+The attached callback and a later `later %handler` use the same completion
+channel.
 
 ## Recurring interval
 
@@ -78,7 +85,7 @@ Request one future tick:
 
 ```sigils
 ticks !next ->nextTick
-nextTick !await ->tick
+nextTick ! ->tick
 ```
 
 Or attach a handler:
@@ -102,7 +109,7 @@ The callback can be attached directly to construction as convenience syntax:
 Stop the interval explicitly:
 
 ```sigils
-ticks !stop
+ticks !-
 ```
 
 `!completion` returns a one-shot task for normal stop or terminal callback
@@ -110,12 +117,22 @@ failure:
 
 ```sigils
 ticks !completion ->finished
-ticks !stop
-finished !await ->reason
+ticks !-
+finished ! ->reason
 ```
 
 Ticks do not overlap. If a callback is still being executed, scheduled ticks
 are coalesced rather than accumulating a backlog.
+
+Task and timer state is inspected without resolving:
+
+```sigils
+work ?!
+ticks ?!
+```
+
+Inspection returns dot lifecycle values such as `.pending`, `.running`,
+`.completed`, `.failed`, `.cancelled`, and `.stopped`.
 
 ## Inspecting active work
 

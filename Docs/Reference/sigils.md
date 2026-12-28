@@ -7,12 +7,13 @@ change meaning when separated or combined.
 | --- | --- | --- |
 | `!` | `!square`, `callback !` | invoke a named or stack callable |
 | `!print` | `"hello" !print` | consume and print one scalar |
-| `!task%{...}` | `!task%{<0 42 }>1` | start isolated work and return a one-shot task |
-| `!await` | `work !await` | await one task's eventual value |
-| `!then%{...}` | `work !then%handler` | attach one task completion callback |
+| `!%` | `5 !%work`, `!%{<0 42 }>1` | start detached work and return a one-shot task |
+| `!` on task | `work !` | force and return one task's eventual value |
+| `%` on task | `work %handler` | attach one task completion callback |
+| `$` on task | `work $recover` | attach one task failure/cancellation recovery |
 | `!next` | `ticks !next` | return a task for the next interval tick |
 | `!each%{...}` | `ticks !each%handler` | attach a recurring interval callback |
-| `!stop` / `!cancel` | `timer !stop`, `task !cancel` | stop an interval or cancel pending task work |
+| `!-` / `?!` | `work !-`, `work ?!` | cancel pending work / inspect its lifecycle state |
 | `!!` | `n 1 - !!` | recurse into the currently active callable |
 | `!!method` | `!!describe` | call a sibling method on the current struct receiver |
 | `->` | `5 ->x` | arrow pushes the top value into a binding |
@@ -85,10 +86,10 @@ change meaning when separated or combined.
   the attachment.
 - Detached `%` is floor modulo; the result has the divisor's sign and zero
   divisor produces null.
-- Task aliases share one operation and settlement. `!await` can be called more
+- Task aliases share one operation and settlement. A lone `!` can be used more
   than once and observes the same stored value or failure.
 - A delay is a one-shot task; an interval is an event source with `!next`,
-  `!each`, `!stop`, and `!completion`.
+  `!each`, `!-`, and `!completion`. `?!` returns dot lifecycle values.
 - A callable option contract follows its name before the ordinary input
   contract: `{format#(prefix:string)<1 ...}>1`.
 - `::` means lexical root, while `:` means one parent scope.

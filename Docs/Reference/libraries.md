@@ -59,7 +59,7 @@ available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
 
 !time:delay#(milliseconds: 250) ->later
 "work can continue" !print
-later !await
+later !
 ```
 
 An interval is an event source rather than a one-shot task:
@@ -72,14 +72,14 @@ ticks !each%{<1
 }>0
 
 !time:delay#(milliseconds: 500) ->later
-later !await
-ticks !stop
+later !
+ticks !-
 ```
 
 `!next` returns a task for the next numbered tick, `!completion` returns a
-one-shot task that settles when the interval stops, and `!stop` is idempotent.
+one-shot task that settles when the interval stops, and `!-` is idempotent.
 A callback attached directly to either `delay` or `interval` is convenience
-syntax for `!then` or `!each`, respectively.
+syntax for attaching a task continuation or interval `each` callback.
 
 ## `stack`
 

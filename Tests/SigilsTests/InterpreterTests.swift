@@ -12,6 +12,34 @@ import Testing
     #expect(interpreter.stack == [.number(99), .number(10)])
 }
 
+@Test func detachedInvocationSupportsNamedAndStackCallables() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {:double<1 2 * }>1
+    5 !%double ->named
+    6 double !% ->stacked
+    named ! ->first
+    stacked ! ->second
+    first second
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack == [.number(10), .number(12)])
+}
+
+@Test func failedImplicitResolutionRestoresTaskOperandsAtomically() throws {
+    var interpreter = Interpreter()
+    #expect(interpreter.evaluate("""
+    2 !%{<1 3 + }>1 ->left
+    1 !%{<1 !missingOperation }>1 ->right
+    left right
+    """).error == nil)
+    let left = try #require(interpreter.stack.first)
+    let right = try #require(interpreter.stack.last)
+    let result = interpreter.evaluate("+")
+    #expect(result.error?.identifier == "unknown-function")
+    #expect(interpreter.stack == [left, right])
+}
+
 @Test func taskAliasesShareIdentityAndSettledFailure() throws {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("""
@@ -109,7 +137,7 @@ import Testing
     tick state
     """)
     #expect(result.error == nil)
-    #expect(interpreter.stack == [.number(1), .string("stopped")])
+    #expect(interpreter.stack == [.number(1), .taskState(.stopped)])
 }
 
 @Test func completedExternalTaskStillRunsNewlyAttachedCallback() throws {
@@ -153,14 +181,36 @@ import Testing
     }>0 ->ticks
     """)
     #expect(created.error == nil)
-    Thread.sleep(forTimeInterval: 0.015)
-    let first = interpreter.pumpTimers()
-    Thread.sleep(forTimeInterval: 0.015)
-    let second = interpreter.pumpTimers()
+    func pump() -> ExecutionResult {
+        let deadline = Date().addingTimeInterval(0.2)
+        repeat {
+            Thread.sleep(forTimeInterval: 0.01)
+            let result = interpreter.pumpTimers()
+            if !result.output.isEmpty { return result }
+        } while Date() < deadline
+        return ExecutionResult(output: "", error: nil)
+    }
+    let first = pump()
+    let second = pump()
     #expect(first.output.contains("tick "))
     #expect(second.output.contains("tick "))
     #expect(first.output != second.output)
     #expect(interpreter.evaluate("ticks !stop").error == nil)
+}
+
+@Test func timerPumpDeliversCompletedDelayCallbacksWithoutForcingTask() throws {
+    var interpreter = Interpreter()
+    #expect(interpreter.evaluate("""
+    &:time
+    !time:delay#(milliseconds: 5)%{<1 "done" !print }>0 ->later
+    """).error == nil)
+    let deadline = Date().addingTimeInterval(0.2)
+    var output = ""
+    while output.isEmpty, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+        output += interpreter.pumpTimers().output
+    }
+    #expect(output == "done\n")
 }
 
 @Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
@@ -205,16 +255,16 @@ import Testing
     ("callbacks-and-cancellation", """
     first observer: 10
     observed 10
-    state before await=pending
+    state before await=.pending
     result=10
-    state after cleanup=completed
+    state after cleanup=.completed
     cancelled before use
 
     """),
     ("isolated-failures", """
     first lookup failed: order-not-found
     second lookup failed: order-not-found
-    failed
+    .failed
     captured answer=30
 
     """),
@@ -244,7 +294,7 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     let output = try interpreter.execute(source)
     #expect(output.contains("heartbeat 1\n"))
     #expect(output.contains("delay completed\n"))
-    #expect(output.hasSuffix("heartbeat state=stopped\n"))
+    #expect(output.hasSuffix("heartbeat state=.stopped\n"))
     #expect(interpreter.stack.isEmpty)
 }
 

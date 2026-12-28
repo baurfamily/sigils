@@ -371,6 +371,7 @@ internal enum SessionSnapshotCodec {
             case .string(let text): return ["type": "string", "value": text]
             case .boolean(let boolean): return ["type": "boolean", "value": boolean]
             case .null: return ["type": "null"]
+            case .taskState(let state): return ["type": "taskState", "value": state.rawValue]
             case .boundary: return ["type": "boundary"]
             case .regex(let regex):
                 return ["type": "regex", "pattern": regex.pattern, "flags": regex.flags]
@@ -654,6 +655,12 @@ internal enum SessionSnapshotCodec {
                 guard let value = object["value"] as? Bool else { break }
                 return .boolean(value)
             case "null": return .null
+            case "taskState":
+                guard let raw = object["value"] as? String,
+                      let state = TaskState(rawValue: raw) else {
+                    throw SessionSnapshotError.invalidSnapshot("Task state is invalid")
+                }
+                return .taskState(state)
             case "boundary": return .boundary
             case "regex":
                 guard let pattern = object["pattern"] as? String,

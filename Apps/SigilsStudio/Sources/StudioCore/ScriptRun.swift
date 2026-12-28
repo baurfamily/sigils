@@ -217,6 +217,9 @@ public struct ScriptRun: Sendable {
             case .timer:
                 kind = "timer"
                 text = value.description
+            case .taskState:
+                kind = "task state"
+                text = value.description
             case .boundary:
                 kind = "boundary"
                 text = value.description
@@ -331,6 +334,7 @@ public struct ScriptRun: Sendable {
         case .stdioHandle: ("standard stream", value.description)
         case .task: ("task", value.description)
         case .timer: ("timer", value.description)
+        case .taskState: ("task state", value.description)
         case .boundary: ("boundary", value.description)
         }
     }

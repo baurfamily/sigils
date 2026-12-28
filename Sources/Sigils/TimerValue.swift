@@ -54,7 +54,7 @@ public final class TimerValue: Hashable, @unchecked Sendable {
             nextTasks = []
         }
         source.cancel()
-        completionTask.completeExternally(.string("stopped"))
+        completionTask.completeExternally(.taskState(.stopped))
     }
 
     internal func fail(_ error: LanguageError) {
@@ -142,6 +142,10 @@ public final class TimerValue: Hashable, @unchecked Sendable {
     }
 
     deinit {
-        source.cancel()
+        let running = lock.withLock {
+            if case .running = state { return true }
+            return false
+        }
+        if running { source.cancel() }
     }
 }

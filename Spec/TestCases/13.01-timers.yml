@@ -8,8 +8,9 @@
 # An interval is not a task: it is a recurring event source with running,
 # stopped, and failed states. Tick numbers start at one and increase for each
 # scheduled tick. !next returns a one-shot task that receives the next tick.
-# !each attaches a callback for every tick. !stop is idempotent and stops future
-# delivery. !completion returns a task that yields "stopped" on normal shutdown
+# !each attaches a callback for every tick. !- is idempotent and stops future
+# delivery. Timer and delay handles use !- to request cancellation/stop.
+# !completion returns a task that yields .stopped on normal shutdown
 # or preserves the terminal callback failure.
 #
 # Timer callback frames are isolated like task frames. Tick delivery does not
@@ -67,8 +68,9 @@ code: |
   &:time
   !time:delay#(milliseconds: 50) ->delay
   delay ->alias
-  delay !cancel
-  alias !$"cancelled"
+  delay !-
+  alias $"cancelled"
+  alias !
 output:
 stack: ["cancelled"]
 ---
@@ -78,7 +80,7 @@ code: |
   &:time
   !time:delay#(milliseconds: 1) ->later
   later !
-  later !cancel
+  later !-
   later ?! .completed ==
 output:
 stack: [null, true]
@@ -122,7 +124,7 @@ code: |
   !time:interval#(milliseconds: 1) ->ticks
   ticks !next ->firstTick
   firstTick ! ->tick
-  ticks !stop
+  ticks !-
   tick
 output:
 stack: [1]
@@ -136,7 +138,7 @@ code: |
   ticks !next ->second
   first ! ->one
   second ! ->two
-  ticks !stop
+  ticks !-
   one two
 output:
 stack: [1, 2]
@@ -167,7 +169,7 @@ code: |
   }>0 ->ticks
   !time:delay#(milliseconds: 20) ->later
   later !
-  ticks !stop
+  ticks !-
 output_matches: "tick [0-9]+"
 stack: [null]
 ---
@@ -186,7 +188,7 @@ code: |
   }>0
   !time:delay#(milliseconds: 20) ->later
   later !
-  ticks !stop
+  ticks !-
 output_matches: "tick [0-9]+"
 stack: [null]
 ---
@@ -195,8 +197,8 @@ confidence: low
 code: |
   &:time
   !time:interval#(milliseconds: 10) ->ticks
-  ticks !stop
-  ticks !stop
+  ticks !-
+  ticks !-
   ticks ?! .stopped ==
 output:
 stack: [true]
@@ -207,7 +209,7 @@ code: |
   &:time
   !time:interval#(milliseconds: 10) ->ticks
   ticks !completion ->finished
-  ticks !stop
+  ticks !-
   finished ! .stopped ==
 output:
 stack: [true]
@@ -219,7 +221,7 @@ code: |
   !time:interval#(milliseconds: 10) ->ticks
   ticks !completion ->first
   ticks !completion ->second
-  ticks !stop
+  ticks !-
   first ! ->one
   second ! ->two
   one .stopped == two .stopped ==
@@ -247,7 +249,8 @@ code: |
   !time:interval#(milliseconds: 1) ->ticks
   ticks !each%{<1 !missingOperation }>0
   ticks !completion ->finished
-  finished !$"handled"
+  finished $"handled"
+  finished !
   ticks ?! .failed ==
 output:
 stack: ["handled", true]

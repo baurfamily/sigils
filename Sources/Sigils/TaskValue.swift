@@ -9,6 +9,11 @@ internal struct TaskCallback: Sendable {
     let plan: TaskExecutionPlan
 }
 
+internal enum TaskRecovery: Sendable {
+    case callback(TaskCallback)
+    case value(Value)
+}
+
 public final class TaskValue: Hashable, @unchecked Sendable {
     public let identity = UUID()
 
@@ -38,6 +43,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
     private let lock = NSCondition()
     private var pendingExecution: PendingExecution
     private var successCallbacks: [TaskCallback] = []
+    private var failureRecoveries: [TaskRecovery] = []
     private var isRunning = false
     private var cancellationRequested = false
     internal init(plan: TaskExecutionPlan, inputs: [Value]) {
@@ -130,6 +136,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             if cancellationRequested {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                failureRecoveries = []
                 return []
             }
             pendingExecution = .completed(value)
@@ -146,6 +153,7 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             if cancellationRequested {
                 pendingExecution = .cancelled
                 successCallbacks = []
+                failureRecoveries = []
                 lock.broadcast()
                 return
             }
@@ -186,6 +194,35 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         }
     }
 
+    internal func attachFailureRecovery(_ recovery: TaskRecovery) {
+        lock.withLock { failureRecoveries.append(recovery) }
+    }
+
+    internal func takeFailureRecoveries() -> (LanguageError, [TaskRecovery])? {
+        lock.withLock {
+            guard case .failed(let error) = pendingExecution else { return nil }
+            let recoveries = failureRecoveries
+            failureRecoveries = []
+            return (error, recoveries)
+        }
+    }
+
+    internal func takeCancellationRecoveries() -> [TaskRecovery] {
+        lock.withLock {
+            guard case .cancelled = pendingExecution else { return [] }
+            let recoveries = failureRecoveries
+            failureRecoveries = []
+            return recoveries
+        }
+    }
+
+    internal var isCompleted: Bool {
+        lock.withLock {
+            if case .completed = pendingExecution { return true }
+            return false
+        }
+    }
+
     internal func takeReadyCallbacks() -> [(TaskCallback, Value)] {
         lock.withLock {
             guard case .completed(let value) = pendingExecution else { return [] }
@@ -200,6 +237,15 @@ public final class TaskValue: Hashable, @unchecked Sendable {
             var values = successCallbacks.flatMap { callback in
                 [Value.function(callback.plan.function)]
                     + callback.plan.capturedScopes.flatMap(\.values)
+            }
+            for recovery in failureRecoveries {
+                switch recovery {
+                case .callback(let callback):
+                    values.append(.function(callback.plan.function))
+                    values.append(contentsOf: callback.plan.capturedScopes.flatMap(\.values))
+                case .value(let value):
+                    values.append(value)
+                }
             }
             if case .pending(let plan, let inputs) = pendingExecution {
                 values.append(.function(plan.function))

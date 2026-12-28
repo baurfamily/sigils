@@ -12,7 +12,8 @@
 # outcome without consuming it, so another alias can observe the same failure.
 # Resolving a cancelled task raises task-cancelled.
 #
-# Task aliases share one operation, settlement, and cancellation state. A task
+# A task's !- form cancels pending work; task aliases share one operation,
+# settlement, and cancellation state. A task
 # capture snapshots ordinary values. Outer bindings remain readable through
 # scope access, but a task cannot store into an outer ordinary binding.
 #
@@ -46,6 +47,18 @@ code: |
 output:
 stack: [10]
 ---
+name: detached invocation accepts a callable already on the stack
+confidence: low
+commentary: |
+  !% is attached to the stack callable just as an ordinary trailing ! is.
+  The callable is consumed before its ordinary inputs are transferred.
+code: |
+  {:double<1 2 * }>1
+  5 double !% ->work
+  work !
+output:
+stack: [10]
+---
 name: concrete operations implicitly resolve a lazy task value
 confidence: low
 commentary: |
@@ -64,6 +77,15 @@ code: |
   "result={{work}}"
 output:
 stack: ["result=10"]
+---
+name: printing implicitly resolves a lazy task value
+confidence: low
+code: |
+  5 !%{<1 2 * }>1 ->work
+  work !print
+output: |
+  10
+stack:
 ---
 name: a task can be returned from an ordinary function
 confidence: low
@@ -122,7 +144,7 @@ confidence: low
 code: |
   !%{<0 10 }>1 ->original
   original ->alias
-  original !cancel
+  original !-
   alias ?! .cancelled ==
 output:
 stack: [true]
@@ -131,7 +153,7 @@ name: forcing a cancelled task raises a recoverable task cancellation
 confidence: low
 code: |
   !%{<0 10 }>1 ->work
-  work !cancel
+  work !-
   work !
 output:
 error: task-cancelled
@@ -145,7 +167,7 @@ commentary: |
 code: |
   21 !%{<1 2 * }>1 ->work
   work ! ->result
-  work !cancel
+  work !-
   work ?! .completed ==
   result
 output:
@@ -155,8 +177,8 @@ name: cancelling a cancelled task remains cancelled
 confidence: low
 code: |
   !%{<0 10 }>1 ->work
-  work !cancel
-  work !cancel
+  work !-
+  work !-
   work ?! .cancelled ==
 output:
 stack: [true]
@@ -183,7 +205,7 @@ commentary: |
 code: |
   !%{<0 !missingOperation }>1 ->work
   work ${<1 ->failure "recovered {{failure.type}}" }>1
-  !
+  work !
 output:
 stack: ["recovered unknown-function"]
 ---
@@ -202,6 +224,7 @@ code: |
   {fallback<0 .null }>1
   !%{<0 !missingOperation }>1 ->work
   work $!fallback
+  work !
 output:
 stack: [null]
 ---
@@ -212,8 +235,10 @@ commentary: |
   alias receives an independently thrown copy of the same preserved error.
 code: |
   !%{<0 !missingOperation }>1 ->work
-  work ${<1 ->error error.type }>1 ->first
-  work ${<1 ->error error.type }>1 ->second
+  work ${<1 ->error error.type }>1
+  work ! ->first
+  work ${<1 ->error error.type }>1
+  work ! ->second
   first second
 output:
 stack: ["unknown-function", "unknown-function"]

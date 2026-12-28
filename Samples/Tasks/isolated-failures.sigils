@@ -2,7 +2,7 @@
 
 {:loadOrder<1
   ->orderId
-  !task%{<0
+  !%{<0
     !$order-not-found#(orderId: :orderId)
   }>1
 }>1
@@ -12,22 +12,24 @@ lookup ->sharedLookup
 
 // A failure belongs to the task. Awaiting from either alias raises an
 // equivalent error and does not consume the task's preserved outcome.
-lookup !await${<1
+lookup ${<1
   ->failure
   "first lookup failed: {{failure.type}}"
-}>1 !print
+}>1
+lookup ! !print
 
-sharedLookup !await${<1
+sharedLookup ${<1
   ->failure
   "second lookup failed: {{failure.type}}"
-}>1 !print
+}>1
+sharedLookup ! !print
 
-lookup !state !print
+lookup ?! !print
 
 // Captured ordinary values are immutable snapshots, so this task still reads
 // the value that existed when it was created.
 3 ->multiplier
-10 !task%{<1 :multiplier * }>1 ->calculation
+10 !%{<1 :multiplier * }>1 ->calculation
 8 ->multiplier
-calculation !await ->answer
+calculation ! ->answer
 "captured answer={{answer}}" !print

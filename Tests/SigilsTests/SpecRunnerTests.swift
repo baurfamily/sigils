@@ -329,7 +329,7 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     }
 }
 
-@Test func repositorySpecs() throws {
+@MainActor @Test func repositorySpecs() throws {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let report = try SpecRunner.run(paths: [root.appendingPathComponent("Spec/TestCases").path])

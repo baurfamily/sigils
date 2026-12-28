@@ -45,6 +45,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case stdioHandle(StandardStream)
     case task(TaskValue)
     case timer(TimerValue)
+    case taskState(TaskState)
     // Structural stack entry; ordinary reads observe null, never this marker.
     case boundary
 
@@ -119,6 +120,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<task \(task.state)>"
         case .timer(let timer):
             return "<timer \(timer.status)>"
+        case .taskState(let state):
+            return "." + state.rawValue
         case .boundary:
             return "|"
         }
@@ -214,6 +217,15 @@ public struct RuntimeTaskSnapshot: Hashable, Sendable {
     public let cancellable: Bool
 }
 
+public enum TaskState: String, Hashable, Sendable {
+    case pending
+    case running
+    case completed
+    case failed
+    case cancelled
+    case stopped
+}
+
 public struct Interpreter {
     public private(set) var stack: [Value] = []
     public private(set) var variables: [String: Value] = [:]
@@ -303,6 +315,11 @@ public struct Interpreter {
         variables = parser.variables
         context = parser.context
         return ExecutionResult(output: output, error: failure)
+    }
+
+    public func cancelTransientWork() {
+        context.pendingTasks.forEach { $0.cancel() }
+        context.pendingTimers.forEach { $0.stop() }
     }
 
     public func taskSnapshots() -> [RuntimeTaskSnapshot] {
@@ -839,6 +856,17 @@ fileprivate struct PreparedFunctionFallback {
     let optionsAttached: Bool
 }
 
+fileprivate struct PreparedInvocation {
+    let function: FunctionValue
+    let callback: FunctionValue?
+    let isSelfCall: Bool
+}
+
+fileprivate enum PreparedInvocationResult {
+    case called(FunctionValue.FunctionOutputs)
+    case invocation(PreparedInvocation)
+}
+
 fileprivate enum PreparedStructCall {
     case notFound
     case cast
@@ -1012,6 +1040,19 @@ fileprivate struct Parser: Sendable {
             position += 1
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
+            } else if position < characters.count, characters[position] == "!" {
+                position += 1
+                guard let value = stack.popLast() else {
+                    throw error("Task state inspection needs a value", code: .stackUnderflow)
+                }
+                if case .task(let task) = value {
+                    stack.append(.taskState(TaskState(rawValue: task.state)!))
+                } else if case .timer(let timer) = value {
+                    stack.append(.taskState(TaskState(rawValue: timer.status)!))
+                } else {
+                    stack.append(value)
+                    throw error("Task state inspection requires a task or timer", code: .typeError)
+                }
             } else if position < characters.count, characters[position] == "|" {
                 position += 1
                 stack.append(.boolean(stack.values.last == .boundary))
@@ -1059,7 +1100,47 @@ fileprivate struct Parser: Sendable {
         case "!":
             try call(segmentInput: false, output: &output)
         case "$":
-            try registerErrorHandler()
+            if case .task = stack.last {
+                let handler = try errorRecoveryClause(output: &output)
+                guard case .task(let task) = stack.last else {
+                    preconditionFailure("Task receiver changed")
+                }
+                let recovery: TaskRecovery
+                switch handler {
+                case .callable(let callback):
+                    let prepared = try adapting(
+                        callback, inputs: .fixed(1), outputs: .fixed(1),
+                        role: "Task failure callback"
+                    )
+                    recovery = .callback(TaskCallback(plan: TaskExecutionPlan(
+                        function: prepared,
+                        capturedScopes: taskCapturedScopes(from: prepared.parentScope)
+                    )))
+                case .value(let expression):
+                    let value = try evaluateExpression(expression)
+                    if case .function(let callback) = value {
+                        let prepared = try adapting(
+                            callback, inputs: .fixed(1), outputs: .fixed(1),
+                            role: "Task failure callback"
+                        )
+                        recovery = .callback(TaskCallback(plan: TaskExecutionPlan(
+                            function: prepared,
+                            capturedScopes: taskCapturedScopes(from: prepared.parentScope)
+                        )))
+                    } else {
+                        recovery = .value(value)
+                    }
+                case .eager(let value):
+                    recovery = .value(value)
+                case .reference:
+                    throw error("Task failure reference handlers are not supported yet",
+                                code: .typeError)
+                }
+                task.attachFailureRecovery(recovery)
+                _ = stack.popLast()
+            } else {
+                try registerErrorHandler()
+            }
         case "~":
             try defaultValue(output: &output)
         default:
@@ -1141,7 +1222,25 @@ fileprivate struct Parser: Sendable {
             let reference = try scopedName()
             stack.append(try variable(named: reference.name, in: reference.scope))
         case "%":
-            try applyPostfixModulo()
+            if case .task = stack.last {
+                guard let callback = try callbackClause() else {
+                    throw error("Task completion requires an attached callback", code: .typeError)
+                }
+                let prepared = try adapting(
+                    callback, inputs: .fixed(1), outputs: .fixed(0),
+                    role: "Task callback"
+                )
+                guard case .task(let task) = stack.last else {
+                    preconditionFailure("Task receiver changed")
+                }
+                _ = task.attachSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
+                    function: prepared,
+                    capturedScopes: taskCapturedScopes(from: prepared.parentScope)
+                )))
+                _ = stack.popLast()
+            } else {
+                try applyPostfixModulo()
+            }
         default:
             if isURIStart(in: characters, at: position) {
                 let uri = try uriLiteral()
@@ -1297,6 +1396,22 @@ fileprivate struct Parser: Sendable {
     mutating func callCore(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        if position + 1 < characters.count, characters[position + 1] == "%" {
+            return try detachedCall(segmentInput: segmentInput)
+        }
+        if position + 1 < characters.count, characters[position + 1] == "-" {
+            position += 2
+            guard let receiver = stack.popLast() else {
+                throw error("Cancellation needs a task or timer", code: .stackUnderflow)
+            }
+            if case .task(let task) = receiver { task.cancel() }
+            else if case .timer(let timer) = receiver { timer.stop() }
+            else {
+                stack.append(receiver)
+                throw error("Cancellation requires a task or timer", code: .typeError)
+            }
+            return .fixed(0)
+        }
         if position + 1 < characters.count, characters[position + 1] == "$" {
             pendingRecoveryStack = stack.values
             pendingRecoveryOutputs = .fixed(1)
@@ -1327,11 +1442,38 @@ fileprivate struct Parser: Sendable {
         if try shapeCall(segmentInput: segmentInput, output: &output) {
             return .shared
         }
+        let prepared = try prepareNamedInvocation(
+            segmentInput: segmentInput, output: &output, isSelfCall: isSelfCall
+        )
+        guard case .invocation(let prepared) = prepared else {
+            if case .called(let outputs) = prepared { return outputs }
+            return .shared
+        }
+        if try invokeNativeIfNeeded(
+            prepared.function, callback: prepared.callback, segmentInput: segmentInput,
+            output: &output
+        ) {
+            return prepared.function.outputs
+        }
+        let registeredRecovery = !advanceToRecoveryClause()
+        try invoke(
+            prepared.function, callback: prepared.callback,
+            segmentInput: segmentInput, output: &output,
+            structContext: prepared.isSelfCall ? structContext : nil,
+            registeredRecovery: registeredRecovery
+        )
+        return prepared.function.outputs
+    }
+
+    @inline(never)
+    mutating func prepareNamedInvocation(
+        segmentInput: Bool, output: inout String, isSelfCall: Bool
+    ) throws(LanguageError) -> PreparedInvocationResult {
         var preparedFallback: PreparedFunctionFallback?
         if position + 1 < characters.count, isIdentifierStart(characters[position + 1]) {
             switch try structCall(segmentInput: segmentInput, output: &output) {
             case .called(let outputs):
-                return outputs
+                return .called(outputs)
             case .fallback(let fallback):
                 preparedFallback = fallback
             case .notFound:
@@ -1344,12 +1486,14 @@ fileprivate struct Parser: Sendable {
         let function: FunctionValue
         do {
             guard let resolved = try resolveCall(segmentInput: segmentInput, output: &output) else {
-                return .shared
+                return .called(.shared)
             }
             function = resolved
         } catch let failure where preparedFallback != nil && failure.code == .unknownFunction {
-            throw error("No struct method overload accepts the supplied options",
-                        code: .argumentError)
+            throw error(
+                "No struct method overload accepts the supplied options",
+                code: .argumentError
+            )
         }
         if let fallback = preparedFallback {
             position = fallback.optionsEnd
@@ -1390,19 +1534,21 @@ fileprivate struct Parser: Sendable {
             callback = nil
         }
         pendingRecoveryOutputs = preparedFunction.outputs
-        var recoveryProbe = self
-        _ = try recoveryProbe.functionInputStack(preparedFunction, segmentInput: segmentInput)
-        pendingRecoveryStack = recoveryProbe.stack.values
-        if try invokeNativeIfNeeded(
-            preparedFunction, callback: callback, segmentInput: segmentInput
-        ) {
-            return preparedFunction.outputs
-        }
-        let registeredRecovery = !advanceToRecoveryClause()
-        try invoke(preparedFunction, callback: callback, segmentInput: segmentInput, output: &output,
-                   structContext: isSelfCall ? structContext : nil,
-                   registeredRecovery: registeredRecovery)
-        return preparedFunction.outputs
+        pendingRecoveryStack = try recoveryStack(
+            after: preparedFunction, segmentInput: segmentInput
+        )
+        return .invocation(PreparedInvocation(
+            function: preparedFunction, callback: callback, isSelfCall: isSelfCall
+        ))
+    }
+
+    @inline(never)
+    func recoveryStack(
+        after function: FunctionValue, segmentInput: Bool
+    ) throws(LanguageError) -> [Value] {
+        var probe = self
+        _ = try probe.functionInputStack(function, segmentInput: segmentInput)
+        return probe.stack.values
     }
 
     mutating func taskConstructorCall(segmentInput: Bool) throws(LanguageError) -> Bool {
@@ -1442,6 +1588,51 @@ fileprivate struct Parser: Sendable {
         return true
     }
 
+    @inline(never)
+    mutating func detachedCall(
+        segmentInput: Bool
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        position += 1
+        guard !segmentInput else {
+            throw error("Detached invocation does not accept segment input", code: .typeError)
+        }
+        let function: FunctionValue
+        if position + 1 < characters.count,
+           !characters[position + 1].isWhitespace {
+            guard let supplied = try callbackClause() else {
+                throw error("Detached invocation requires a named or anonymous function",
+                            code: .typeError)
+            }
+            function = supplied
+        } else {
+            guard let top = stack.last, case .function(let callable) = top else {
+                throw error("Detached invocation requires a callable on the stack",
+                            code: .typeError)
+            }
+            _ = stack.popLast()
+            function = callable
+            position += 1
+        }
+        guard function.inputs != .shared,
+              case .fixed(1) = function.outputs else {
+            throw error(
+                "Detached tasks require a private input signature and one output",
+                code: .typeError
+            )
+        }
+        let inputs = try functionInputStack(function, segmentInput: false)
+        let task = TaskValue(
+            plan: TaskExecutionPlan(
+                function: function,
+                capturedScopes: taskCapturedScopes(from: function.parentScope)
+            ),
+            inputs: inputs.values
+        )
+        context.pendingTasks.append(task)
+        stack.append(.task(task))
+        return .fixed(1)
+    }
+
     mutating func taskMethodCall(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
@@ -1474,7 +1665,28 @@ fileprivate struct Parser: Sendable {
             case .failed(let failure):
                 throw failure
             case .cancelled:
-                throw error("Task was cancelled", code: .taskCancelled)
+                let failure = error("Task was cancelled", code: .taskCancelled)
+                let recoveries = task.takeCancellationRecoveries()
+                guard let recovery = recoveries.first else { throw failure }
+                let recovered: Value
+                switch recovery {
+                case .value(let value):
+                    recovered = value
+                case .callback(let handler):
+                    let values = try executeIsolated(
+                        handler.plan, inputs: [.error(failure)],
+                        taskOwner: task.identity, output: &output
+                    )
+                    guard values.count == 1, let result = values.first else {
+                        throw error(
+                            "Task failure handler must return one value", code: .typeError
+                        )
+                    }
+                    recovered = result
+                }
+                stack.append(recovered)
+                context.handledErrors.append(failure)
+                return .fixed(1)
             case .start, .external, .running:
                 throw error("Task is already running", code: .invalidContext)
             }
@@ -1651,6 +1863,10 @@ fileprivate struct Parser: Sendable {
             if !callbacks.isEmpty { timer.callbackFinished() }
         }
         context.pendingTimers.removeAll { $0.status != "running" }
+        for task in context.pendingTasks where task.isCompleted {
+            try runReadyTaskCallbacks(task, output: &output)
+        }
+        context.pendingTasks.removeAll { $0.isCompleted && $0.state == "completed" }
     }
 
     mutating func drainPendingTasks(output: inout String) throws(LanguageError) {
@@ -1669,6 +1885,15 @@ fileprivate struct Parser: Sendable {
         output: inout String
     ) throws(LanguageError) -> [Value] {
         let function = plan.function
+        guard context.activeCalls.count < 128 else {
+            throw error("Call depth exceeds 128 active frames", code: .typeError)
+        }
+        guard context.activeCalls.count < 14 || !context.activeCalls.contains(function) else {
+            throw error(
+                "Recursive calls cannot start at 14 or more active function frames",
+                code: .typeError
+            )
+        }
         var capturedParent: Int?
         for bindings in plan.capturedScopes {
             capturedParent = context.makeScope(
@@ -1861,6 +2086,16 @@ fileprivate struct Parser: Sendable {
         guard let value = stack.last else {
             throw error("Invocation needs a callable on the stack", code: .stackUnderflow)
         }
+        if case .task(let task) = value {
+            _ = stack.popLast()
+            return try forceTask(task, output: &output)
+        }
+        if case .timer = value {
+            throw error(
+                "An interval has no single result; use next or completion",
+                code: .invalidContext
+            )
+        }
         guard case .function(let function) = value else {
             throw error("Invocation requires a callable", code: .typeError)
         }
@@ -1873,6 +2108,69 @@ fileprivate struct Parser: Sendable {
         _ = stack.removeLast()
         try invoke(function, callback: nil, segmentInput: segmentInput, output: &output)
         return function.outputs
+    }
+
+    @inline(never)
+    mutating func forceTask(
+        _ task: TaskValue, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs {
+        pendingRecoveryStack = stack.values
+        pendingRecoveryOutputs = .fixed(1)
+        stack.append(try resolvedTaskValue(task, output: &output))
+        return .fixed(1)
+    }
+
+    @inline(never)
+    mutating func resolvedTaskValue(
+        _ task: TaskValue, output: inout String
+    ) throws(LanguageError) -> Value {
+        try settle(task, output: &output)
+        switch task.execution() {
+        case .completed(let result):
+            return result
+        case .failed(let failure):
+            if let (_, recoveries) = task.takeFailureRecoveries(),
+               let recovery = recoveries.first {
+                let result = try taskRecoveryValue(
+                    recovery, failure: failure, task: task, output: &output
+                )
+                context.handledErrors.append(failure)
+                return result
+            }
+            throw failure
+        case .cancelled:
+            let failure = error("Task was cancelled", code: .taskCancelled)
+            if let recovery = task.takeCancellationRecoveries().first {
+                let result = try taskRecoveryValue(
+                    recovery, failure: failure, task: task, output: &output
+                )
+                context.handledErrors.append(failure)
+                return result
+            }
+            throw failure
+        case .start, .external, .running:
+            throw error("Task is still running", code: .invalidContext)
+        }
+    }
+
+    @inline(never)
+    mutating func taskRecoveryValue(
+        _ recovery: TaskRecovery, failure: LanguageError, task: TaskValue,
+        output: inout String
+    ) throws(LanguageError) -> Value {
+        switch recovery {
+        case .value(let value):
+            return value
+        case .callback(let handler):
+            let values = try executeIsolated(
+                handler.plan, inputs: [.error(failure)],
+                taskOwner: task.identity, output: &output
+            )
+            guard values.count == 1, let result = values.first else {
+                throw error("Task failure handler must return one value", code: .typeError)
+            }
+            return result
+        }
     }
 
     @discardableResult
@@ -2339,6 +2637,11 @@ fileprivate struct Parser: Sendable {
                 throw error("Array printing is not supported yet", code: .typeError)
             }
             _ = stack.popLast()
+            if case .task(let task) = value {
+                let resolved = try resolvedTaskValue(task, output: &output)
+                if resolved != .null { output += resolved.description + "\n" }
+                return nil
+            }
             if value != .null { output += value.description + "\n" }
             return nil
         } else if reference.name == "toString", reference.scope == scopeID {
@@ -2517,7 +2820,7 @@ fileprivate struct Parser: Sendable {
             inputs: .fixed(0), outputs: .fixed(1)
         )
         if try evaluator.invokeNativeIfNeeded(
-            prepared, callback: nil, segmentInput: false
+            prepared, callback: nil, segmentInput: false, output: &output
         ) {
             guard evaluator.stack.segmentCount > 0 else {
                 throw error("A fallback call produced no result", code: .stackUnderflow)
@@ -2724,7 +3027,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
-             .resource, .fileHandle, .stdioHandle, .task, .timer:
+             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -3506,6 +3809,8 @@ fileprivate struct Parser: Sendable {
         case "true": return .boolean(true)
         case "false": return .boolean(false)
         case "null": return .null
+        case "pending", "running", "completed", "failed", "cancelled", "stopped":
+            return .taskState(TaskState(rawValue: name)!)
         case "self":
             switch structContext {
             case .method(let instance): return .structure(instance)
@@ -3617,11 +3922,29 @@ fileprivate struct Parser: Sendable {
         guard available >= 2 || stack.segmentStart > 0 else {
             throw error("Operator \(operation.rawValue) needs two values on the stack", code: .stackUnderflow)
         }
-        let left: Value = available >= 2 ? stack[stack.count - 2] : .null
-        let right: Value = available >= 1 ? stack[stack.count - 1] : .null
-        let result = try evaluateOperation(operation, left: left, right: right)
-        stack.removeLast(min(2, available))
-        stack.append(result)
+        let originalStack = stack
+        let originalPendingOutput = pendingOutput
+        var output = ""
+        pendingOutput = ""
+        do {
+            if available >= 1 { try resolveTask(at: stack.count - 1, output: &output) }
+            if available >= 2 { try resolveTask(at: stack.count - 2, output: &output) }
+            let left: Value = available >= 2 ? stack[stack.count - 2] : .null
+            let right: Value = available >= 1 ? stack[stack.count - 1] : .null
+            let result = try evaluateOperation(operation, left: left, right: right)
+            stack.removeLast(min(2, available))
+            stack.append(result)
+            pendingOutput = originalPendingOutput + output
+        } catch {
+            stack = originalStack
+            pendingOutput = originalPendingOutput + output
+            throw error
+        }
+    }
+
+    mutating func resolveTask(at index: Int, output: inout String) throws(LanguageError) {
+        guard case .task(let task) = stack[index] else { return }
+        stack[index] = try resolvedTaskValue(task, output: &output)
     }
 
     func evaluateOperation(_ operation: BinaryOperation, left: Value, right: Value) throws(LanguageError) -> Value {
@@ -3691,7 +4014,8 @@ fileprivate struct Parser: Sendable {
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
             case (.number, .number), (.string, .string), (.boolean, .boolean),
-                 (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle):
+                 (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle),
+                 (.taskState, .taskState):
                 return .boolean(operation == .equal ? left == right : left != right)
             default:
                 throw error("Equality requires matching scalar types", code: .typeError)
@@ -3733,7 +4057,7 @@ fileprivate struct Parser: Sendable {
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
              .errorType, .structType, .structure, .boundary, .module,
-             .resource, .fileHandle, .stdioHandle, .task, .timer:
+             .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState:
             return .boolean(true)
         }
     }
@@ -6237,6 +6561,7 @@ fileprivate struct Parser: Sendable {
 
     mutating func invokeNativeIfNeeded(
         _ function: FunctionValue, callback: FunctionValue?, segmentInput: Bool
+        , output: inout String
     ) throws(LanguageError) -> Bool {
         guard let native = nativeFunction(for: function.identity) else { return false }
         guard !segmentInput else {
@@ -6335,6 +6660,11 @@ fileprivate struct Parser: Sendable {
                 throw error("Function needs one input value", code: .stackUnderflow)
             }
             _ = stack.removeLast()
+            if case .task(let task) = input {
+                let resolved = try resolvedTaskValue(task, output: &output)
+                stack.append(.string(resolved.description))
+                break
+            }
             stack.append(.string(input.description))
         case .regexIsMatch:
             let (source, regex) = try regexOperands()
@@ -7120,11 +7450,18 @@ fileprivate struct Parser: Sendable {
         throw error("Unterminated string interpolation")
     }
 
-    func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
+    mutating func interpolationDescription(_ value: Value) throws(LanguageError) -> String {
+        if case .task(let task) = value {
+            var output = pendingOutput
+            pendingOutput = ""
+            let resolved = try resolvedTaskValue(task, output: &output)
+            pendingOutput += output
+            return try interpolationDescription(resolved)
+        }
         switch value {
         case .string(let text): return text
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
-             .resource, .stdioHandle: return value.description
+             .resource, .stdioHandle, .taskState: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex, .task, .timer:

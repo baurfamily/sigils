@@ -26,13 +26,13 @@
   lengths !collections:max
 }>1
 
-!task%{<0 !countNumbers }>1 ->countWork
-!task%{<0 !sumNumbers }>1 ->sumWork
-!task%{<0 !longestNumber }>1 ->longestWork
+!%{<0 !countNumbers }>1 ->countWork
+!%{<0 !sumNumbers }>1 ->sumWork
+!%{<0 !longestNumber }>1 ->longestWork
 
-countWork !await ->count
-sumWork !await ->total
-longestWork !await ->longest
+countWork ! ->count
+sumWork ! ->total
+longestWork ! ->longest
 
 | "numeric lines={{count}}"
   "total={{total}}"

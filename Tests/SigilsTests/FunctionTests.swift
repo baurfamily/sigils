@@ -129,7 +129,7 @@ func invalidDefinitionsDoNotInstallBindingsOrChangeTheStack(code: String) throws
     #expect(result.error?.message.contains("14 or more active function frames") == true)
 }
 
-@Test(arguments: ["!!", "!:descend", "!:other", "loop", "segment"])
+@MainActor @Test(.serialized, arguments: ["!!", "!:descend", "!:other", "loop", "segment"])
 func recursiveDepthLimitsIncludeNamedAndMutualCallsAndRecover(call: String) throws {
     for depth in [14, 15, 160] {
         var interpreter = Interpreter()

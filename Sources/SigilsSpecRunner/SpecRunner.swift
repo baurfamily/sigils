@@ -138,6 +138,7 @@ public enum SpecRunner {
                 }
                 let execution = interpreter.evaluate(source)
                 let output = execution.output
+                interpreter.cancelTransientWork()
                 let receivedError = execution.error.map {
                     describeError($0, relativeTo: root)
                 } ?? "none"
@@ -750,7 +751,13 @@ public enum SpecRunner {
             throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
         }
         if node.tag == Tag(.null) { return .scalar(.null) }
-        if node.tag == Tag(.str), let text = node.string { return .scalar(.string(text)) }
+        if node.tag == Tag(.str), let text = node.string {
+            if text.hasPrefix("."),
+               let state = TaskState(rawValue: String(text.dropFirst())) {
+                return .scalar(.taskState(state))
+            }
+            return .scalar(.string(text))
+        }
         if node.tag == Tag(.bool), let boolean = node.bool { return .scalar(.boolean(boolean)) }
         if node.tag == Tag(.int) || node.tag == Tag(.float),
            let number = node.float, number.isFinite {

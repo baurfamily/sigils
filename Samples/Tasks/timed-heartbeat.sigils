@@ -11,8 +11,8 @@
   "delay completed" !print
 }>0 ->later
 
-later !await <-
-heartbeat !stop
+later ! <-
+heartbeat !-
 heartbeat !completion ->finished
-finished !await ->state
+finished ! ->state
 "heartbeat state={{state}}" !print

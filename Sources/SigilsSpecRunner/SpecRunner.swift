@@ -7,6 +7,12 @@ import Darwin
 import Glibc
 #endif
 
+#if canImport(Glibc)
+private let loopbackSocketStreamType = Int32(SOCK_STREAM.rawValue)
+#else
+private let loopbackSocketStreamType = SOCK_STREAM
+#endif
+
 private struct LoopbackRoute {
     let path: String
     let status: Int
@@ -37,7 +43,7 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
     }
 
     func start() throws {
-        socketFD = socket(AF_INET, SOCK_STREAM, 0)
+        socketFD = socket(AF_INET, loopbackSocketStreamType, 0)
         guard socketFD >= 0 else { throw POSIXError(.EIO) }
         var enabled: Int32 = 1
         setsockopt(socketFD, SOL_SOCKET, SO_REUSEADDR, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
@@ -69,7 +75,7 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = UInt16(port).bigEndian
             address.sin_addr.s_addr = inet_addr("127.0.0.1")
-            let wake = socket(AF_INET, SOCK_STREAM, 0)
+            let wake = socket(AF_INET, loopbackSocketStreamType, 0)
             _ = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     connect(wake, $0, socklen_t(MemoryLayout<sockaddr_in>.size))

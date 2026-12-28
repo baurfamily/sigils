@@ -56,6 +56,7 @@ public struct FunctionValue: Hashable, Sendable {
         case delay
         case interval
         case httpGet
+        case httpRequest
     }
 
     public var signature: String {

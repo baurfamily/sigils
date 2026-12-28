@@ -220,6 +220,9 @@ public struct ScriptRun: Sendable {
             case .taskState:
                 kind = "task state"
                 text = value.description
+            case .httpRequest:
+                kind = "HTTP request"
+                text = value.description
             case .boundary:
                 kind = "boundary"
                 text = value.description
@@ -335,6 +338,7 @@ public struct ScriptRun: Sendable {
         case .task: ("task", value.description)
         case .timer: ("timer", value.description)
         case .taskState: ("task state", value.description)
+        case .httpRequest: ("HTTP request", value.description)
         case .boundary: ("boundary", value.description)
         }
     }

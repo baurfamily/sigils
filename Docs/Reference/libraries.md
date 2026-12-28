@@ -87,6 +87,8 @@ syntax for attaching a task continuation or interval `each` callback.
 | Export | Contract |
 | --- | --- |
 | `get` | HTTP/HTTPS string or resource → lazy task producing one response record |
+| `request` | URL receiver or `url` option plus method/options → reusable request value |
+| URL `post`/`put`/`patch`/`delete` | concise method-specific request task |
 
 ```sigils
 &:http
@@ -96,6 +98,20 @@ response.status
 response.headers
 response.body
 response.finalURL
+```
+
+An immutable request can be configured once and sent repeatedly:
+
+```sigils
+http://localhost:8080/orders
+  !http:request#(
+    method: "POST",
+    headers: #("Content-Type": "application/json"),
+    body: "{}"
+  ) ->request
+
+request !send ->first
+request !send ->second
 ```
 
 The result is a task until concrete use resolves it. `requireSuccess` behavior

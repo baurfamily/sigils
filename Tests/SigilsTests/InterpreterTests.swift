@@ -228,6 +228,21 @@ import Testing
     #expect(interpreter.stack[2] == .number(0))
 }
 
+@Test func requestObjectsRetainConfigurationAcrossSnapshots() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:http
+    http://127.0.0.1:8765/orders
+      !http:request#(method: "POST", headers: #("X-Test": "yes"), body: "{}")
+      ->request
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.variables["request"] != nil)
+    let data = try interpreter.sessionSnapshotData()
+    let restored = try Interpreter(restoringSession: data)
+    #expect(restored.variables["request"] != nil)
+}
+
 @Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
     var interpreter = Interpreter()
     let started = interpreter.evaluate("""

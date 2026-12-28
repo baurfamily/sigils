@@ -100,9 +100,26 @@ private final class LoopbackHTTPServer: @unchecked Sendable {
 
     private func handle(_ client: Int32) {
         var buffer = [UInt8](repeating: 0, count: 4096)
-        let count = read(client, &buffer, buffer.count)
-        guard count > 0 else { return }
-        let request = String(decoding: buffer[..<count], as: UTF8.self)
+        var bytes: [UInt8] = []
+        var expectedLength: Int?
+        repeat {
+            let count = read(client, &buffer, buffer.count)
+            guard count > 0 else { return }
+            bytes.append(contentsOf: buffer[..<count])
+            let text = String(decoding: bytes, as: UTF8.self)
+            if expectedLength == nil, let headerEnd = text.range(of: "\r\n\r\n") {
+                let headers = text[..<headerEnd.lowerBound]
+                let length = headers.split(separator: "\r\n").compactMap { line -> Int? in
+                    let parts = line.split(separator: ":", maxSplits: 1)
+                    guard parts.count == 2,
+                          parts[0].trimmingCharacters(in: .whitespaces)
+                            .lowercased() == "content-length" else { return nil }
+                    return Int(parts[1].trimmingCharacters(in: .whitespaces))
+                }.first ?? 0
+                expectedLength = text[..<headerEnd.upperBound].utf8.count + length
+            }
+        } while bytes.count < (expectedLength ?? Int.max)
+        let request = String(decoding: bytes, as: UTF8.self)
         let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
         let response: String
         guard let route = routes.first(where: { $0.path == path }) else {
@@ -520,8 +537,15 @@ public enum SpecRunner {
                 return false
             case (.task(let state), .task(let actual)):
                 return state == actual.state
-            case (.request, _):
-                return false
+            case (.request(let url, let method, let headers, let body),
+                  .httpRequest(let actual)):
+                return url == actual.url && method == actual.method
+                    && body == actual.body
+                    && headers.allSatisfy { header in
+                        guard case .scalar(.string(let key)) = header.key,
+                              case .scalar(.string(let value)) = header.value else { return false }
+                        return actual.headers[key] == value
+                    }
             default: return false
             }
         }

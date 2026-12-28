@@ -84,8 +84,8 @@ code: |
     !http:request#(
       method: "POST",
       headers: #(
-        Authorization: "Bearer token",
-        Content-Type: "application/json"
+        "Authorization": "Bearer token",
+        "Content-Type": "application/json"
       ),
       body: "{}"
     )
@@ -110,7 +110,7 @@ code: |
   &:http
   http://127.0.0.1:8765/orders
     !post#(
-      headers: #(Content-Type: "text/plain"),
+      headers: #("Content-Type": "text/plain"),
       body: "new order"
     ) ->response
   response.status
@@ -170,7 +170,7 @@ confidence: low
 code: |
   &:http
   http://127.0.0.1:8765/ok
-    !http:request#(method: "GET", headers: #(X-Count: 2))
+    !http:request#(method: "GET", headers: #("X-Count": 2))
 output:
 error: type-error
 stack: [{resource: "http://127.0.0.1:8765/ok"}]

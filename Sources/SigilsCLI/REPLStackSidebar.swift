@@ -184,6 +184,7 @@ enum REPLStackDisplay {
         case .stdioHandle: return "stream"
         case .task: return "task"
         case .taskState: return "task-state"
+        case .httpRequest: return "http-request"
         case .timer: return "timer"
         case .boundary: return "boundary"
         }

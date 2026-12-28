@@ -27,7 +27,8 @@ the matching chapter.
 8. **Imports and libraries**
    - Imports, comments, rune metadata, and library isolation
 9. **Files and interactive I/O**
-   - File handles, standard streams, prompting, and random integers
+   - File handles, standard streams, prompting, random integers, and pretty
+     display
 10. **Working with strings**
     - String literals, interpolation, multiline strings, and string libraries
 11. **Composite values and upcoming forms**

@@ -3157,6 +3157,11 @@ fileprivate struct Parser: Sendable {
 
     mutating func accessSequence() throws(LanguageError) {
         position += 1
+        if case .task(let task) = stack[stack.count - 1] {
+            var output = ""
+            stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
+            pendingOutput += output
+        }
         if position < characters.count, characters[position] == "@",
            let source = stack.last, let record = keyedFields(source) {
             position += 1
@@ -4131,8 +4136,14 @@ fileprivate struct Parser: Sendable {
                 expressionOperand(depth: 0, allowFields: false)
             )
         }
-        guard let value = stack.popLast() else {
+        guard var value = stack.popLast() else {
             throw error("Conformance needs a value", code: .stackUnderflow)
+        }
+        if case .task(let task) = value {
+            var output = pendingOutput
+            pendingOutput = ""
+            value = try concreteTaskValue(task, output: &output)
+            pendingOutput += output
         }
         let result: Bool
         switch target {

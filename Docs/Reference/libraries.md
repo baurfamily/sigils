@@ -37,6 +37,7 @@ explicitly supported interpreter primitives.
 | Export | Contract |
 | --- | --- |
 | `print` | converted top value → standard output with LF |
+| `prettyPrint`, `pp` | indented multiline rendering for records and nested records |
 | `prompt` | display value exactly, then read one line from standard input |
 
 ```sigils

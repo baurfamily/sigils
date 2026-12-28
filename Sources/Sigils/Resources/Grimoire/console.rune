@@ -5,7 +5,51 @@ usage:
   - "&:console"
   - '"hello" !console:print'
   - '"Continue? " !console:prompt'
+  - '#(name: "Ada") !console:prettyPrint'
 ---
+
+&collections
+&:strings
+
+{indent<1
+  ->depth
+  "  " depth !strings:repeat
+}>1
+
+{printAt<2
+  ->value ->depth
+  depth !indent ->prefix
+  value ?##<() ->isRecord
+  (? [isRecord]
+    prefix "#(" + !print
+    value^ (
+      ->entry
+      entry^@0 ->key
+      entry^@1 ->item
+      item ?##<() ->nested
+      (? [nested]
+        prefix "  " + key !toString + ":" + !print
+        depth 1 + item !::printAt
+      )
+      (? [nested == .false]
+        prefix "  " + key !toString + ": " + item !toString + !print
+      )
+    )
+    prefix ")" + !print
+  )
+  (? [isRecord == .false]
+    prefix value !toString + !print
+  )
+}>0
+
+{:prettyPrint<1
+  ->value
+  0 value !printAt
+}>0
+
+{:pp<1
+  !prettyPrint
+}>0
 
 {:print<1
   ->value

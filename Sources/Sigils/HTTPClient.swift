@@ -111,14 +111,18 @@ internal enum HTTPClient {
                     )
                 }
             )
-            _ = task.completeExternally(.record(RecordValue([
-                .string("status"): .number(Double(response.statusCode)),
-                .string("headers"): .record(responseHeaders),
-                .string("body"): .string(body),
-                .string("finalURL"): .string(
+            let responseFields: [(key: Value, value: Value)] = [
+                (.string("status"), .number(Double(response.statusCode))),
+                (.string("headers"), .record(responseHeaders)),
+                (.string("body"), .string(body)),
+                (.string("finalURL"), .string(
                     response.url?.absoluteString ?? fallbackURL.absoluteString
-                ),
-            ])))
+                )),
+            ]
+            _ = task.completeExternally(.record(RecordValue(
+                fields: Dictionary(uniqueKeysWithValues: responseFields),
+                entries: responseFields
+            )))
     }
 }
 

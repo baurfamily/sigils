@@ -55,6 +55,7 @@ public struct FunctionValue: Hashable, Sendable {
         case regexReplaceAll
         case delay
         case interval
+        case httpGet
     }
 
     public var signature: String {

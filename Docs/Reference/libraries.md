@@ -10,6 +10,7 @@ System libraries are imported from the bundled Grimoire:
 &:strings
 &:regex
 &:time
+&:http
 ```
 
 Collection and string behavior is implemented in `.rune` source. `numbers`,
@@ -80,6 +81,27 @@ ticks !-
 one-shot task that settles when the interval stops, and `!-` is idempotent.
 A callback attached directly to either `delay` or `interval` is convenience
 syntax for attaching a task continuation or interval `each` callback.
+
+## `http`
+
+| Export | Contract |
+| --- | --- |
+| `get` | HTTP/HTTPS string or resource → lazy task producing one response record |
+
+```sigils
+&:http
+
+"https://example.com" !http:get ->response
+response.status
+response.headers
+response.body
+response.finalURL
+```
+
+The result is a task until concrete use resolves it. `requireSuccess` behavior
+is intentionally separate from transport: 4xx and 5xx responses remain ordinary
+response values. Network failures, invalid UTF-8 responses, and timeouts fail the
+task through normal `%`/`$` handling.
 
 ## `stack`
 

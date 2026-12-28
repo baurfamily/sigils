@@ -20,6 +20,7 @@ internal indirect enum ParsedExpression: Sendable {
     case reference(String, Int, Int)
     case stack(IndexSelector, Bool, Int)
     case stackCount(Bool, Int)
+    case taskState(Int)
     case pop(Int)
     case tuple([ParsedExpression], Int)
     case record([ParsedRecordField], Int)

@@ -1,0 +1,251 @@
+# Proposed task-backed HTTP client behavior.
+#
+# &:http provides !get. One ordinary URL input selects an http:// or https://
+# endpoint; !get immediately returns a lazy task. Forcing the task yields one
+# immutable response record with status, headers, body, and finalURL fields.
+# HTTP status is application data: 4xx and 5xx responses are successful HTTP
+# exchanges, not transport failures.
+#
+# The initial client is intentionally text-oriented. Body data is UTF-8 text.
+# A later byte/buffer value can add binary transfers without changing task or
+# response ownership. Network errors preserve the ordinary task failure path,
+# cancellation uses !-, and callbacks/recovery use % and $.
+#
+# The loopback response cases are low-confidence protocol experiments. A local
+# HTTP fixture harness will be added with the implementation so they do not
+# depend on external network availability.
+---
+name: HTTP get starts immediately and returns a lazy task
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
+code: |
+  http://127.0.0.1:8765/ok !get ->response
+  response ?! .pending == ->state
+  <-
+  state
+output:
+stack: [true]
+---
+name: HTTP scheme infers the get method without an import
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
+code: |
+  http://127.0.0.1:8765/ok !get ->response
+  response.body
+output:
+stack: ["hello"]
+---
+name: bare HTTP resources preserve paths and query strings
+confidence: low
+loopback_http:
+  - path: /search?q=sigils
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: found
+code: |
+  &:http
+  http://127.0.0.1:8765/search?q=sigils !http:get ->response
+  response.body
+output:
+stack: ["found"]
+---
+name: quoted HTTP strings support dynamic URLs
+confidence: low
+loopback_http:
+  - path: /orders
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: orders
+code: |
+  &:http
+  "orders" ->path
+  "http://127.0.0.1:8765/{{path}}" !http:get ->response
+  response.body
+output:
+stack: ["orders"]
+---
+name: forcing an HTTP get yields a structured response
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:8765/ok !http:get ->response
+  response.status
+  response.headers
+  response.body
+  response.finalURL
+output:
+stack:
+  - 200
+  - {record: {"content-type": "text/plain", "x-sigils": "fixture"}}
+  - "hello"
+  - "http://127.0.0.1:8765/ok"
+---
+name: HTTP resource values are accepted as GET inputs
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
+code: |
+  &:http
+  http://127.0.0.1:8765/ok !http:get ->response
+  response ?! .pending == ->state
+  <-
+  state
+output:
+stack: [true]
+---
+name: HTTP status remains response data
+confidence: low
+loopback_http:
+  - path: /not-found
+    status: 404
+    headers: {Content-Type: text/plain}
+    body: missing
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:8765/not-found !http:get ->response
+  response !
+output:
+stack:
+  - record:
+      status: 404
+      headers: {record: {"content-type": "text/plain"}}
+      body: "missing"
+      finalURL: "http://127.0.0.1:8765/not-found"
+---
+name: redirect response reports the final URL
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain}
+    body: hello
+  - path: /redirect
+    status: 302
+    headers: {Location: "http://127.0.0.1:{{port}}/ok"}
+    body: ""
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:8765/redirect !http:get ->response
+  response.status
+  response.finalURL
+output:
+stack: [200, "http://127.0.0.1:8765/ok"]
+---
+name: timeout is supplied in explicit milliseconds
+confidence: low
+loopback_http:
+  - path: /slow
+    status: 200
+    delayMilliseconds: 100
+    body: slow
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:8765/slow
+    !http:get#(timeoutMilliseconds: 10)
+    !
+output:
+error: timeout-error
+stack:
+---
+name: timeout must be a positive integer
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/ok
+    !http:get#(timeoutMilliseconds: 0)
+output:
+error: argument-error
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
+---
+name: unknown GET options are rejected before network work starts
+confidence: low
+code: |
+  &:http
+  http://127.0.0.1:8765/ok
+    !http:get#(seconds: 1)
+output:
+error: argument-error
+stack: [{resource: "http://127.0.0.1:8765/ok"}]
+---
+name: GET rejects non-HTTP URLs before creating a task
+confidence: low
+loopback_http: []
+code: |
+  &:http
+  "file://input.txt" !http:get
+output:
+error: argument-error
+stack: ["file://input.txt"]
+---
+name: cancellation prevents completion and remains recoverable
+confidence: low
+loopback_http:
+  - path: /slow
+    status: 200
+    delayMilliseconds: 100
+    body: slow
+code: |
+  &:http
+  http://127.0.0.1:8765/slow !http:get ->response
+  response !-
+  response $"cancelled"
+  response !
+output:
+stack: ["cancelled"]
+---
+name: transport failure remains a recoverable task failure
+confidence: low
+loopback_http: []
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:1/unavailable !http:get ->response
+  response $0
+  response !
+output:
+stack: [0]
+---
+name: task completion callback receives the HTTP response
+confidence: low
+loopback_http:
+  - path: /ok
+    status: 200
+    headers: {Content-Type: text/plain, X-Sigils: fixture}
+    body: hello
+timeout: 2
+code: |
+  &:http
+  http://127.0.0.1:8765/ok !http:get ->response
+  response %{<1
+    ->response
+    response.status !print
+  }>0
+  response !
+output: |
+  200
+stack:
+  - record:
+      status: 200
+      headers: {record: {"content-type": "text/plain", "x-sigils": "fixture"}}
+      body: "hello"
+      finalURL: "http://127.0.0.1:8765/ok"

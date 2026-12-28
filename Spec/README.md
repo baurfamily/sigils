@@ -37,6 +37,9 @@ the matching chapter.
 13. **Tasks and asynchronous execution**
     - Task creation, suspension, completion, cancellation, callbacks, task-local
       execution, delays, and recurring timers
+14. **Networking**
+    - Task-backed HTTP requests, structured responses, cancellation, timeouts,
+      and transport failures
 
 Within each group, retain a case file's internal order. Each YAML document is
 an independent case with isolated starting state.

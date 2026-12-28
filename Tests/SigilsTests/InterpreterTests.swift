@@ -213,6 +213,21 @@ import Testing
     #expect(output == "done\n")
 }
 
+@Test func httpGetIsLazyAndResolvesIntoAResponseRecord() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    &:http
+    "http://127.0.0.1:1/unavailable" !http:get ->response
+    response ?! .pending ==
+    response $0
+    response !
+    """)
+    #expect(result.error == nil)
+    #expect(interpreter.stack.count == 3)
+    #expect(interpreter.stack[1] == .boolean(true))
+    #expect(interpreter.stack[2] == .number(0))
+}
+
 @Test func failedEvaluationStopsIntervalsCreatedByThatEvaluation() {
     var interpreter = Interpreter()
     let started = interpreter.evaluate("""

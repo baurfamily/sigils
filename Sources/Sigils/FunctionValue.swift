@@ -49,6 +49,7 @@ public struct FunctionValue: Hashable, Sendable {
         case bytesToArray
         case bytesEncodeUTF8
         case bytesDecodeUTF8
+        case coerceBytes
         case randomInt
         case compileRegex
         case regexIsMatch
@@ -65,6 +66,7 @@ public struct FunctionValue: Hashable, Sendable {
         case tcpConnect
         case collectionTuples
         case collectionZip
+        case lowercaseString
     }
 
     public var signature: String {

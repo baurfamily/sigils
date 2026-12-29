@@ -64,6 +64,28 @@ public final class TCPStreamValue: Hashable, @unchecked Sendable {
         }
     }
 
+    internal func readLine() throws -> String? {
+        var result = Data()
+        while true {
+            let chunk = try read(maximum: 1)
+            if chunk.data.isEmpty {
+                guard !result.isEmpty else { return nil }
+                guard let text = String(data: result, encoding: .utf8) else {
+                    throw TCPError.invalidUTF8
+                }
+                return text
+            }
+            if chunk.data[0] == 0x0A {
+                if result.last == 0x0D { result.removeLast() }
+                guard let line = String(data: result, encoding: .utf8) else {
+                    throw TCPError.invalidUTF8
+                }
+                return line
+            }
+            result.append(chunk.data[0])
+        }
+    }
+
     internal func readExactly(count: Int) throws -> BytesValue {
         var result = Data()
         while result.count < count {

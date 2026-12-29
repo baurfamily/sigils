@@ -94,6 +94,7 @@ syntax for attaching a task continuation or interval `each` callback.
 | `toArray` | bytes → array of integer octets |
 | `encodeUTF8` | string → UTF-8 bytes |
 | `decodeUTF8` | strict UTF-8 bytes → string |
+| `bytes` | string or bytes → bytes, preserving existing byte values |
 
 ```sigils
 &:bytes
@@ -133,9 +134,9 @@ listener !-
 ```
 
 Streams and listeners expose nested `local` and `remote` endpoint records where
-applicable. Streams support text and byte I/O through `read`, `readBytes`,
-`readExactlyBytes`, `write`, and `close`. `write` accepts either a string or
-bytes.
+applicable. Stream reads (`read`, `readLine`, `readBytes`, and
+`readExactlyBytes`) return ordinary cancelable tasks; concrete use resolves
+them. `write` accepts either a string or bytes and completes synchronously.
 
 ## `http`
 
@@ -273,7 +274,9 @@ All indexing and length behavior is grapheme-aware.
 | `lastIndex` | source, needle → last index or null |
 | `indexes` | source, needle → array of all overlapping starts |
 | `repeat` | source, whole nonnegative count → string |
-| `split` | source, separator → string array |
+| `split` | source, separator, optional positive `max` → string array |
+| `trim` | string → string without surrounding Unicode whitespace |
+| `lowercase` | string → Unicode-lowercased string |
 | `slice` | source, start, signed width → string |
 
 ```sigils

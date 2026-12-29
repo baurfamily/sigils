@@ -109,7 +109,7 @@ name: strings may be used as dynamic regex patterns
 confidence: medium
 code: |
   &:regex
-  "\d{3}-\d{4}" ->pattern
+  "\\d{3}-\\d{4}" ->pattern
   "call 555-0100" pattern !regex:isMatch
 output:
 stack: [true]
@@ -118,7 +118,7 @@ name: regex compile validates and reuses string patterns
 confidence: medium
 code: |
   &:regex
-  "\A(?:GET|POST) /" !regex:compile ->methodPrefix
+  "\\A(?:GET|POST) /" !regex:compile ->methodPrefix
   "GET /users" methodPrefix !regex:isMatch
 output:
 stack: [true]

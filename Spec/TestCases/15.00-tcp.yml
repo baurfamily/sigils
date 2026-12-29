@@ -318,7 +318,7 @@ code: |
   accepted ! ->server
   "hello" client !write
   client !close
-  server !read
+  server !read !
   listener !-
   server !close
 output:

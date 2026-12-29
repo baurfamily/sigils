@@ -41,4 +41,4 @@ code: |
   42 !strings:trim
 output:
 error: type-error
-stack: [42]
+stack:

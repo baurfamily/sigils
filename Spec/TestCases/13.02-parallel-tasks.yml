@@ -1,0 +1,195 @@
+# Proposed parallel task-frame execution for independent operations.
+#
+# Task and callback bodies are eligible to run concurrently once their task has
+# started. This is a scheduling capability, not an ordering guarantee: neither
+# task creation order nor callback registration order establishes execution or
+# completion order. Programs that require order must force tasks, await shared
+# synchronization, or use ordinary sequencing.
+#
+# Every task and callback executes with:
+#
+# - an isolated stack;
+# - a lexical frame with task-local ordinary bindings;
+# - immutable snapshots of captured ordinary values;
+# - references to captured opaque handles, which retain shared identity; and
+# - its own error, recovery, and cancellation outcome.
+#
+# Task code may read outer bindings at definition time but may not store into
+# them. Arrays, records, tuples, structures, strings, and bytes have value
+# semantics, so concurrent frames never introduce hidden shared ordinary
+# mutation. Opaque handles remain shared resources; each handle is responsible
+# for its own atomicity, lifecycle, and synchronization rules. Standard output
+# is one such shared handle, and each string or byte write is emitted atomically.
+#
+# Task parallelism must not require observable concurrency for correctness.
+# When debugger tracing is active, an implementation may serialize language
+# callback frames to keep stepping and inspection deterministic. A conforming
+# program may not observe that policy except through timing. This preserves the
+# path of least resistance for Studio while leaving the non-debug runtime free
+# to execute independent frames concurrently.
+#
+# Detached task creation, forcing, task callbacks, failure recovery, aliases,
+# cancellation, and one-result contracts retain the behavior specified in
+# 13.00-tasks.yml. These cases add only scheduling and isolation guarantees.
+---
+name: independent tasks may progress while another task is forced
+confidence: low
+commentary: |
+  The short task starts after the long task but can settle first while the
+  caller is forcing the long task. Exact elapsed time is deliberately not
+  asserted; a stalled scheduler times out the case.
+timeout: 2
+code: |
+  &:time
+  !%{<0
+    !time:delay#(milliseconds: 100) ->later
+    later !
+    "slow" !print
+  }>0 ->slow
+  !%{<0
+    !time:delay#(milliseconds: 10) ->later
+    later !
+    "fast" !print
+  }>0 ->fast
+  slow !
+  fast !
+output: |
+  fast
+  slow
+stack:
+---
+name: task frames have isolated ordinary stacks
+confidence: low
+timeout: 2
+code: |
+  99
+  5 !%{<1
+    100 +
+  }>1 ->first
+  7 !%{<1
+    200 +
+  }>1 ->second
+  first ! ->one
+  second ! ->two
+  one two
+output:
+stack: [99, 105, 207]
+---
+name: concurrent frames capture the same ordinary binding by value
+confidence: low
+timeout: 2
+code: |
+  7 ->captured
+  !%{<0 :captured }>1 ->first
+  !%{<0 :captured }>1 ->second
+  9 ->captured
+  first ! ->one
+  second ! ->two
+  one two
+output:
+stack: [7, 7]
+---
+name: task-local writes do not affect a concurrent sibling
+confidence: low
+timeout: 2
+code: |
+  1 !%{<1 ->value 10 ->value value }>1 ->first
+  2 !%{<1 ->value 20 ->value value }>1 ->second
+  first ! ->one
+  second ! ->two
+  one two
+output:
+stack: [10, 20]
+---
+name: callbacks for independent tasks may execute concurrently
+confidence: low
+timeout: 2
+code: |
+  &:time
+  !%{<0 1 }>1 ->first
+  !%{<0 2 }>1 ->second
+  first %{<1
+    !time:delay#(milliseconds: 100) ->later
+    later !
+    "first callback" !print
+  }>0
+  second %{<1
+    !time:delay#(milliseconds: 10) ->later
+    later !
+    "second callback" !print
+  }>0
+  first !
+  second !
+output: |
+  second callback
+  first callback
+stack: [1, 2]
+---
+name: completion callback results remain isolated from their task result
+confidence: low
+code: |
+  5 !%{<1 2 * }>1 ->work
+  work %{<1
+    ->result
+    100 result +
+  }>0
+  work !
+output:
+stack: [10]
+---
+name: a task failure does not stop an independent task
+confidence: low
+timeout: 2
+code: |
+  !%{<0 !missingOperation }>1 ->failed
+  !%{<0 42 }>1 ->working
+  failed $0
+  failed ! ->recovered
+  working ! ->result
+  recovered result
+output:
+stack: [0, 42]
+---
+name: cancellation of one task does not cancel a sibling
+confidence: low
+code: |
+  &:time
+  !%{<0
+    !time:delay#(milliseconds: 100) ->later
+    later !
+  }>1 ->cancelled
+  !%{<0 42 }>1 ->working
+  cancelled !-
+  working !
+output:
+stack: [42]
+---
+name: opaque handle capture retains shared identity
+confidence: low
+commentary: |
+  Closing through one task-visible alias must be visible through another
+  alias. Synchronization belongs to the handle, not to ordinary value copying.
+code: |
+  file://output.txt !open#(mode: "write") ->output
+  output ->alias
+  !%{<0 output !close }>0 ->closer
+  closer !
+  "late" alias !write
+output:
+error: invalid-context
+stack:
+  - "late"
+  - file-handle:
+      location: file://output.txt
+      mode: write
+      closed: true
+---
+name: captured bytes are ordinary immutable values
+confidence: low
+code: |
+  &:bytes
+  | 1 2 3 |< !bytes:fromArray ->raw
+  !%{<0 raw !bytes:toArray }>1 ->work
+  work !
+output:
+stack: [[1, 2, 3]]

@@ -26,6 +26,7 @@ public struct RecordValue: Hashable, Sendable {
 public enum Value: Hashable, Sendable, CustomStringConvertible {
     case number(Double)
     case string(String)
+    case bytes(BytesValue)
     case regex(RegexValue)
     case null
     case error(LanguageError)
@@ -57,6 +58,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
         case .string(let string):
             return string
+        case .bytes(let bytes):
+            return bytes.description
         case .regex(let regex):
             return regex.description
         case .null:
@@ -926,6 +929,18 @@ fileprivate struct Parser: Sendable {
     )!
     private static let randomIntIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C005"
+    )!
+    private static let bytesFromArrayIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C040"
+    )!
+    private static let bytesToArrayIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C041"
+    )!
+    private static let bytesEncodeUTF8Identity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C042"
+    )!
+    private static let bytesDecodeUTF8Identity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C043"
     )!
     private static let delayIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
@@ -1844,6 +1859,7 @@ fileprivate struct Parser: Sendable {
         case .external:
             while task.isExternalPending {
                 try drainTimerCallbacks(output: &output)
+                try drainPendingTasks(output: &output)
                 if task.isExternalPending {
                     RunLoop.current.run(
                         mode: .default,
@@ -2285,6 +2301,8 @@ fileprivate struct Parser: Sendable {
         case ("send", .httpRequest):
             break
         case ("read", .fileHandle),
+             ("readBytes", .fileHandle),
+             ("readExactlyBytes", .fileHandle),
              ("readLine", .fileHandle),
              ("readLines", .fileHandle),
              ("write", .fileHandle),
@@ -2292,6 +2310,8 @@ fileprivate struct Parser: Sendable {
              ("close", .fileHandle):
             break
         case ("read", .stdioHandle(.input)),
+             ("readBytes", .stdioHandle(.input)),
+             ("readExactlyBytes", .stdioHandle(.input)),
              ("read", .stdioHandle(.output)),
              ("read", .stdioHandle(.error)),
              ("readLine", .stdioHandle(.input)),
@@ -2438,6 +2458,29 @@ fileprivate struct Parser: Sendable {
                 throw error("File handle \(handle.location.uri) is closed", code: .invalidContext)
             }
             switch method {
+            case "readBytes":
+                let maximum = try readByteLimit(named: "max")
+                guard !segmentInput else {
+                    throw error("readBytes does not accept segment input", code: .typeError)
+                }
+                let bytes: BytesValue
+                do { bytes = try handle.readBytes(maximum: maximum) }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.bytes(bytes))
+                return .fixed(1)
+            case "readExactlyBytes":
+                let count = try readByteLimit(named: "count", required: true)
+                guard !segmentInput else {
+                    throw error("readExactlyBytes does not accept segment input",
+                                code: .typeError)
+                }
+                let bytes: BytesValue
+                do { bytes = try handle.readExactlyBytes(count: count!) }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.bytes(bytes))
+                return .fixed(1)
             case "read":
                 guard !segmentInput else {
                     throw error("read does not accept segment input", code: .typeError)
@@ -2476,11 +2519,16 @@ fileprivate struct Parser: Sendable {
                     throw error("write requires a value beneath its handle", code: .stackUnderflow)
                 }
                 let value = stack[stack.count - 2]
-                guard case .string(let text) = value else {
-                    throw error("write requires a string", code: .typeError)
+                switch value {
+                case .string(let text):
+                    do { try handle.write(text) }
+                    catch { throw fileIOError(error, handle: handle) }
+                case .bytes(let bytes):
+                    do { try handle.write(bytes) }
+                    catch { throw fileIOError(error, handle: handle) }
+                default:
+                    throw error("write requires a string or bytes", code: .typeError)
                 }
-                do { try handle.write(text) }
-                catch { throw fileIOError(error, handle: handle) }
                 stack.removeLast(2)
                 return .fixed(0)
             case "writeLines":
@@ -2520,20 +2568,67 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func readByteLimit(
+        named name: String, required: Bool = false
+    ) throws(LanguageError) -> Int? {
+        guard position < characters.count, characters[position] == "#" else {
+            if required {
+                throw error("\(name) is required", code: .argumentError)
+            }
+            return nil
+        }
+        let options = try structInputExpression(depth: 0)
+        guard case .record(let record) = try evaluateExpression(options),
+              record.fields.count == 1,
+              let value = record.fields[.string(name)],
+              case .number(let number) = value,
+              let parsed = Int(exactly: number), parsed > 0 else {
+            throw error("\(name) requires a positive integer", code: .argumentError)
+        }
+        return parsed
+    }
+
     mutating func standardIOCall(
         _ stream: StandardStream, method: String, segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
         switch method {
+            case "readBytes":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                let maximum = try readByteLimit(named: "max")
+                let bytes = standardInputBytes(maximum: maximum)
+                _ = stack.removeLast()
+                stack.append(.bytes(BytesValue(bytes)))
+                return .fixed(1)
+            case "readExactlyBytes":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                guard let count = try readByteLimit(named: "count", required: true) else {
+                    preconditionFailure("Required byte count returned nil")
+                }
+                let remaining = Data(context.standardIO.input.utf8).dropFirst(
+                    context.standardIO.inputOffset
+                )
+                guard remaining.count >= count else {
+                    throw error("Standard input reached EOF before the requested byte count",
+                                code: .invalidContext)
+                }
+                let bytes = Data(remaining.prefix(count))
+                context.standardIO.inputOffset += count
+                _ = stack.removeLast()
+                stack.append(.bytes(BytesValue(bytes)))
+                return .fixed(1)
             case "read":
                 guard stream == .input, !segmentInput else {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
-                let start = context.standardIO.input.index(
-                    context.standardIO.input.startIndex,
-                    offsetBy: context.standardIO.inputOffset
-                )
-                let text = String(context.standardIO.input[start...])
-                context.standardIO.inputOffset = context.standardIO.input.count
+
+                let bytes = standardInputBytes()
+                guard let text = String(data: bytes, encoding: .utf8) else {
+                    throw error("Standard input is not valid UTF-8", code: .typeError)
+                }
                 _ = stack.removeLast()
                 stack.append(.string(text))
                 return .fixed(1)
@@ -2562,10 +2657,18 @@ fileprivate struct Parser: Sendable {
                     throw error("write requires a value beneath its handle", code: .stackUnderflow)
                 }
                 let value = stack[stack.count - 2]
-                guard case .string(let text) = value else {
-                    throw error("write requires a string", code: .typeError)
+                switch value {
+                case .string(let text):
+                    writeStandard(stream, text: text, output: &output)
+                case .bytes(let bytes):
+                    guard let text = String(data: bytes.data, encoding: .utf8) else {
+                        throw error("Standard byte output is not valid UTF-8",
+                                    code: .typeError)
+                    }
+                    writeStandard(stream, text: text, output: &output)
+                default:
+                    throw error("write requires a string or bytes", code: .typeError)
                 }
-                writeStandard(stream, text: text, output: &output)
                 stack.removeLast(2)
                 return .fixed(0)
             case "writeLines":
@@ -2593,8 +2696,17 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func standardInputBytes(maximum: Int? = nil) -> Data {
+        let bytes = Data(context.standardIO.input.utf8)
+        guard context.standardIO.inputOffset <= bytes.count else { return Data() }
+        let remaining = bytes.dropFirst(context.standardIO.inputOffset)
+        let count = maximum.map { min($0, remaining.count) } ?? remaining.count
+        context.standardIO.inputOffset += count
+        return Data(remaining.prefix(count))
+    }
+
     mutating func nextStandardInputLine(output: inout String) throws(LanguageError) -> String? {
-        let input = Array(context.standardIO.input)
+        let input = Array(context.standardIO.input.utf8)
         guard context.standardIO.inputOffset < input.count else {
             if context.standardIO.isInputCancelled?() == true {
                 throw error("Execution cancelled", code: .invalidContext)
@@ -2616,11 +2728,14 @@ fileprivate struct Parser: Sendable {
         }
         let start = context.standardIO.inputOffset
         var next = start
-        while next < input.count, input[next] != "\n" { next += 1 }
+        while next < input.count, input[next] != 0x0A { next += 1 }
         var end = next
-        if end > start, input[end - 1] == "\r" { end -= 1 }
+        if end > start, input[end - 1] == 0x0D { end -= 1 }
         context.standardIO.inputOffset = next < input.count ? next + 1 : next
-        return String(input[start..<end])
+        guard let text = String(bytes: input[start..<end], encoding: .utf8) else {
+            throw error("Standard input is not valid UTF-8", code: .typeError)
+        }
+        return text
     }
 
     mutating func writeStandard(
@@ -2648,6 +2763,9 @@ fileprivate struct Parser: Sendable {
         switch failure {
         case FileIOError.invalidUTF8:
             return error("File \(handle.location.uri) is not valid UTF-8", code: .typeError)
+        case FileIOError.unexpectedEndOfFile:
+            return error("File \(handle.location.uri) reached EOF before the requested byte count",
+                         code: .invalidContext)
         case FileIOError.invalidState:
             return error("File handle \(handle.location.uri) is unavailable for this operation",
                          code: .invalidContext)
@@ -3160,6 +3278,7 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
+        case .bytes(let bytes): return bytes.data.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
              .httpRequest:
@@ -3716,6 +3835,30 @@ fileprivate struct Parser: Sendable {
             context.loadedModules[key] = module
             return module
         }
+        if name == "bytes" {
+            let key = "native:bytes"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "fromArray": .function(nativeFunction(
+                        named: "fromArray", kind: .bytesFromArray, outputs: .fixed(1)
+                    )),
+                    "toArray": .function(nativeFunction(
+                        named: "toArray", kind: .bytesToArray, outputs: .fixed(1)
+                    )),
+                    "encodeUTF8": .function(nativeFunction(
+                        named: "encodeUTF8", kind: .bytesEncodeUTF8, outputs: .fixed(1)
+                    )),
+                    "decodeUTF8": .function(nativeFunction(
+                        named: "decodeUTF8", kind: .bytesDecodeUTF8, outputs: .fixed(1)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         if name == "numbers" {
             let key = "native:numbers"
             if let cached = context.loadedModules[key] { return cached }
@@ -3859,6 +4002,10 @@ fileprivate struct Parser: Sendable {
         case .parseNumber: Self.parseNumberIdentity
         case .tryParseNumber: Self.tryParseNumberIdentity
         case .toString: Self.toStringIdentity
+        case .bytesFromArray: Self.bytesFromArrayIdentity
+        case .bytesToArray: Self.bytesToArrayIdentity
+        case .bytesEncodeUTF8: Self.bytesEncodeUTF8Identity
+        case .bytesDecodeUTF8: Self.bytesDecodeUTF8Identity
         case .randomInt: Self.randomIntIdentity
         case .delay: Self.delayIdentity
         case .interval: Self.intervalIdentity
@@ -4279,9 +4426,12 @@ fileprivate struct Parser: Sendable {
                 return .boolean(operation == .equal)
             case (.null, _), (_, .null):
                 return .boolean(operation == .notEqual)
+            case (.bytes, .string), (.string, .bytes):
+                return .boolean(operation == .notEqual)
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
-            case (.number, .number), (.string, .string), (.boolean, .boolean),
+            case (.number, .number), (.string, .string), (.bytes, .bytes),
+                 (.boolean, .boolean),
                  (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle),
                  (.taskState, .taskState):
                 return .boolean(operation == .equal ? left == right : left != right)
@@ -4322,6 +4472,7 @@ fileprivate struct Parser: Sendable {
         case .boolean: return value
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
+        case .bytes(let bytes): return .boolean(!bytes.data.isEmpty)
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
              .errorType, .structType, .structure, .boundary, .module,
@@ -7054,6 +7205,59 @@ fileprivate struct Parser: Sendable {
                 break
             }
             stack.append(.string(input.description))
+        case .bytesFromArray:
+            guard let input = stack.last else {
+                throw error("bytes:fromArray requires an array", code: .stackUnderflow)
+            }
+            guard case .array(let values) = input else {
+                throw error("bytes:fromArray requires an array", code: .typeError)
+            }
+            var octets: [UInt8] = []
+            for value in values {
+                guard case .number(let number) = value else {
+                    throw error("Byte array values must be numbers", code: .typeError)
+                }
+                guard number.rounded(.towardZero) == number else {
+                    throw error("Byte array values must be integers", code: .typeError)
+                }
+                guard let octet = Int(exactly: number), (0...255).contains(octet) else {
+                    throw error("Byte values must be integers from 0 through 255",
+                                code: .argumentError)
+                }
+                octets.append(UInt8(octet))
+            }
+            _ = stack.popLast()
+            stack.append(.bytes(BytesValue(octets)))
+        case .bytesToArray:
+            guard let input = stack.last else {
+                throw error("bytes:toArray requires bytes", code: .stackUnderflow)
+            }
+            guard case .bytes(let bytes) = input else {
+                throw error("bytes:toArray requires bytes", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.array(bytes.octets.map { .number(Double($0)) }))
+        case .bytesEncodeUTF8:
+            guard let input = stack.last else {
+                throw error("bytes:encodeUTF8 requires a string", code: .stackUnderflow)
+            }
+            guard case .string(let text) = input else {
+                throw error("bytes:encodeUTF8 requires a string", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.bytes(BytesValue(Data(text.utf8))))
+        case .bytesDecodeUTF8:
+            guard let input = stack.last else {
+                throw error("bytes:decodeUTF8 requires bytes", code: .stackUnderflow)
+            }
+            guard case .bytes(let bytes) = input else {
+                throw error("bytes:decodeUTF8 requires bytes", code: .typeError)
+            }
+            guard let text = String(data: bytes.data, encoding: .utf8) else {
+                throw error("Bytes are not valid UTF-8", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.string(text))
         case .regexIsMatch:
             let (source, regex) = try regexOperands()
             let expression = try compiledRegex(regex)
@@ -7437,6 +7641,10 @@ fileprivate struct Parser: Sendable {
         if identity == Self.parseNumberIdentity { return .parseNumber }
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
         if identity == Self.toStringIdentity { return .toString }
+        if identity == Self.bytesFromArrayIdentity { return .bytesFromArray }
+        if identity == Self.bytesToArrayIdentity { return .bytesToArray }
+        if identity == Self.bytesEncodeUTF8Identity { return .bytesEncodeUTF8 }
+        if identity == Self.bytesDecodeUTF8Identity { return .bytesDecodeUTF8 }
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
@@ -7857,7 +8065,7 @@ fileprivate struct Parser: Sendable {
         switch value {
         case .string(let text): return text
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
-             .resource, .stdioHandle, .taskState, .httpRequest: return value.description
+             .bytes, .resource, .stdioHandle, .taskState, .httpRequest: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex, .task, .timer:

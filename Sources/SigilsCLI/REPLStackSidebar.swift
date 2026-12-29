@@ -165,6 +165,7 @@ enum REPLStackDisplay {
         switch value {
         case .number: return "number"
         case .string: return "string"
+        case .bytes: return "bytes"
         case .regex: return "regex"
         case .null: return "null"
         case .error: return "error"

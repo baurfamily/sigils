@@ -73,6 +73,31 @@ public final class FileHandleValue: Hashable, @unchecked Sendable {
         }
     }
 
+    func readBytes(maximum: Int? = nil) throws -> BytesValue {
+        try lock.withLock {
+            try requireOpen()
+            guard mode == .read else { throw FileIOError.invalidState }
+            let end = maximum.map { min(offset + $0, data.count) } ?? data.count
+            let bytes = Data(data[offset..<end])
+            offset = end
+            return BytesValue(bytes)
+        }
+    }
+
+    func readExactlyBytes(count: Int) throws -> BytesValue {
+        try lock.withLock {
+            try requireOpen()
+            guard mode == .read else { throw FileIOError.invalidState }
+            guard count <= data.count - offset else {
+                throw FileIOError.unexpectedEndOfFile
+            }
+            let end = offset + count
+            let bytes = Data(data[offset..<end])
+            offset = end
+            return BytesValue(bytes)
+        }
+    }
+
     func readLine() throws -> String? {
         try lock.withLock {
             try requireOpen()
@@ -123,6 +148,15 @@ public final class FileHandleValue: Hashable, @unchecked Sendable {
         }
     }
 
+    func write(_ bytes: BytesValue) throws {
+        try lock.withLock {
+            try requireOpen()
+            guard mode != .read else { throw FileIOError.invalidState }
+            data.append(bytes.data)
+            try persist()
+        }
+    }
+
     private func requireOpen() throws {
         guard !isClosed else { throw FileIOError.invalidState }
     }
@@ -147,6 +181,7 @@ public final class FileHandleValue: Hashable, @unchecked Sendable {
 enum FileIOError: Error {
     case invalidState
     case invalidUTF8
+    case unexpectedEndOfFile
     case system(Error)
 }
 

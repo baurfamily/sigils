@@ -256,8 +256,10 @@ stdio://in !readLine
 
 File handles share position and closed state across aliases. `!read` consumes
 the remaining text; `!readLine` returns `.null` at EOF; `!readLines` returns an
-array. Standard streams are persistent and cannot be closed. `!print` converts
-one scalar and appends a newline, while `!write` emits exact text.
+array. `!readBytes` consumes the remaining octets, or up to a positive `max`;
+`!readExactlyBytes` reads a positive `count` or fails at EOF. Standard streams
+are persistent and cannot be closed. `!print` converts one scalar and appends a
+newline, while `!write` emits text or exact file bytes.
 
 ```sigils
 &:console

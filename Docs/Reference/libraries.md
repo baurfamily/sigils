@@ -86,6 +86,28 @@ one-shot task that settles when the interval stops, and `!-` is idempotent.
 A callback attached directly to either `delay` or `interval` is convenience
 syntax for attaching a task continuation or interval `each` callback.
 
+## `bytes`
+
+| Export | Contract |
+| --- | --- |
+| `fromArray` | array of integer octets (0...255) → immutable bytes |
+| `toArray` | bytes → array of integer octets |
+| `encodeUTF8` | string → UTF-8 bytes |
+| `decodeUTF8` | strict UTF-8 bytes → string |
+
+```sigils
+&:bytes
+
+"hé😀" !bytes:encodeUTF8 ->encoded
+encoded !bytes:decodeUTF8
+```
+
+Bytes are a distinct runtime value and display as bounded lowercase hexadecimal:
+
+```text
+<bytes 7: 68 c3 a9 f0 9f 98 80>
+```
+
 ## `http`
 
 | Export | Contract |

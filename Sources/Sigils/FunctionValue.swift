@@ -45,6 +45,10 @@ public struct FunctionValue: Hashable, Sendable {
         case parseNumber
         case tryParseNumber
         case toString
+        case bytesFromArray
+        case bytesToArray
+        case bytesEncodeUTF8
+        case bytesDecodeUTF8
         case randomInt
         case compileRegex
         case regexIsMatch

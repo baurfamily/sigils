@@ -160,6 +160,9 @@ public struct ScriptRun: Sendable {
             case .string(let string):
                 kind = "string"
                 text = String(reflecting: string)
+            case .bytes:
+                kind = "bytes"
+                text = value.description
             case .regex:
                 kind = "regex"
                 text = value.description
@@ -318,6 +321,7 @@ public struct ScriptRun: Sendable {
         switch value {
         case .number: ("number", value.description)
         case .string(let string): ("string", String(reflecting: string))
+        case .bytes: ("bytes", value.description)
         case .regex: ("regex", value.description)
         case .null: ("null", "null")
         case .error: ("error", value.description)

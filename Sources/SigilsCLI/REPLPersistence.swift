@@ -203,13 +203,13 @@ enum REPLMetaCommand: Equatable {
         case "/tasks":
             return argument.isEmpty ? .success(.tasks)
                 : .failure("/tasks accepts no argument")
-        case "/runes", "/modules":
+        case "/runes":
             let command = name
             guard argument.isEmpty || argument == "system" || argument == "local" else {
                 return .failure("\(command) accepts system or local")
             }
             return .success(.modules(argument.isEmpty ? nil : argument))
-        case "/rune", "/module":
+        case "/rune":
             return argument.isEmpty ? .failure("\(name) requires a rune name")
                 : .success(.module(argument))
         case "/exports":
@@ -247,7 +247,5 @@ enum REPLMetaCommand: Equatable {
       /sessions         List named sessions
       /delete <name>    Delete a named session
       /resume <name>    Save current state, then restore a named session
-
-      /modules and /module remain supported as compatibility aliases.
     """
 }

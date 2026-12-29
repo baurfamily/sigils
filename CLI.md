@@ -70,8 +70,7 @@ Lines beginning with `/` are terminal REPL commands rather than Sigils source.
 Run `/help` to list them. `/bindings` lists current bindings, and `/tasks`
 lists active task/timer handles with state and binding aliases.
 `/runes [system|local]` discovers available runes, `/rune <name>` shows rune
-metadata, and `/exports <name>` lists its exported bindings. `/modules` and
-`/module` remain compatibility aliases.
+metadata, and `/exports <name>` lists its exported bindings.
 `/source <name>` prints retained source for functions, struct methods/types, and
 shapes; qualified names such as `/source console:print` select module exports.
 Module and export listings use `console:table`; source output is

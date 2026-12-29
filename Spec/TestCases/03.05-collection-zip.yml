@@ -43,7 +43,7 @@
 name: tuples groups a flat array into fixed-width tuples
 confidence: low
 code: |
-  &collections
+  &:collections
   | "name" "Ada" "role" "admin" |<
     !collections:tuples#(size: 2)
 output:
@@ -54,7 +54,7 @@ stack:
 name: tuples composes with zip for record construction
 confidence: low
 code: |
-  &collections
+  &:collections
   | "name" "Ada" "role" "admin" |<
     !collections:tuples#(size: 2)
     !collections:zip
@@ -65,7 +65,7 @@ stack:
 name: tuples defaults to pairs
 confidence: low
 code: |
-  &collections
+  &:collections
   | "name" "Ada" "role" "admin" |<
     !collections:tuples
     !collections:zip
@@ -76,7 +76,7 @@ stack:
 name: tuples accepts an empty array
 confidence: low
 code: |
-  &collections
+  &:collections
   | |< !collections:tuples#(size: 3)
 output:
 stack: [[]]
@@ -84,7 +84,7 @@ stack: [[]]
 name: tuples requires a positive integer size
 confidence: low
 code: |
-  &collections
+  &:collections
   | 1 2 |< !collections:tuples#(size: 0)
 output:
 error: argument-error
@@ -94,7 +94,7 @@ stack:
 name: tuples rejects a short final tuple atomically
 confidence: low
 code: |
-  &collections
+  &:collections
   99 | 1 2 3 |< ->values
   values !collections:tuples#(size: 2)
 output:
@@ -106,7 +106,7 @@ stack:
 name: tuples preserves value types and order
 confidence: low
 code: |
-  &collections
+  &:collections
   | "a" 1 .true "b" 2 .false |<
     !collections:tuples#(size: 3)
 output:
@@ -117,7 +117,7 @@ stack:
 name: zip reconstructs a record from materialized entries
 confidence: low
 code: |
-  &collections
+  &:collections
   | ("name", "Ada") ("role", "admin") |<
     !collections:zip
 output:
@@ -127,7 +127,7 @@ stack:
 name: record sequence access and zip round-trip insertion order
 confidence: low
 code: |
-  &collections
+  &:collections
   #(first: 1, second: 2, third: 3) ->source
   source^ !collections:zip ->result
   result^
@@ -140,7 +140,7 @@ stack:
 name: zip accepts every legal record key type
 confidence: low
 code: |
-  &collections
+  &:collections
   | ((1, 2), "point") (.false, "boolean") (.null, "null") |<
     !collections:zip
 output:
@@ -149,12 +149,12 @@ stack:
       ? {tuple: [1, 2]}
       : point
       false: boolean
-      "null": "null"
+      null: "null"
 ---
 name: zip accepts an empty array
 confidence: low
 code: |
-  &collections
+  &:collections
   | |< !collections:zip
 output:
 stack:
@@ -163,7 +163,7 @@ stack:
 name: zip rejects duplicate keys atomically
 confidence: low
 code: |
-  &collections
+  &:collections
   99 | ("name", "Ada") ("name", "Grace") |< ->pairs
   pairs !collections:zip
 output:
@@ -176,8 +176,8 @@ stack:
 name: zip requires each element to be a tuple
 confidence: low
 code: |
-  &collections
-  99 | ["name", "Ada"] |< ->pairs
+  &:collections
+  99 | | "name" "Ada" |< |< ->pairs
   pairs !collections:zip
 output:
 error: type-error
@@ -188,7 +188,7 @@ stack:
 name: zip requires exactly two tuple elements
 confidence: low
 code: |
-  &collections
+  &:collections
   99 | ("name") ("role", "admin", .true) |< ->pairs
   pairs !collections:zip
 output:
@@ -201,7 +201,7 @@ stack:
 name: zip preserves values without conversion
 confidence: low
 code: |
-  &collections
+  &:collections
   | ("number", 42) ("truth", .true) ("empty", .null) |<
     !collections:zip
 output:
@@ -214,7 +214,7 @@ stack:
 name: zip does not accept a tuple as its outer input
 confidence: low
 code: |
-  &collections
+  &:collections
   (("name", "Ada"), ("role", "admin")) !collections:zip
 output:
 error: type-error

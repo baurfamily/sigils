@@ -217,6 +217,8 @@ inspection and shared-stack repetition.
 | `min` | numeric collection → number or null when empty |
 | `max` | numeric collection → number or null when empty |
 | `range` | start, end → half-open numeric array |
+| `tuples` | array → fixed-width tuple array; `size` defaults to 2 |
+| `zip` | array of two-element `(key, value)` tuples → record |
 | `map%transform<1>1` | collection → transformed collection |
 | `filter%predicate<1>1` | collection → matching collection |
 | `first%predicate<1>1` | collection → first matching value, or null |
@@ -225,6 +227,9 @@ inspection and shared-stack repetition.
 
 ```sigils
 | 1 2 3 4 |< !collections:map%{<1 2 * }>1
+| "name" "Ada" "role" "admin" |<
+  !collections:tuples
+  !collections:zip
 ```
 
 ## `math`

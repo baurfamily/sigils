@@ -119,7 +119,7 @@ import Testing
     #expect(second.contains("/tasks"))
     #expect(second.contains("/runes"))
     #expect(second.contains("/source <name>"))
-    #expect(second.contains("> 1 2 +"))
+    #expect(second.contains("> /help"))
     let third = try run(input: Data("""
     42 ->answer
     /bindings
@@ -137,6 +137,7 @@ import Testing
     /rune console
     /exports console
     /exports net
+    /exports net:tcp
     /source console:print
     \u{4}
     """.replacingOccurrences(of: "\n", with: "\r").utf8))
@@ -152,6 +153,7 @@ import Testing
     #expect(introspection.contains("print"))
     #expect(introspection.contains("function"))
     #expect(introspection.contains("tcp"))
+    #expect(introspection.contains("connect"))
     #expect(introspection.contains("{:print<1"))
 }
 

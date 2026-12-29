@@ -63,6 +63,8 @@ public struct FunctionValue: Hashable, Sendable {
         case httpRequest
         case tcpListen
         case tcpConnect
+        case collectionTuples
+        case collectionZip
     }
 
     public var signature: String {

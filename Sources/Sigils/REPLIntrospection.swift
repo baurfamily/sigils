@@ -46,9 +46,15 @@ public extension Interpreter {
     }
 
     func moduleInfo(named name: String) -> REPLModuleInfo? {
-        guard let module = variables[name].flatMap(moduleValue) else { return nil }
+        let segments = name.split(separator: ":").map(String.init)
+        guard let rootName = segments.first,
+              var module = variables[rootName].flatMap(moduleValue) else { return nil }
+        for segment in segments.dropFirst() {
+            guard let child = module.table[segment].flatMap(moduleValue) else { return nil }
+            module = child
+        }
         let listing = availableModules().first {
-            $0.name == name && $0.name == module.name
+            $0.name == rootName
         }
         return REPLModuleInfo(
             name: name,

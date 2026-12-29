@@ -954,6 +954,12 @@ fileprivate struct Parser: Sendable {
     private static let bytesDecodeUTF8Identity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C043"
     )!
+    private static let collectionTuplesIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C070"
+    )!
+    private static let collectionZipIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C071"
+    )!
     private static let delayIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
     )!
@@ -4250,6 +4256,27 @@ fileprivate struct Parser: Sendable {
         }
         for root in roots {
             if let module = try loadLibrary(at: root.appendingPathComponent(name)) {
+                if name == "collections", case .module(let loaded) = module {
+                    var table = loaded.table
+                    table["tuples"] = .function(nativeFunction(
+                        named: "tuples", kind: .collectionTuples,
+                        outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "size", typeName: "integer", type: .integer,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .number(2), converter: nil,
+                                recovery: nil
+                            )
+                        ]
+                    ))
+                    table["zip"] = .function(nativeFunction(
+                        named: "zip", kind: .collectionZip, outputs: .fixed(1)
+                    ))
+                    return .module(ModuleValue(
+                        identity: loaded.identity, name: loaded.name, table: table
+                    ))
+                }
                 return module
             }
         }
@@ -4276,6 +4303,8 @@ fileprivate struct Parser: Sendable {
         case .httpRequest: Self.httpRequestIdentity
         case .tcpListen: Self.tcpListenIdentity
         case .tcpConnect: Self.tcpConnectIdentity
+        case .collectionTuples: Self.collectionTuplesIdentity
+        case .collectionZip: Self.collectionZipIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -7574,6 +7603,53 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.popLast()
             stack.append(.string(text))
+        case .collectionTuples:
+            guard let input = stack.last, case .array(let values) = input else {
+                throw error("collections:tuples requires an array", code: .typeError)
+            }
+            guard case .number(let sizeValue) = function.captured["size"],
+                  let size = Int(exactly: sizeValue), size > 0 else {
+                throw error(
+                    "collections:tuples requires a positive integer size",
+                    code: .argumentError
+                )
+            }
+            guard values.count % size == 0 else {
+                throw error(
+                    "collections:tuples requires an array length divisible by size",
+                    code: .argumentError
+                )
+            }
+            var tuples: [Value] = []
+            for start in stride(from: 0, to: values.count, by: size) {
+                tuples.append(.tuple(Array(values[start..<(start + size)])))
+            }
+            _ = stack.popLast()
+            stack.append(.array(tuples))
+        case .collectionZip:
+            guard let input = stack.last, case .array(let entries) = input else {
+                throw error("collections:zip requires an array", code: .typeError)
+            }
+            var fields: [Value: Value] = [:]
+            var ordered: [(key: Value, value: Value)] = []
+            for entry in entries {
+                guard case .tuple(let pair) = entry, pair.count == 2 else {
+                    throw error(
+                        "collections:zip requires two-element tuple entries",
+                        code: .typeError
+                    )
+                }
+                guard fields[pair[0]] == nil else {
+                    throw error(
+                        "collections:zip received duplicate key \(pair[0].description)",
+                        code: .argumentError
+                    )
+                }
+                fields[pair[0]] = pair[1]
+                ordered.append((pair[0], pair[1]))
+            }
+            _ = stack.popLast()
+            stack.append(.record(RecordValue(fields: fields, entries: ordered)))
         case .regexIsMatch:
             let (source, regex) = try regexOperands()
             let expression = try compiledRegex(regex)
@@ -7961,6 +8037,8 @@ fileprivate struct Parser: Sendable {
         if identity == Self.bytesToArrayIdentity { return .bytesToArray }
         if identity == Self.bytesEncodeUTF8Identity { return .bytesEncodeUTF8 }
         if identity == Self.bytesDecodeUTF8Identity { return .bytesDecodeUTF8 }
+        if identity == Self.collectionTuplesIdentity { return .collectionTuples }
+        if identity == Self.collectionZipIdentity { return .collectionZip }
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }

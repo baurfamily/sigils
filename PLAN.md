@@ -218,6 +218,18 @@ interoperability.
   temporary handle, while bound handles preserve position and shared lifetime.
 - Keep standard-stream behavior separate from general output redirection.
 - Revisit rescue/cancellation if asynchronous operations are introduced.
+- Revisit file and standard-stream reads after the HTTP milestone and consider
+  making their handles use the same task-producing model as network reads.
+- Add a structured logging rune with request/error-oriented fields and output
+  destinations suitable for application servers.
+- Add explicit environment-variable inspection and lookup without making the
+  process environment part of ordinary lexical scope.
+- Let Studio's debug console follow environment-controlled verbosity rather
+  than unconditional diagnostic output.
+- Define in-language reflection that exposes useful `/runes`, `/exports`,
+  `/bindings`, and task inspection capabilities.
+- Support a leading `#!` shebang on file sources and imported rune files while
+  preserving source line locations and rejecting shebangs elsewhere.
 
 ## Runtime and tooling
 

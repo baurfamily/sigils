@@ -1,0 +1,44 @@
+# Proposed generic string normalization.
+#
+# trim is expressible with existing regex functionality and is therefore
+# specified as an exported strings-rune implementation, not a new native Swift
+# primitive. lowercase requires Unicode case mapping and is a small
+# Swift-backed export from the strings rune.
+#
+# The first trim slice removes leading and trailing whitespace. Side-specific
+# and explicit-character trimming are deliberately deferred until a value
+# model for enum-like options is established. lowercase applies Unicode
+# lowercase mapping. Neither operation changes interior whitespace.
+---
+name: strings trim can remove surrounding whitespace
+confidence: low
+code: |
+  &:strings
+  "  value  " !strings:trim
+output:
+stack: ["value"]
+---
+name: strings trim leaves interior whitespace unchanged
+confidence: low
+code: |
+  &:strings
+  "  one  two  " !strings:trim
+output:
+stack: ["one  two"]
+---
+name: strings lowercase uses Unicode mapping
+confidence: low
+code: |
+  &:strings
+  "X-TRACE Ä" !strings:lowercase
+output:
+stack: ["x-trace ä"]
+---
+name: normalization operations require strings and preserve invalid inputs
+confidence: low
+code: |
+  &:strings
+  42 !strings:trim
+output:
+error: type-error
+stack: [42]

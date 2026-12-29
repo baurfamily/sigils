@@ -1,0 +1,224 @@
+# Proposed collection zip operation for constructing records.
+#
+# Bare record sequence access materializes insertion-ordered entries:
+#
+#   #(name: "Ada", role: "admin")^
+#
+# produces:
+#
+#   | ("name", "Ada") ("role", "admin") |<
+#
+# collections:zip is the inverse operation. It consumes one array and produces
+# one record whose entries come from the array's ordered two-element tuples.
+# The first tuple element may be any legal record key. The second becomes the
+# associated value.
+#
+#   | ("name", "Ada") ("role", "admin") |<
+#     !collections:zip
+#
+# produces:
+#
+#   #(name: "Ada", role: "admin")
+#
+# zip is intentionally distinct from `^`: `^` preserves a record's insertion
+# order while materializing a sequence, and zip consumes that sequence to
+# reconstruct ordinary record data. zip validates the complete input before
+# publishing a record or consuming anything. Duplicate keys are rejected rather
+# than choosing first/last-wins behavior.
+#
+# A flat array can be made tuple-shaped explicitly:
+#
+#   | "name" "Ada" "role" "admin" |<
+#     !collections:tuples#(size: 2)
+#     !collections:zip
+#
+# collections:tuples groups an array into fixed-width tuples and never emits a
+# short final tuple. size defaults to 2 and must otherwise be a positive integer;
+# a non-divisible input length is an argument error. zip does not implicitly
+# invoke tuples; the two structural operations remain visible at the call site.
+#
+# An empty array produces an empty record. Array elements must be two-element
+# tuples; ordinary two-element arrays and malformed tuples are type errors.
+---
+name: tuples groups a flat array into fixed-width tuples
+confidence: low
+code: |
+  &collections
+  | "name" "Ada" "role" "admin" |<
+    !collections:tuples#(size: 2)
+output:
+stack:
+  - - {tuple: ["name", "Ada"]}
+    - {tuple: ["role", "admin"]}
+---
+name: tuples composes with zip for record construction
+confidence: low
+code: |
+  &collections
+  | "name" "Ada" "role" "admin" |<
+    !collections:tuples#(size: 2)
+    !collections:zip
+output:
+stack:
+  - {record: {name: Ada, role: admin}}
+---
+name: tuples defaults to pairs
+confidence: low
+code: |
+  &collections
+  | "name" "Ada" "role" "admin" |<
+    !collections:tuples
+    !collections:zip
+output:
+stack:
+  - {record: {name: Ada, role: admin}}
+---
+name: tuples accepts an empty array
+confidence: low
+code: |
+  &collections
+  | |< !collections:tuples#(size: 3)
+output:
+stack: [[]]
+---
+name: tuples requires a positive integer size
+confidence: low
+code: |
+  &collections
+  | 1 2 |< !collections:tuples#(size: 0)
+output:
+error: argument-error
+stack:
+  - [1, 2]
+---
+name: tuples rejects a short final tuple atomically
+confidence: low
+code: |
+  &collections
+  99 | 1 2 3 |< ->values
+  values !collections:tuples#(size: 2)
+output:
+error: argument-error
+stack:
+  - 99
+  - [1, 2, 3]
+---
+name: tuples preserves value types and order
+confidence: low
+code: |
+  &collections
+  | "a" 1 .true "b" 2 .false |<
+    !collections:tuples#(size: 3)
+output:
+stack:
+  - - {tuple: ["a", 1, true]}
+    - {tuple: ["b", 2, false]}
+---
+name: zip reconstructs a record from materialized entries
+confidence: low
+code: |
+  &collections
+  | ("name", "Ada") ("role", "admin") |<
+    !collections:zip
+output:
+stack:
+  - {record: {name: Ada, role: admin}}
+---
+name: record sequence access and zip round-trip insertion order
+confidence: low
+code: |
+  &collections
+  #(first: 1, second: 2, third: 3) ->source
+  source^ !collections:zip ->result
+  result^
+output:
+stack:
+  - - {tuple: ["first", 1]}
+    - {tuple: ["second", 2]}
+    - {tuple: ["third", 3]}
+---
+name: zip accepts every legal record key type
+confidence: low
+code: |
+  &collections
+  | ((1, 2), "point") (.false, "boolean") (.null, "null") |<
+    !collections:zip
+output:
+stack:
+  - record:
+      ? {tuple: [1, 2]}
+      : point
+      false: boolean
+      "null": "null"
+---
+name: zip accepts an empty array
+confidence: low
+code: |
+  &collections
+  | |< !collections:zip
+output:
+stack:
+  - {record: {}}
+---
+name: zip rejects duplicate keys atomically
+confidence: low
+code: |
+  &collections
+  99 | ("name", "Ada") ("name", "Grace") |< ->pairs
+  pairs !collections:zip
+output:
+error: argument-error
+stack:
+  - 99
+  - - {tuple: ["name", "Ada"]}
+    - {tuple: ["name", "Grace"]}
+---
+name: zip requires each element to be a tuple
+confidence: low
+code: |
+  &collections
+  99 | ["name", "Ada"] |< ->pairs
+  pairs !collections:zip
+output:
+error: type-error
+stack:
+  - 99
+  - [["name", "Ada"]]
+---
+name: zip requires exactly two tuple elements
+confidence: low
+code: |
+  &collections
+  99 | ("name") ("role", "admin", .true) |< ->pairs
+  pairs !collections:zip
+output:
+error: type-error
+stack:
+  - 99
+  - - {tuple: ["name"]}
+    - {tuple: ["role", "admin", true]}
+---
+name: zip preserves values without conversion
+confidence: low
+code: |
+  &collections
+  | ("number", 42) ("truth", .true) ("empty", .null) |<
+    !collections:zip
+output:
+stack:
+  - record:
+      number: 42
+      truth: true
+      empty: null
+---
+name: zip does not accept a tuple as its outer input
+confidence: low
+code: |
+  &collections
+  (("name", "Ada"), ("role", "admin")) !collections:zip
+output:
+error: type-error
+stack:
+  - tuple:
+      - {tuple: ["name", "Ada"]}
+      - {tuple: ["role", "admin"]}

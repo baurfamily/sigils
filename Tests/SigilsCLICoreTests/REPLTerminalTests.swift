@@ -117,7 +117,7 @@ import Testing
     #expect(second.contains("/save <name>"))
     #expect(second.contains("/bindings"))
     #expect(second.contains("/tasks"))
-    #expect(second.contains("/modules"))
+    #expect(second.contains("/runes"))
     #expect(second.contains("/source <name>"))
     #expect(second.contains("> 1 2 +"))
     let third = try run(input: Data("""
@@ -133,13 +133,18 @@ import Testing
     #expect(!third.contains("Unable to autosave REPL session"))
 
     let introspection = try run(input: Data("""
-    /modules system
-    /module console
+    /runes system
+    /rune console
     /exports console
     /source console:print
     \u{4}
     """.replacingOccurrences(of: "\n", with: "\r").utf8))
     #expect(introspection.contains("system"))
+    #expect(introspection.contains("bytes"))
+    #expect(introspection.contains("http"))
+    #expect(introspection.contains("numbers"))
+    #expect(introspection.contains("regex"))
+    #expect(introspection.contains("time"))
     #expect(introspection.contains("console"))
     #expect(introspection.contains("console  (system)"))
     #expect(introspection.contains("print"))

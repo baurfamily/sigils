@@ -448,7 +448,7 @@ func formatModuleListings(
     interpreter: inout Interpreter
 ) -> String {
     let selected = listings.filter { scope == nil || $0.origin == scope }
-    guard !selected.isEmpty else { return "(no modules)" }
+    guard !selected.isEmpty else { return "(no runes)" }
     return renderConsoleTable(
         headers: ["origin", "name"], rows: selected.map { [$0.origin, $0.name] },
         interpreter: &interpreter
@@ -461,13 +461,13 @@ func inspectModule(
     if interpreter.moduleInfo(named: name) == nil {
         let available = interpreter.availableModules().filter { $0.name == name }
         let listing = available.first { $0.origin == "system" } ?? available.first
-        guard let listing else { return "Module \(name) is not available." }
+        guard let listing else { return "Rune \(name) is not available." }
         let command = listing.origin == "system" ? "&:\(name)" : "&\(name)"
         let result = interpreter.evaluate(command)
         if let error = result.error { return error.description }
     }
     guard let info = interpreter.moduleInfo(named: name) else {
-        return "Module \(name) is unavailable."
+        return "Rune \(name) is unavailable."
     }
     if !exports {
         return [

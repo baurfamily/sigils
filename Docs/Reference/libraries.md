@@ -108,6 +108,35 @@ Bytes are a distinct runtime value and display as bounded lowercase hexadecimal:
 <bytes 7: 68 c3 a9 f0 9f 98 80>
 ```
 
+## `net`
+
+The `net` rune groups transport-specific sub-runes. The first supported
+sub-rune is `tcp`.
+
+| Export | Contract |
+| --- | --- |
+| `tcp:connect` | host and port options → lazy task producing a connected stream |
+| `tcp:listen` | host and port options → TCP listener handle |
+| listener `accept` | listener → lazy task producing the next connected stream |
+| listener `each` | listener + callback → callback for every accepted stream |
+
+```sigils
+&:net
+
+!net:tcp:listen#(host: "127.0.0.1", port: 8080) ->listener
+listener !accept ->accepted
+accepted ! ->stream
+
+stream !readBytes#(max: 4096)
+stream !close
+listener !-
+```
+
+Streams and listeners expose nested `local` and `remote` endpoint records where
+applicable. Streams support text and byte I/O through `read`, `readBytes`,
+`readExactlyBytes`, `write`, and `close`. `write` accepts either a string or
+bytes.
+
 ## `http`
 
 | Export | Contract |

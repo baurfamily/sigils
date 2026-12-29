@@ -61,6 +61,8 @@ public struct FunctionValue: Hashable, Sendable {
         case interval
         case httpGet
         case httpRequest
+        case tcpListen
+        case tcpConnect
     }
 
     public var signature: String {
@@ -144,6 +146,7 @@ internal struct FunctionContext: Sendable {
     var standardIO = StandardIOState()
     var pendingTasks: [TaskValue] = []
     var pendingTimers: [TimerValue] = []
+    var pendingTCPListeners: [TCPListenerValue] = []
     var taskScopeOwner: [Int: UUID] = [:]
     var taskCaptureScopes: Set<Int> = []
     var interactivePrelude = true
@@ -163,6 +166,7 @@ internal struct FunctionContext: Sendable {
         var scopeQueue = [0]
         var values = stack + Array(loadedModules.values)
             + pendingTasks.map(Value.task) + pendingTimers.map(Value.timer)
+            + pendingTCPListeners.map(Value.tcpListener)
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
         var tasks: Set<UUID> = []
@@ -219,6 +223,8 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: task.references())
                 case .timer(let timer):
                     values.append(contentsOf: timer.references())
+                case .tcpListener(let listener):
+                    values.append(contentsOf: listener.references())
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)
                     if reachable.insert(function.parentScope).inserted {

@@ -21,7 +21,7 @@ public struct REPLModuleInfo: Hashable, Sendable {
 
 public extension Interpreter {
     func availableModules() -> [REPLModuleListing] {
-        var listings = ["bytes", "http", "numbers", "regex", "time"].map {
+        var listings = ["bytes", "http", "net", "numbers", "regex", "time"].map {
             REPLModuleListing(name: $0, origin: "system", location: "native")
         }
         var seen = Set(listings.map(\.name))

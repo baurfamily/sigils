@@ -136,12 +136,14 @@ import Testing
     /runes system
     /rune console
     /exports console
+    /exports net
     /source console:print
     \u{4}
     """.replacingOccurrences(of: "\n", with: "\r").utf8))
     #expect(introspection.contains("system"))
     #expect(introspection.contains("bytes"))
     #expect(introspection.contains("http"))
+    #expect(introspection.contains("net"))
     #expect(introspection.contains("numbers"))
     #expect(introspection.contains("regex"))
     #expect(introspection.contains("time"))
@@ -149,6 +151,7 @@ import Testing
     #expect(introspection.contains("console  (system)"))
     #expect(introspection.contains("print"))
     #expect(introspection.contains("function"))
+    #expect(introspection.contains("tcp"))
     #expect(introspection.contains("{:print<1"))
 }
 

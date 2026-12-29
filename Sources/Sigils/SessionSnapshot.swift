@@ -185,7 +185,8 @@ internal enum SessionSnapshotCodec {
             structs: inout Set<UUID>, errors: inout Set<UUID>
         ) -> Bool {
             switch value {
-            case .resource, .fileHandle, .stdioHandle, .task, .timer:
+            case .resource, .fileHandle, .stdioHandle, .task, .timer,
+                 .tcpListener, .tcpStream:
                 return false
             case .array(let values), .tuple(let values):
                 return values.allSatisfy {
@@ -424,7 +425,8 @@ internal enum SessionSnapshotCodec {
                 ]
             case .error(let error):
                 return ["type": "error", "error": try encodeError(error)]
-            case .resource, .fileHandle, .stdioHandle, .task, .timer:
+            case .resource, .fileHandle, .stdioHandle, .task, .timer,
+                 .tcpListener, .tcpStream:
                 throw SessionSnapshotError.unsupportedValue(
                     "Session state contains a non-serializable resource, task, or I/O handle"
                 )

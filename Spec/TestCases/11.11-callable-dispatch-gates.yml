@@ -12,13 +12,10 @@
 #   ?@0.field: /regex/        input-field regex match
 #   option: value             exact attached-option equality
 #   option: /regex/           attached-option regex match
-#   ?@1 ?#Shape               input shape/type conformance
+#   [?@1 ?#Shape]             input shape/type conformance
 #   [boolean expression]      a boolean condition
 #
-# Direct `value ?# Shape` is already a conformance concept, but ordinary
-# bracketed expressions do not yet accept it as an operator. The gate parser
-# recognizes the direct conformance criterion above without changing the
-# general bracket-expression grammar.
+# Conformance uses the ordinary bracketed-expression predicate.
 #
 # `?@` explicitly peeks an immutable snapshot of the callable's private input
 # frame. `@` remains a consuming selector and has no special meaning in gates.
@@ -143,7 +140,7 @@ confidence: low
 code: |
   #<(name:string, role:string, active:boolean) ->Employee
   {respond<2
-    #/ ?@1 ?#Employee, [?@0 >= 200], [?@0 < 300] /
+    #/ [?@1 ?#Employee], [?@0 >= 200], [?@0 < 300] /
     "employee"
   }>1
   #(name: "Ada", role: "engineer", active: .true) 200 !respond
@@ -205,7 +202,7 @@ commentary: |
 code: |
   #<(path:string) ->Route
   {route<1
-    #/ ?@0 ?#Route, ?@0.path:/^\/known$/ /
+    #/ [?@0 ?#Route], ?@0.path:/^\/known$/ /
     "known"
   }>1
   {route<1

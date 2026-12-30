@@ -13,6 +13,17 @@ code: |
 output:
 stack: [true]
 ---
+name: conformance can be used inside a bracketed expression
+confidence: low
+commentary: |
+  Previously `?#` only operated as a stack instruction. It is also an ordinary
+  binary predicate in bracketed expressions.
+code: |
+  [1 ?#string]
+  ["value" ?#string]
+output:
+stack: [false, true]
+---
 name: record can conform to multiple independent shapes
 confidence: low
 code: |

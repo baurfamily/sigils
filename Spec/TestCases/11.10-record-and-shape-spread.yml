@@ -118,6 +118,13 @@ stack:
       value: 42
       note: ready
 ---
+name: duplicate explicit shape fields remain syntax errors
+confidence: medium
+code: |
+  #<(value:string, value:integer)
+error: syntax-error
+stack: []
+---
 name: later shape spreads replace earlier fields
 confidence: medium
 code: |
@@ -129,6 +136,58 @@ output:
 stack:
   - record:
       value: 42
+---
+name: spread shape fields retain their defining policy scope
+confidence: medium
+files:
+  fields.rune: |
+    "first" ->fallback
+    #<(value:string~{
+      :fallback
+    }) ->:BaseFields
+code: |
+  &fields
+  #<(...fields:BaseFields, count:integer) ->CombinedFields
+  "later" ->fallback
+  #(count: 1) !CombinedFields
+output:
+stack:
+  - record:
+      value: first
+      count: 1
+---
+name: spread shape policies retain scope when attached to a struct
+confidence: medium
+files:
+  fields.rune: |
+    "first" ->fallback
+    #<(value:string~{
+      :fallback
+    }) ->:BaseFields
+code: |
+  &fields
+  #<(...fields:BaseFields, count:integer) ->CombinedFields
+  {#Combined<CombinedFields}
+  Combined#(count: 1)
+output:
+stack:
+  - "struct:Combined": {value: first, count: 1}
+---
+name: spread shape policies retain scope when attached to options
+confidence: medium
+files:
+  fields.rune: |
+    "first" ->fallback
+    #<(value:string~{
+      :fallback
+    }) ->:BaseFields
+code: |
+  &fields
+  #<(...fields:BaseFields, count:integer) ->CombinedFields
+  {:combine#CombinedFields<0 value count }>2
+  !combine#(count: 1)
+output:
+stack: [first, 1]
 ---
 name: shape spread source must be a shape
 confidence: medium

@@ -138,6 +138,30 @@ optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
 
+Records and shapes can be composed with spread entries:
+
+```sigils
+#(method: "GET", path: "/orders") ->baseRequest
+#(...baseRequest, path: "/archive")
+
+#<(method:string, path:string) ->RouteFields
+#<(...RouteFields, authenticated:boolean) ->AuthenticatedRouteFields
+```
+
+Spread entries are comma-separated and compose from left to right. A later
+spread or explicit entry replaces an earlier field with the same name. The
+source remains unchanged. Record spread accepts ordinary records and struct
+values; spreading a struct copies its stored fields into an ordinary record and
+does not retain its type identity or methods. Shape spread accepts shape values,
+including qualified module exports.
+
+Explicit duplicate keys written twice in one record literal remain errors.
+An override introduced by spread is allowed:
+
+```sigils
+#(...baseRequest, path: "/archive")
+```
+
 Shape field types use the same primitive type and named-struct references as
 other contracts. A shape itself is not a field type, so a nested record is
 declared `remote:` (for any value) unless it has a named struct contract.

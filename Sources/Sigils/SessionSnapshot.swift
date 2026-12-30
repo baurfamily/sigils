@@ -522,6 +522,8 @@ internal enum SessionSnapshotCodec {
                     as Any? ?? NSNull(),
                 "converter": field.converter.map(encodeBody) as Any? ?? NSNull(),
                 "recovery": field.recovery.map(encodeBody) as Any? ?? NSNull(),
+                "captured": try encodeBindings(field.captured),
+                "parentScope": field.parentScope,
             ]
         }
 
@@ -535,6 +537,8 @@ internal enum SessionSnapshotCodec {
                     as Any? ?? NSNull(),
                 "converter": field.converter.map(encodeBody) as Any? ?? NSNull(),
                 "recovery": field.recovery.map(encodeBody) as Any? ?? NSNull(),
+                "captured": try encodeBindings(field.captured),
+                "parentScope": field.parentScope,
             ]
         }
 
@@ -549,6 +553,8 @@ internal enum SessionSnapshotCodec {
                     as Any? ?? NSNull(),
                 "converter": option.converter.map(encodeBody) as Any? ?? NSNull(),
                 "recovery": option.recovery.map(encodeBody) as Any? ?? NSNull(),
+                "captured": try encodeBindings(option.captured),
+                "parentScope": option.parentScope,
             ]
         }
 
@@ -732,7 +738,11 @@ internal enum SessionSnapshotCodec {
                       let captured = try? decodeBindings(object["captured"]),
                       let parentScope = object["parentScope"] as? Int else { break }
                 return .shape(ShapeValue(
-                    fields: try fields.map(decodeShapeField),
+                    fields: try fields.map {
+                        try decodeShapeField(
+                            $0, captured: captured, parentScope: parentScope
+                        )
+                    },
                     captured: captured, parentScope: parentScope
                 ))
             case "fenceTemplate":
@@ -798,6 +808,7 @@ internal enum SessionSnapshotCodec {
                   let parentScope = object["parentScope"] as? Int else {
                 throw SessionSnapshotError.invalidSnapshot("Session function is invalid")
             }
+            let captured = try decodeBindings(object["captured"])
             let function = FunctionValue(
                 identity: identity,
                 name: object["name"] as? String,
@@ -806,11 +817,13 @@ internal enum SessionSnapshotCodec {
                 inputs: try decodeFunctionInputs(object["inputs"]),
                 copiesInputs: copiesInputs,
                 outputs: try decodeFunctionOutputs(object["outputs"]),
-                options: try decodeOptions(object["options"]),
+                options: try decodeOptions(
+                    object["options"], captured: captured, parentScope: parentScope
+                ),
                 optionsPrepared: optionsPrepared,
                 callback: try decodeCallback(object["callback"]),
                 body: try decodeBody(body),
-                captured: try decodeBindings(object["captured"]),
+                captured: captured,
                 parentScope: parentScope
             )
             decodedFunctions[id] = function
@@ -861,12 +874,22 @@ internal enum SessionSnapshotCodec {
                     }
                     return StructMethod(
                         function: function,
-                        options: try decodeOptions(entry["options"])
+                        options: try decodeOptions(
+                            entry["options"],
+                            captured: function.captured,
+                            parentScope: function.parentScope
+                        )
                     )
                 }
             }
             let definition = StructDefinition(
-                identity: identity, name: name, fields: try fields.map(decodeStructField),
+                identity: identity, name: name, fields: try fields.map {
+                    try decodeStructField(
+                        $0,
+                        captured: try decodeBindings(object["captured"]),
+                        parentScope: parentScope
+                    )
+                },
                 seed: try decodeBody(seed), methods: methods,
                 captured: try decodeBindings(object["captured"]), parentScope: parentScope
             )
@@ -934,15 +957,27 @@ internal enum SessionSnapshotCodec {
             )
         }
 
-        private func decodeOptions(_ object: Any?) throws -> [StructOption]? {
+        private func decodeOptions(
+            _ object: Any?,
+            captured fallbackCaptured: [String: Value] = [:],
+            parentScope fallbackParentScope: Int = 0
+        ) throws -> [StructOption]? {
             guard !(object is NSNull) else { return nil }
             guard let options = object as? [[String: Any]] else {
                 throw SessionSnapshotError.invalidSnapshot("Session options are invalid")
             }
-            return try options.map(decodeOption)
+            return try options.map {
+                try decodeOption(
+                    $0, captured: fallbackCaptured, parentScope: fallbackParentScope
+                )
+            }
         }
 
-        private func decodeOption(_ object: [String: Any]) throws -> StructOption {
+        private func decodeOption(
+            _ object: [String: Any],
+            captured fallbackCaptured: [String: Value] = [:],
+            parentScope fallbackParentScope: Int = 0
+        ) throws -> StructOption {
             guard let name = object["name"] as? String,
                   let typeName = object["typeName"] as? String,
                   let optional = object["optional"] as? Bool else {
@@ -955,26 +990,39 @@ internal enum SessionSnapshotCodec {
                 defaultValue: try decodeOptionalBody(object["defaultValue"]),
                 literalDefault: try decodeOptionalValue(object["literalDefault"]),
                 converter: try decodeOptionalBody(object["converter"]),
-                recovery: try decodeOptionalBody(object["recovery"])
+                recovery: try decodeOptionalBody(object["recovery"]),
+                captured: (try? decodeBindings(object["captured"])) ?? fallbackCaptured,
+                parentScope: object["parentScope"] as? Int ?? fallbackParentScope
             )
         }
 
-        private func decodeShapeField(_ object: [String: Any]) throws -> ShapeField {
+        private func decodeShapeField(
+            _ object: [String: Any],
+            captured fallbackCaptured: [String: Value] = [:],
+            parentScope fallbackParentScope: Int = 0
+        ) throws -> ShapeField {
             guard let name = object["name"] as? String,
                   let type = object["type"] as? [String: Any],
                   let optional = object["optional"] as? Bool else {
                 throw SessionSnapshotError.invalidSnapshot("Session shape field is invalid")
             }
+            let captured = (try? decodeBindings(object["captured"])) ?? fallbackCaptured
+            let parentScope = object["parentScope"] as? Int ?? fallbackParentScope
             return ShapeField(
                 name: name, type: try decodeLanguageType(type), optional: optional,
                 defaultValue: try decodeOptionalBody(object["defaultValue"]),
                 literalDefault: try decodeOptionalValue(object["literalDefault"]),
                 converter: try decodeOptionalBody(object["converter"]),
-                recovery: try decodeOptionalBody(object["recovery"])
+                recovery: try decodeOptionalBody(object["recovery"]),
+                captured: captured, parentScope: parentScope
             )
         }
 
-        private func decodeStructField(_ object: [String: Any]) throws -> StructField {
+        private func decodeStructField(
+            _ object: [String: Any],
+            captured fallbackCaptured: [String: Value] = [:],
+            parentScope fallbackParentScope: Int = 0
+        ) throws -> StructField {
             guard let name = object["name"] as? String,
                   let type = object["type"] as? [String: Any],
                   let optional = object["optional"] as? Bool else {
@@ -985,7 +1033,9 @@ internal enum SessionSnapshotCodec {
                 defaultValue: try decodeOptionalBody(object["defaultValue"]),
                 literalDefault: try decodeOptionalValue(object["literalDefault"]),
                 converter: try decodeOptionalBody(object["converter"]),
-                recovery: try decodeOptionalBody(object["recovery"])
+                recovery: try decodeOptionalBody(object["recovery"]),
+                captured: (try? decodeBindings(object["captured"])) ?? fallbackCaptured,
+                parentScope: object["parentScope"] as? Int ?? fallbackParentScope
             )
         }
 

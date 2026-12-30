@@ -5206,13 +5206,53 @@ fileprivate struct Parser: Sendable {
             throw error("A shape requires an attached #<(")
         }
         position += 3
-        let fields = try contractFields(strictTypes: true).map {
-            ShapeField(
-                name: $0.name, type: $0.type ?? .any, optional: $0.optional,
-                defaultValue: $0.defaultValue, literalDefault: $0.literalDefault,
-                converter: $0.converter, recovery: $0.recovery
-            )
+        var fields: [ShapeField] = []
+        var explicitFields: Set<String> = []
+        skipWhitespace()
+        while position < characters.count, characters[position] != ")" {
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "." }) {
+                position += 3
+                let source = try evaluateExpression(
+                    expressionOperand(depth: depth + 1)
+                )
+                guard case .shape(let shape) = source else {
+                    throw error("Shape spread requires a shape", code: .typeError)
+                }
+                for field in shape.fields {
+                    fields.removeAll { $0.name == field.name }
+                    fields.append(field)
+                }
+            } else {
+                let option = try contractField(strictTypes: true, existing: [])
+                guard explicitFields.insert(option.name).inserted else {
+                    throw error("Duplicate struct field \(option.name)")
+                }
+                let field = ShapeField(
+                    name: option.name, type: option.type ?? .any,
+                    optional: option.optional, defaultValue: option.defaultValue,
+                    literalDefault: option.literalDefault, converter: option.converter,
+                    recovery: option.recovery, captured: variables,
+                    parentScope: scopeID
+                )
+                fields.removeAll { $0.name == field.name }
+                fields.append(field)
+            }
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" { break }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Contract fields must be separated by commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing contract comma requires a field")
+            }
         }
+        guard position < characters.count, characters[position] == ")" else {
+            throw error("Unterminated contract")
+        }
+        position += 1
         return ShapeValue(fields: fields, captured: variables, parentScope: scopeID)
     }
 
@@ -5225,13 +5265,34 @@ fileprivate struct Parser: Sendable {
         }
         position += 1
         skipWhitespace()
-        var fields: [ParsedRecordField] = []
+        var entries: [ParsedRecordEntry] = []
         if position < characters.count, characters[position] == ")" {
             position += 1
-            return .record(fields, start)
+            return .record(entries, start)
         }
         while true {
             guard position < characters.count else { throw error("Unterminated record") }
+            if position + 2 < characters.count,
+               characters[position...position + 2].allSatisfy({ $0 == "." }) {
+                let spreadStart = position
+                position += 3
+                let source = try expressionOperand(depth: depth + 1)
+                entries.append(.spread(source, spreadStart))
+                skipWhitespace()
+                if position < characters.count, characters[position] == ")" {
+                    position += 1
+                    return .record(entries, start)
+                }
+                guard position < characters.count, characters[position] == "," else {
+                    throw error("Record fields must be separated by commas")
+                }
+                position += 1
+                skipWhitespace()
+                guard position < characters.count, characters[position] != ")" else {
+                    throw error("A trailing record comma requires a field")
+                }
+                continue
+            }
             let key: ParsedExpression
             let fieldValue: ParsedExpression
             if isIdentifierStart(characters[position]) {
@@ -5254,11 +5315,11 @@ fileprivate struct Parser: Sendable {
                 position += 1
                 fieldValue = try expressionOperand(depth: depth + 1)
             }
-            fields.append(ParsedRecordField(key: key, value: fieldValue))
+            entries.append(.field(ParsedRecordField(key: key, value: fieldValue)))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" {
                 position += 1
-                return .record(fields, start)
+                return .record(entries, start)
             }
             guard position < characters.count, characters[position] == "," else {
                 throw error("Record fields must be separated by commas")
@@ -5536,18 +5597,49 @@ fileprivate struct Parser: Sendable {
                 values.append(try evaluateExpression(expression, evaluation: &evaluation))
             }
             return .tuple(values)
-        case .record(let fields, let start):
+        case .record(let entries, let start):
             var values: [Value: Value] = [:]
-            var entries: [(key: Value, value: Value)] = []
-            for field in fields {
-                let key = try evaluateExpression(field.key, evaluation: &evaluation)
-                instructionStart = start
-                guard values[key] == nil else { throw error("Duplicate record key") }
-                let value = try evaluateExpression(field.value, evaluation: &evaluation)
-                values[key] = value
-                entries.append((key: key, value: value))
+            var ordered: [(key: Value, value: Value)] = []
+            var literalKeys: Set<Value> = []
+            for entry in entries {
+                switch entry {
+                case .spread(let expression, let spreadStart):
+                    instructionStart = spreadStart
+                    let source = try evaluateExpression(
+                        expression, evaluation: &evaluation
+                    )
+                    let record: RecordValue
+                    switch source {
+                    case .record(let value):
+                        record = value
+                    case .structure(let value):
+                        record = value.fields
+                    default:
+                        throw error(
+                            "Record spread requires a record or struct value",
+                            code: .typeError
+                        )
+                    }
+                    for (key, value) in record.entries {
+                        values[key] = value
+                        ordered.removeAll { $0.key == key }
+                        ordered.append((key: key, value: value))
+                    }
+                case .field(let field):
+                    let key = try evaluateExpression(field.key, evaluation: &evaluation)
+                    instructionStart = start
+                    guard literalKeys.insert(key).inserted else {
+                        throw error("Duplicate record key")
+                    }
+                    let value = try evaluateExpression(
+                        field.value, evaluation: &evaluation
+                    )
+                    values[key] = value
+                    ordered.removeAll { $0.key == key }
+                    ordered.append((key: key, value: value))
+                }
             }
-            return .record(RecordValue(fields: values, entries: entries))
+            return .record(RecordValue(fields: values, entries: ordered))
         case .structConstruction(let type, let input, let start):
             instructionStart = start
             let target = try evaluateExpression(type, evaluation: &evaluation)
@@ -5642,10 +5734,15 @@ fileprivate struct Parser: Sendable {
             for expression in expressions {
                 collectStackOperandStyles(expression, stack: &stack, pop: &pop)
             }
-        case .record(let fields, _):
-            for field in fields {
-                collectStackOperandStyles(field.key, stack: &stack, pop: &pop)
-                collectStackOperandStyles(field.value, stack: &stack, pop: &pop)
+        case .record(let entries, _):
+            for entry in entries {
+                switch entry {
+                case .spread(let source, _):
+                    collectStackOperandStyles(source, stack: &stack, pop: &pop)
+                case .field(let field):
+                    collectStackOperandStyles(field.key, stack: &stack, pop: &pop)
+                    collectStackOperandStyles(field.value, stack: &stack, pop: &pop)
+                }
             }
         case .structConstruction(let type, let input, _):
             collectStackOperandStyles(type, stack: &stack, pop: &pop)
@@ -6150,7 +6247,8 @@ fileprivate struct Parser: Sendable {
             fields.append(StructField(name: field.name, type: type, optional: field.optional,
                                       defaultValue: field.defaultValue,
                                       literalDefault: field.literalDefault,
-                                      converter: field.converter, recovery: field.recovery))
+                                      converter: field.converter, recovery: field.recovery,
+                                      captured: field.captured, parentScope: field.parentScope))
         }
         let seedStart = position
         while position < characters.count, characters[position] != ";", characters[position] != "}" {
@@ -6268,7 +6366,8 @@ fileprivate struct Parser: Sendable {
                 name: $0.name, typeName: $0.type.description, type: $0.type,
                 optional: $0.optional, defaultValue: $0.defaultValue,
                 literalDefault: $0.literalDefault, converter: $0.converter,
-                recovery: $0.recovery
+                recovery: $0.recovery, captured: $0.captured,
+                parentScope: $0.parentScope
             )
         }
     }
@@ -6310,7 +6409,8 @@ fileprivate struct Parser: Sendable {
             prepared.append(StructOption(
                 name: option.name, typeName: option.typeName, type: option.type,
                 optional: true, defaultValue: nil, literalDefault: value,
-                converter: option.converter, recovery: option.recovery
+                converter: option.converter, recovery: option.recovery,
+                captured: option.captured, parentScope: option.parentScope
             ))
         }
         return prepared
@@ -6327,53 +6427,8 @@ fileprivate struct Parser: Sendable {
         skipWhitespace()
         var fields: [StructOption] = []
         while position < characters.count, characters[position] != ")" {
-            var optional = false
-            if position < characters.count, characters[position] == "~" {
-                optional = true
-                position += 1
-            }
-            guard position < characters.count, isIdentifierStart(characters[position]) else {
-                throw error("A struct field requires a name")
-            }
-            let fieldName = identifier()
-            guard !fields.contains(where: { $0.name == fieldName }) else {
-                throw error("Duplicate struct field \(fieldName)")
-            }
-            guard position < characters.count, characters[position] == ":" else {
-                throw error("A contract field requires an attached type")
-            }
-            position += 1
-            skipWhitespace()
-            let typeName: String
-            let type: LanguageType?
-            if position < characters.count,
-               characters[position] == "," || characters[position] == ")"
-                    || characters[position] == "~" || characters[position] == "%" {
-                typeName = "any"
-                type = .any
-            } else if position < characters.count, isIdentifierStart(characters[position]) {
-                if strictTypes {
-                    let parsed = try parseTypeReference()
-                    typeName = parsed.name
-                    type = parsed.type
-                } else {
-                    let parsed = try parseOptionalTypeReference()
-                    typeName = parsed.name
-                    type = parsed.type
-                }
-            } else {
-                throw error("A contract field requires a type value")
-            }
-            skipWhitespace()
-            let policies = try parseHydrationPolicies()
-            if policies.defaultValue != nil || policies.literalDefault != nil {
-                optional = true
-            }
-            fields.append(StructOption(
-                name: fieldName, typeName: typeName, type: type,
-                optional: optional, defaultValue: policies.defaultValue,
-                literalDefault: policies.literalDefault, converter: policies.converter,
-                recovery: policies.recovery
+            fields.append(try contractField(
+                strictTypes: strictTypes, existing: fields.map(\.name)
             ))
             skipWhitespace()
             if position < characters.count, characters[position] == ")" { break }
@@ -6391,6 +6446,59 @@ fileprivate struct Parser: Sendable {
         }
         position += 1
         return fields
+    }
+
+    private mutating func contractField(
+        strictTypes: Bool, existing: [String]
+    ) throws(LanguageError) -> StructOption {
+        var optional = false
+        if position < characters.count, characters[position] == "~" {
+            optional = true
+            position += 1
+        }
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("A struct field requires a name")
+        }
+        let fieldName = identifier()
+        guard !existing.contains(fieldName) else {
+            throw error("Duplicate struct field \(fieldName)")
+        }
+        guard position < characters.count, characters[position] == ":" else {
+            throw error("A contract field requires an attached type")
+        }
+        position += 1
+        skipWhitespace()
+        let typeName: String
+        let type: LanguageType?
+        if position < characters.count,
+           characters[position] == "," || characters[position] == ")"
+                || characters[position] == "~" || characters[position] == "%" {
+            typeName = "any"
+            type = .any
+        } else if position < characters.count, isIdentifierStart(characters[position]) {
+            if strictTypes {
+                let parsed = try parseTypeReference()
+                typeName = parsed.name
+                type = parsed.type
+            } else {
+                let parsed = try parseOptionalTypeReference()
+                typeName = parsed.name
+                type = parsed.type
+            }
+        } else {
+            throw error("A contract field requires a type value")
+        }
+        skipWhitespace()
+        let policies = try parseHydrationPolicies()
+        if policies.defaultValue != nil || policies.literalDefault != nil {
+            optional = true
+        }
+        return StructOption(
+            name: fieldName, typeName: typeName, type: type,
+            optional: optional, defaultValue: policies.defaultValue,
+            literalDefault: policies.literalDefault, converter: policies.converter,
+            recovery: policies.recovery, captured: variables, parentScope: scopeID
+        )
     }
 
     func bodyWithInvocationPrefix(from start: Int, to end: Int) -> FunctionBody {
@@ -6939,7 +7047,7 @@ fileprivate struct Parser: Sendable {
                 }
             } else if let defaultValue = option.defaultValue {
                 let local = context.makeScope(
-                    bindings: captured, parent: function.parentScope,
+                    bindings: option.captured, parent: option.parentScope,
                     taskOwner: taskOwner
                 )
                 var parser = Parser(
@@ -6959,8 +7067,8 @@ fileprivate struct Parser: Sendable {
                     output += parser.pendingOutput
                     guard let recovery = option.recovery else { throw failure }
                     value = try runHydrationRecovery(
-                        recovery, failure: failure, captured: function.captured,
-                        parentScope: function.parentScope,
+                        recovery, failure: failure, captured: option.captured,
+                        parentScope: option.parentScope,
                         field: "\(owner.lowercased()) option \(option.name)",
                         output: &output
                     )
@@ -6975,8 +7083,8 @@ fileprivate struct Parser: Sendable {
             if let type = option.type {
                 if !type.accepts(value), let converter = option.converter {
                     value = try runHydrationConverter(
-                        converter, input: value, captured: function.captured,
-                        parentScope: function.parentScope,
+                        converter, input: value, captured: option.captured,
+                        parentScope: option.parentScope,
                         field: "\(owner.lowercased()) option \(option.name)",
                         recovery: option.recovery, output: &output
                     )
@@ -7056,8 +7164,8 @@ fileprivate struct Parser: Sendable {
                 }
                 if !field.type.accepts(value), let converter = field.converter {
                     value = try runHydrationConverter(
-                        converter, input: value, captured: definition.captured,
-                        parentScope: definition.parentScope,
+                        converter, input: value, captured: field.captured,
+                        parentScope: field.parentScope,
                         field: "\(definition.name).\(field.name)",
                         recovery: field.recovery, output: &output
                     )
@@ -7111,8 +7219,8 @@ fileprivate struct Parser: Sendable {
             guard let body = field.defaultValue else { continue }
             do {
                 let value = try runHydrationBody(
-                    body, captured: definition.captured,
-                    parentScope: definition.parentScope,
+                    body, captured: field.captured,
+                    parentScope: field.parentScope,
                     field: "\(definition.name).\(field.name)", output: &output
                 )
                 seed.context = context
@@ -7123,8 +7231,8 @@ fileprivate struct Parser: Sendable {
             } catch let failure {
                 guard let recovery = field.recovery else { throw failure }
                 let value = try runHydrationRecovery(
-                    recovery, failure: failure, captured: definition.captured,
-                    parentScope: definition.parentScope,
+                    recovery, failure: failure, captured: field.captured,
+                    parentScope: field.parentScope,
                     field: "\(definition.name).\(field.name)", output: &output
                 )
                 seed.context.scopes[local]?.bindings[field.name] = try prepareFieldValue(
@@ -7169,8 +7277,8 @@ fileprivate struct Parser: Sendable {
                 value = supplied
                 if !field.type.accepts(value), let converter = field.converter {
                     value = try runHydrationConverter(
-                        converter, input: value, captured: shape.captured,
-                        parentScope: shape.parentScope, field: field.name,
+                        converter, input: value, captured: field.captured,
+                        parentScope: field.parentScope, field: field.name,
                         recovery: field.recovery, output: &output
                     )
                 }
@@ -7183,14 +7291,14 @@ fileprivate struct Parser: Sendable {
             } else if let body = field.defaultValue {
                 do {
                     value = try runHydrationBody(
-                        body, captured: shape.captured, parentScope: shape.parentScope,
+                        body, captured: field.captured, parentScope: field.parentScope,
                         field: field.name, output: &output
                     )
                 } catch let failure {
                     guard let recovery = field.recovery else { throw failure }
                     value = try runHydrationRecovery(
-                        recovery, failure: failure, captured: shape.captured,
-                        parentScope: shape.parentScope, field: field.name, output: &output
+                        recovery, failure: failure, captured: field.captured,
+                        parentScope: field.parentScope, field: field.name, output: &output
                     )
                 }
             } else if field.optional {

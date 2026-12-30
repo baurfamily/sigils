@@ -24,7 +24,7 @@ internal indirect enum ParsedExpression: Sendable {
     case taskState(Int)
     case pop(Int)
     case tuple([ParsedExpression], Int)
-    case record([ParsedRecordField], Int)
+    case record([ParsedRecordEntry], Int)
     case structConstruction(ParsedExpression, ParsedExpression, Int)
     case field(ParsedExpression, String, Int)
     case binary(BinaryOperation, ParsedExpression, ParsedExpression, Int)
@@ -35,4 +35,9 @@ internal indirect enum ParsedExpression: Sendable {
 internal struct ParsedRecordField: Sendable {
     let key: ParsedExpression
     let value: ParsedExpression
+}
+
+internal enum ParsedRecordEntry: Sendable {
+    case field(ParsedRecordField)
+    case spread(ParsedExpression, Int)
 }

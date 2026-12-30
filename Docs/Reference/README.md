@@ -93,6 +93,7 @@ consumes null without emitting bytes, including a newline.
 | `record.field` | read a named record field; missing fields raise `undefined-field` |
 | `#(key: value)` | construct an anonymous record |
 | `#<(key:type)` | construct a reusable record shape |
+| `...value` inside `#(...)` or `#<(...)` | spread a record/struct or shape |
 | `@(start, width)` | move stack slice using signed width |
 | `^@(start, width)` | materialize a sequence slice as one array |
 | `,` | splice two values into an immutable tuple |
@@ -153,6 +154,13 @@ struct seed or attach methods. Undeclared source fields are dropped, and a
 prefix-optional omitted field remains absent. The result is an ordinary record.
 `value ?#Shape` only checks conformance and returns a boolean; `!Shape` performs
 hydration and can raise a type, initialization, or conversion error.
+
+Record literals and shape literals support comma-separated spread entries:
+`#(...record, replacement: 1)` and `#<(...BaseShape, replacement:string)`.
+Composition runs left to right, so later spreads and explicit entries replace
+earlier values. Record spread accepts records and struct values and always
+produces ordinary record fields. Shape spread accepts shapes and preserves each
+field's hydration policies and defining scope.
 
 Shape fields accept primitive types and named struct types. A shape is not
 itself a field type: use `field:` for an unconstrained record or other value.

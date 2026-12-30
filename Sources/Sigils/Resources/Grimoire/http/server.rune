@@ -87,15 +87,10 @@ usage:
     (? [contentLength == 0]
       | |< !bytes:fromArray ->emptyBody
       #(
-        method: request.method,
-        target: request.target,
-        path: request.path,
-        query: request.query,
-        version: request.version,
-        headers: headers,
+        ...request,
+        headers,
         body: emptyBody,
-        text: "",
-        remote: request.remote
+        text: ""
       ) !RequestShape ->complete
       complete handler stream !::dispatch
     )
@@ -105,15 +100,10 @@ usage:
         ->body
         body !bytes:decodeUTF8 $.null ->text
         #(
-          method: request.method,
-          target: request.target,
-          path: request.path,
-          query: request.query,
-          version: request.version,
-          headers: headers,
+          ...request,
+          headers,
           body: body,
-          text: text,
-          remote: request.remote
+          text: text
         ) !RequestShape ->complete
         complete handler stream !::dispatch
       }>0

@@ -89,6 +89,50 @@ internal struct ShapeField: Hashable, Sendable {
     let literalDefault: Value?
     let converter: FunctionBody?
     let recovery: FunctionBody?
+    let captured: [String: Value]
+    let parentScope: Int
+
+    init(
+        name: String,
+        type: LanguageType,
+        optional: Bool,
+        defaultValue: FunctionBody?,
+        literalDefault: Value?,
+        converter: FunctionBody?,
+        recovery: FunctionBody?,
+        captured: [String: Value] = [:],
+        parentScope: Int = 0
+    ) {
+        self.name = name
+        self.type = type
+        self.optional = optional
+        self.defaultValue = defaultValue
+        self.literalDefault = literalDefault
+        self.converter = converter
+        self.recovery = recovery
+        self.captured = captured
+        self.parentScope = parentScope
+    }
+
+    static func == (lhs: ShapeField, rhs: ShapeField) -> Bool {
+        lhs.name == rhs.name
+            && lhs.type == rhs.type
+            && lhs.optional == rhs.optional
+            && lhs.defaultValue == rhs.defaultValue
+            && lhs.literalDefault == rhs.literalDefault
+            && lhs.converter == rhs.converter
+            && lhs.recovery == rhs.recovery
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(type)
+        hasher.combine(optional)
+        hasher.combine(defaultValue)
+        hasher.combine(literalDefault)
+        hasher.combine(converter)
+        hasher.combine(recovery)
+    }
 }
 
 internal struct StructField: Sendable {
@@ -99,6 +143,8 @@ internal struct StructField: Sendable {
     let literalDefault: Value?
     let converter: FunctionBody?
     let recovery: FunctionBody?
+    let captured: [String: Value]
+    let parentScope: Int
 }
 
 internal struct StructOption: Sendable {
@@ -110,6 +156,32 @@ internal struct StructOption: Sendable {
     let literalDefault: Value?
     let converter: FunctionBody?
     let recovery: FunctionBody?
+    let captured: [String: Value]
+    let parentScope: Int
+
+    init(
+        name: String,
+        typeName: String,
+        type: LanguageType?,
+        optional: Bool,
+        defaultValue: FunctionBody?,
+        literalDefault: Value?,
+        converter: FunctionBody?,
+        recovery: FunctionBody?,
+        captured: [String: Value] = [:],
+        parentScope: Int = 0
+    ) {
+        self.name = name
+        self.typeName = typeName
+        self.type = type
+        self.optional = optional
+        self.defaultValue = defaultValue
+        self.literalDefault = literalDefault
+        self.converter = converter
+        self.recovery = recovery
+        self.captured = captured
+        self.parentScope = parentScope
+    }
 }
 
 internal struct StructMethod: Sendable {

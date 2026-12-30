@@ -1,0 +1,201 @@
+# A fenced literal calls a fence constructor with its normalized source text.
+# A shape attached to the opening fence delays interpolation and construction:
+# applying a record to the resulting template hydrates the shape, renders the
+# source, and passes the rendered text to the same constructor.
+---
+name: an eager fence calls its language-defined constructor
+confidence: high
+code: |2
+  {`quoted<1
+    ->text
+    "<" text ">" + +
+  }>1
+  ```quoted
+  hello
+  ```
+output:
+stack: ["<hello>"]
+---
+name: eager fences interpolate in the current context
+confidence: high
+code: |2
+  {`quoted<1
+    ->text
+    "<" text ">" + +
+  }>1
+  "Ada" ->name
+  ```quoted
+  hello, {{name}}
+  ```
+output:
+stack: ["<hello, Ada>"]
+---
+name: a shape-attached fence creates a reusable template
+confidence: high
+code: |2
+  {`json<1
+    ->text
+    text
+  }>1
+  #<(method:string) ->RequestShape
+  ```json#RequestShape
+  {"method":"{{method}}"}
+  ``` ->template
+  #(method: "GET") ->request
+  template#request ->get
+  template#(method: "POST") ->post
+  get post
+output:
+stack:
+  - '{"method":"GET"}'
+  - '{"method":"POST"}'
+---
+name: a fence template accepts an inline shape
+confidence: high
+code: |2
+  {`quoted<1
+    ->text
+    "[" text "]" + +
+  }>1
+  ```quoted#<(name:string)
+  hello, {{name}}
+  ``` ->template
+  template#(name: "Ada")
+output:
+stack: ["[hello, Ada]"]
+---
+name: template application returns the fence constructor result
+confidence: high
+code: |2
+  {`pair<1
+    ->text
+    | text text |<
+  }>1
+  ```pair#<(value:string)
+  {{value}}
+  ``` ->template
+  template#(value: "same")
+output:
+stack:
+  - ["same", "same"]
+---
+name: eager and templated fences use the same constructor
+confidence: high
+code: |2
+  {`wrapped<1
+    ->text
+    #(source: text)
+  }>1
+  ```wrapped#<(name:string)
+  {{name}}
+  ``` ->template
+  "Ada" ->name
+  ```wrapped
+  {{name}}
+  ```
+  template#(name: "Grace")
+output:
+stack:
+  - record:
+      source: Ada
+  - record:
+      source: Grace
+---
+name: a template validates its context at application time
+confidence: high
+code: |2
+  {`text<1
+    ->source
+    source
+  }>1
+  #<(method:string) ->RequestShape
+  ```text#RequestShape
+  {{method}}
+  ``` ->template
+  template#()
+error: type-error
+stack: []
+---
+name: a missing template interpolation name is an application error
+confidence: high
+code: |2
+  {`text<1
+    ->source
+    source
+  }>1
+  ```text#<(method:string)
+  {{missing}}
+  ``` ->template
+  template#(method: "GET")
+error: undefined-variable
+stack: []
+---
+name: a template retains captured lexical bindings
+confidence: high
+code: |2
+  {`text<1
+    ->source
+    source
+  }>1
+  "prefix" ->prefix
+  ```text#<(name:string)
+  {{prefix}} {{name}}
+  ``` ->template
+  "changed" ->prefix
+  template#(name: "Ada")
+output:
+stack: ["prefix Ada"]
+---
+name: an unknown fence type is a name lookup error
+confidence: high
+code: |2
+  ```missing
+  text
+  ```
+error: name-lookup-error
+stack: []
+---
+name: a fence constructor must return exactly one value
+confidence: high
+code: |2
+  {`none<1
+    ->ignored
+  }>0
+  ```none
+  text
+  ```
+error: stack-underflow
+stack: []
+---
+name: imported fences use module-qualified names
+confidence: high
+code: |2
+  &formats
+  ```formats:wrapped
+  hello
+  ```
+output:
+stack: ["[hello]"]
+files:
+  formats.rune: |
+    {:`wrapped<1
+      ->text
+      "[" text "]" + +
+    }>1
+---
+name: module-qualified fence templates preserve the constructor
+confidence: high
+code: |2
+  &formats
+  ```formats:wrapped#<(name:string)
+  hello, {{name}}
+  ``` ->template
+  template#(name: "Ada")
+output:
+stack: ["[hello, Ada]"]
+files:
+  formats.rune: |
+    {:`wrapped<1
+      ->text
+      "[" text "]" + +
+    }>1

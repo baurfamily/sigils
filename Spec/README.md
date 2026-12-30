@@ -30,7 +30,8 @@ the matching chapter.
    - File handles, standard streams, process arguments and environment,
      prompting, random integers, and pretty display
 10. **Working with strings**
-    - String literals, interpolation, multiline strings, and string libraries
+    - String literals, interpolation, multiline strings, fenced literals and
+      templates, and string libraries
 11. **Composite values and upcoming forms**
     - Tuples, tuple access, records, struct contracts, methods, and conformance
 12. **Regular expressions**

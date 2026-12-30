@@ -182,6 +182,8 @@ enum REPLMetaCommand: Equatable {
     case sessions
     case delete(String)
     case resume(String)
+    case showStack(Bool?)
+    case stackWidth(String?)
 
     enum ParseResult {
         case success(REPLMetaCommand)
@@ -229,6 +231,14 @@ enum REPLMetaCommand: Equatable {
         case "/resume":
             return argument.isEmpty ? .failure("/resume requires a session name")
                 : .success(.resume(argument))
+        case "/show-stack":
+            guard argument.isEmpty || argument == "on" || argument == "off" else {
+                return .failure("/show-stack accepts on or off")
+            }
+            let visible = argument.isEmpty ? nil : argument == "on"
+            return .success(.showStack(visible))
+        case "/stack-width":
+            return .success(.stackWidth(argument.isEmpty ? nil : argument))
         default:
             return .failure("Unknown REPL command \(name); use /help")
         }
@@ -247,5 +257,9 @@ enum REPLMetaCommand: Equatable {
       /sessions         List named sessions
       /delete <name>    Delete a named session
       /resume <name>    Save current state, then restore a named session
+      /show-stack [on|off]
+                        Toggle or explicitly set the floating stack sidebar
+      /stack-width [size]
+                        Show or set width (20-80, small, medium, or large)
     """
 }

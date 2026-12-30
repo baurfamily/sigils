@@ -84,7 +84,10 @@ enum REPLStartup {
     case named(String)
 }
 
-func startREPL(_ startup: REPLStartup, processArguments: [String] = []) {
+func startREPL(
+    _ startup: REPLStartup, processArguments: [String] = [],
+    stackVisible: Bool = true, stackWidth: Int = REPLStackSidebar.defaultWidth
+) {
     let persistence: REPLPersistence
     do { persistence = try REPLPersistence() }
     catch {
@@ -156,7 +159,8 @@ func startREPL(_ startup: REPLStartup, processArguments: [String] = []) {
     if let terminal = REPLTerminal() {
         runTerminalREPL(
             using: terminal, interpreter: &interpreter,
-            persistence: persistence, sessionName: &sessionName
+            persistence: persistence, sessionName: &sessionName,
+            stackVisible: stackVisible, stackWidth: stackWidth
         )
     } else {
         runSimpleREPL(interpreter: &interpreter)
@@ -165,13 +169,16 @@ func startREPL(_ startup: REPLStartup, processArguments: [String] = []) {
 
 func runTerminalREPL(
     using terminal: REPLTerminal, interpreter: inout Interpreter,
-    persistence: REPLPersistence, sessionName: inout String?
+    persistence: REPLPersistence, sessionName: inout String?,
+    stackVisible: Bool, stackWidth: Int
 ) {
     var editor = REPLLineEditor()
     var pendingLines: [String] = []
     do { editor.loadHistory(try persistence.loadHistory()) }
     catch { writeError("Unable to load REPL history: \(error)\n") }
-    let sidebar = REPLStackSidebar(terminal: terminal)
+    let sidebar = REPLStackSidebar(
+        terminal: terminal, enabled: stackVisible, width: stackWidth
+    )
     defer { terminal.restore() }
     defer { sidebar.clear() }
     defer {
@@ -253,6 +260,31 @@ func runTerminalREPL(
                             + (entries.isEmpty ? "(no tasks)" : entries.joined(separator: "\n"))
                             + "\n"
                     )
+                case .success(.showStack(let requested)):
+                    let visible = sidebar.setEnabled(requested ?? !sidebar.enabled)
+                    writeOutput(
+                        "\r\u{1B}[2K> \(source)\nStack sidebar \(visible ? "on" : "off").\n"
+                    )
+                case .success(.stackWidth(let requested)):
+                    if let requested {
+                        guard let value = REPLStackSidebar.width(from: requested) else {
+                            writeError("Stack width must be an integer or small, medium, large.\n")
+                            break
+                        }
+                        do {
+                            _ = try sidebar.setWidth(value)
+                            sidebar.setEnabled(true)
+                            writeOutput(
+                                "\r\u{1B}[2K> \(source)\nStack width \(sidebar.width); sidebar on.\n"
+                            )
+                        } catch {
+                            writeError("\(error)\n")
+                        }
+                    } else {
+                        writeOutput(
+                            "\r\u{1B}[2K> \(source)\nStack width \(sidebar.width).\n"
+                        )
+                    }
                 case .success(.modules(let scope)):
                     writeOutput(
                         "\r\u{1B}[2K> \(source)\n"
@@ -440,6 +472,10 @@ func runSimpleREPL(interpreter: inout Interpreter) {
                     (interpreter.sourceDescription(named: name) ?? "No source found for \(name).")
                         + "\n"
                 )
+            case .success(.showStack):
+                writeOutput("The stack sidebar is available only on an interactive terminal.\n")
+            case .success(.stackWidth):
+                writeOutput("The stack sidebar is available only on an interactive terminal.\n")
             default:
                 displayREPLResult(interpreter.executeInteractive(line), interpreter: &interpreter)
             }
@@ -558,9 +594,9 @@ func standardInputIsTerminal() -> Bool {
 
 let usage = """
 Usage:
-  sigils repl [-- args ...]    Interactive, persistent stack
-  sigils repl --resume [-- args ...]
-  sigils repl --session NAME [-- args ...]
+  sigils repl [--show-stack|--hide-stack] [--stack-width VALUE] [-- args ...]
+  sigils repl --resume [options] [-- args ...]
+  sigils repl --session NAME [options] [-- args ...]
   sigils session list          List named sessions
   sigils session delete NAME   Delete a named session
   sigils run <file|-> [-- args ...] Execute a UTF-8 file or STDIN
@@ -595,15 +631,50 @@ func main() throws -> Bool {
         )
     case "repl":
         let separator = arguments.firstIndex(of: "--")
-        let replOptions = separator.map { Array(arguments[..<$0]) } ?? arguments
+        var replOptions = separator.map { Array(arguments[..<$0]) } ?? arguments
         let processArguments = separator.map { ["--"] + Array(arguments[($0 + 1)...]) } ?? []
+        var stackVisible = true
+        var stackWidth = REPLStackSidebar.defaultWidth
+        var cursor = 1
+        while cursor < replOptions.count {
+            switch replOptions[cursor] {
+            case "--show-stack":
+                stackVisible = true
+                replOptions.remove(at: cursor)
+            case "--hide-stack":
+                stackVisible = false
+                replOptions.remove(at: cursor)
+            case "--stack-width":
+                guard cursor + 1 < replOptions.count,
+                      let value = REPLStackSidebar.width(from: replOptions[cursor + 1]),
+                      (REPLStackSidebar.minimumWidth...REPLStackSidebar.maximumWidth)
+                        .contains(value) else {
+                    throw CLIError(
+                        description: "--stack-width requires 20-80, small, medium, or large"
+                    )
+                }
+                stackWidth = value
+                replOptions.removeSubrange(cursor...cursor + 1)
+            default:
+                cursor += 1
+            }
+        }
         switch replOptions.count {
         case 1:
-            startREPL(.fresh, processArguments: processArguments)
+            startREPL(
+                .fresh, processArguments: processArguments,
+                stackVisible: stackVisible, stackWidth: stackWidth
+            )
         case 2 where replOptions[1] == "--resume":
-            startREPL(.resumeLast, processArguments: processArguments)
+            startREPL(
+                .resumeLast, processArguments: processArguments,
+                stackVisible: stackVisible, stackWidth: stackWidth
+            )
         case 3 where replOptions[1] == "--session":
-            startREPL(.named(replOptions[2]), processArguments: processArguments)
+            startREPL(
+                .named(replOptions[2]), processArguments: processArguments,
+                stackVisible: stackVisible, stackWidth: stackWidth
+            )
         default:
             throw CLIError(description: usage)
         }

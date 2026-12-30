@@ -16,7 +16,7 @@ until a supported Swift Windows runner is available.
 
 | Command | Purpose |
 | --- | --- |
-| `bin/sigils repl [-- args ...]` | Start the persistent interactive REPL |
+| `bin/sigils repl [stack options] [-- args ...]` | Start the persistent interactive REPL |
 | `bin/sigils program.sigils [-- args ...]` | Execute a source file |
 | `bin/sigils run program.sigils [-- args ...]` | Explicit long form for file execution |
 | `bin/sigils - [-- args ...]` | Execute one program from standard input |
@@ -56,6 +56,19 @@ omitted; the operating system cannot insert the separator automatically.
 process:argv !console:print
 process:env^@"HOME" !console:print
 ```
+
+The terminal REPL stack sidebar can be configured at startup:
+
+```sh
+bin/sigils repl --hide-stack
+bin/sigils repl --stack-width large
+bin/sigils repl --show-stack --stack-width 48
+```
+
+During the session, `/show-stack` toggles it, `/show-stack on|off` sets it
+explicitly, and `/stack-width` reports or changes the width. Width changes
+implicitly show the sidebar. Valid sizes are 20–80, with aliases `small` (24),
+`medium` (32), and `large` (48).
 
 ## REPL sessions
 

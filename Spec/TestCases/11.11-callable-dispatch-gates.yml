@@ -193,6 +193,21 @@ code: |
 output:
 stack: ["known", "fallback"]
 ---
+name: a gate selects a named callable stored as a value
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  #(path: "/known") route !
+  #(path: "/other") route !
+output:
+stack: ["known", "fallback"]
+---
 name: no local gate match can fall through to an imported function
 confidence: low
 files:
@@ -287,6 +302,17 @@ code: |
   "request" !route#(path: "/users/42")
 output:
 stack: ["42"]
+---
+name: literal option defaults are visible to gates
+confidence: low
+code: |
+  {route#(method:string~"GET")<0
+    #/ method:"GET" /
+    "read"
+  }>1
+  !route
+output:
+stack: ["read"]
 ---
 name: struct receiver state participates in gate dispatch
 confidence: low

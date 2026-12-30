@@ -223,13 +223,19 @@ code: |
 output:
 error: argument-error
 ---
-name: named construction rejects an uninitialized typed field
-confidence: medium
+name: named construction permits an omitted optional typed field
+confidence: low
+commentary: |
+  Previously an omitted optional field required the seed to initialize it and
+  raised initialization-error at completion. The field now remains absent,
+  and field existence is false.
 code: |
   {#Mammal<#(sound:string, ~paws:integer)}
-  Mammal#(sound: "Bark")
+  Mammal#(sound: "Bark") ->mammal
+  ?mammal.paws
+  mammal
 output:
-error: initialization-error
+stack: [false, {"struct:Mammal": {sound: "Bark"}}]
 ---
 name: a struct without a seed or methods can omit the separator
 confidence: medium
@@ -261,13 +267,17 @@ output: |
   sound; Bark
 stack: []
 ---
-name: an empty seed may still use the separator
-confidence: medium
+name: an empty seed may leave optional fields absent
+confidence: low
+commentary: |
+  Previously even an explicitly empty seed required every optional typed field
+  to be initialized. Optional fields may now remain absent.
 code: |
   {#Mammal<#(sound:string, ~paws:integer);}
   Mammal#(sound: "Bark")
 output:
-error: initialization-error
+stack:
+  - "struct:Mammal": {sound: "Bark"}
 ---
 name: a seed must end with a top-level separator
 confidence: medium
@@ -332,18 +342,19 @@ code: |
 output:
 error: type-error
 ---
-name: an uninitialized typed field fails when the seed completes
-confidence: medium
+name: an omitted optional typed field remains absent when the seed completes
+confidence: low
 commentary: |
-  Omission is permitted as input, but it does not produce a completed struct
-  with a missing or null integer field. The failed initialization is reported
-  separately from an invalid supplied argument.
+  Previously omission was accepted as input but completion failed with
+  initialization-error unless the seed created a value. An optional field can
+  now remain absent in the completed struct.
 code: |
   {#Mammal<#(sound:string, ~paws:integer)
   ;}
   #(sound: "Bark") !Mammal
 output:
-error: initialization-error
+stack:
+  - "struct:Mammal": {sound: "Bark"}
 ---
 name: a seed cannot finish with a value of the wrong field type
 confidence: medium
@@ -634,11 +645,12 @@ output: |
   4
 stack: [{"struct:Mammal": {sound: "Bark", legs: 4, paws: 4}}]
 ---
-name: a seed cannot invoke a method on its incomplete receiver
-confidence: medium
+name: a seed can invoke methods while optional fields remain absent
+confidence: low
 commentary: |
-  The receiver has an uninitialized integer field, so the method must not
-  run. initialization-error is proposed for this broken struct definition.
+  Previously invoking a method while a declared optional field was missing
+  raised initialization-error because the receiver was considered incomplete.
+  Absence is now valid; the method runs, and the seed later initializes it.
 code: |
   {#Thing<#(~value:integer)
     .self !report
@@ -647,8 +659,10 @@ code: |
     {:report "method ran" !print}
   }
   Thing#()
-output:
-error: initialization-error
+output: |
+  method ran
+stack:
+  - "struct:Thing": {value: 7}
 ---
 name: self is not implicitly captured by a nested closure
 confidence: medium

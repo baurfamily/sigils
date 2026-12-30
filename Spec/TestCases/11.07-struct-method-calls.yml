@@ -96,15 +96,32 @@ code: |
 output:
 stack: ["hello world"]
 ---
-name: a method option uses prefix notation when it is omittable without a default
-confidence: medium
+name: an omitted optional method option is not bound
+confidence: low
+commentary: |
+  Previously omission failed option initialization before the method ran.
+  The optional option now remains unbound and its existence check is false.
 code: |
   {#TestStats<#(score:integer);
-    {:passes#(~threshold:integer)<0 [score >= threshold] }>1
+    {:passes#(~threshold:integer)<0 ?threshold }>1
   }
   TestStats#(score: 80) !passes
 output:
-error: initialization-error
+stack: [false]
+---
+name: reading an omitted optional method option is an undefined variable
+confidence: low
+commentary: |
+  Previously the missing option raised initialization-error during method
+  preparation. The method now runs without the binding, so direct access
+  reports undefined-variable.
+code: |
+  {#TestStats<#(score:integer);
+    {:passes#(~threshold:integer)<0 threshold }>1
+  }
+  TestStats#(score: 80) !passes
+output:
+error: undefined-variable
 ---
 name: a bare trailing tilde does not mark a method option optional
 confidence: medium

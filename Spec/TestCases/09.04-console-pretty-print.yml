@@ -17,11 +17,22 @@ code: |
 output: |
   #(
     name: Ada
-    active: true
+    active: .true
     count: 3
     nested:
-      #(
-        state: null
-      )
+    #(
+      state: null
+    )
   )
 stack: []
+---
+name: paint permits caller-selected ANSI codes while remaining portable
+confidence: low
+commentary: |
+  `code` is an ANSI SGR code. In a non-terminal spec host the capability gate
+  removes styling and returns the original text.
+code: |
+  &:console
+  "warning" !console:paint#(code: 31)
+output:
+stack: [warning]

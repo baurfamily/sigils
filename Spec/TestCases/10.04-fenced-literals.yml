@@ -30,6 +30,35 @@ code: |2
 output:
 stack: ["<hello, Ada>"]
 ---
+name: fenced literals remove the opener indentation baseline
+confidence: high
+code: |2
+  {`text
+    ->text
+    text
+  }
+    ```text
+    first
+      indented
+    last
+    ```
+output:
+stack: ["first\n  indented\nlast"]
+---
+name: fenced literal contents retain ordinary comment spellings
+confidence: high
+code: |2
+  {`text
+    ->text
+    text
+  }
+  ```text
+  // still content
+  /* also content */
+  ```
+output:
+stack: ["// still content\n/* also content */"]
+---
 name: a shape-attached fence creates a reusable template
 confidence: high
 code: |2
@@ -40,7 +69,8 @@ code: |2
   #<(method:string) ->RequestShape
   ```json#RequestShape
   {"method":"{{method}}"}
-  ``` ->template
+  ```
+  ->template
   #(method: "GET") ->request
   template#request ->get
   template#(method: "POST") ->post
@@ -59,7 +89,8 @@ code: |2
   }>1
   ```quoted#<(name:string)
   hello, {{name}}
-  ``` ->template
+  ```
+  ->template
   template#(name: "Ada")
 output:
 stack: ["[hello, Ada]"]
@@ -73,7 +104,8 @@ code: |2
   }>1
   ```pair#<(value:string)
   {{value}}
-  ``` ->template
+  ```
+  ->template
   template#(value: "same")
 output:
 stack:
@@ -88,7 +120,8 @@ code: |2
   }>1
   ```wrapped#<(name:string)
   {{name}}
-  ``` ->template
+  ```
+  ->template
   "Ada" ->name
   ```wrapped
   {{name}}
@@ -111,9 +144,10 @@ code: |2
   #<(method:string) ->RequestShape
   ```text#RequestShape
   {{method}}
-  ``` ->template
+  ```
+  ->template
   template#()
-error: type-error
+error: argument-error
 stack: []
 ---
 name: a missing template interpolation name is an application error
@@ -125,7 +159,9 @@ code: |2
   }>1
   ```text#<(method:string)
   {{missing}}
-  ``` ->template
+  ```
+  ->template
+  "too late" ->missing
   template#(method: "GET")
 error: undefined-variable
 stack: []
@@ -140,7 +176,8 @@ code: |2
   "prefix" ->prefix
   ```text#<(name:string)
   {{prefix}} {{name}}
-  ``` ->template
+  ```
+  ->template
   "changed" ->prefix
   template#(name: "Ada")
 output:
@@ -164,7 +201,7 @@ code: |2
   ```none
   text
   ```
-error: stack-underflow
+error: type-error
 stack: []
 ---
 name: imported fences use module-qualified names
@@ -178,7 +215,7 @@ output:
 stack: ["[hello]"]
 files:
   formats.rune: |
-    {:`wrapped<1
+    {`:wrapped<1
       ->text
       "[" text "]" + +
     }>1
@@ -189,13 +226,14 @@ code: |2
   &formats
   ```formats:wrapped#<(name:string)
   hello, {{name}}
-  ``` ->template
+  ```
+  ->template
   template#(name: "Ada")
 output:
 stack: ["[hello, Ada]"]
 files:
   formats.rune: |
-    {:`wrapped<1
+    {`:wrapped<1
       ->text
       "[" text "]" + +
     }>1

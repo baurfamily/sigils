@@ -423,6 +423,17 @@ code: |
 error: syntax-error
 stack: []
 ---
+name: construction is rejected inside a gate
+confidence: low
+code: |
+  {#Value<#(text:string); }
+  {route<1
+    #/ [?@0 == Value#(text: "x")] /
+    "x"
+  }>1
+error: syntax-error
+stack: []
+---
 name: consuming stack selectors are rejected in gates
 confidence: low
 commentary: |

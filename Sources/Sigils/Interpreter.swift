@@ -155,6 +155,7 @@ public enum ErrorCode: String, Sendable {
     case typeError = "type-error"
     case argumentError = "argument-error"
     case ambiguousCall = "ambiguous-call"
+    case dispatchMatchError = "dispatch-match-error"
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
@@ -913,12 +914,18 @@ fileprivate struct PreparedFunctionFallback {
     let optionsEnd: Int
     let suppliedOptions: RecordValue
     let optionsAttached: Bool
+    let methodGateMiss: Bool
 }
 
 fileprivate struct PreparedInvocation {
     let function: FunctionValue
     let callback: FunctionValue?
     let isSelfCall: Bool
+}
+
+fileprivate struct DispatchGateMatch {
+    let specificity: Int
+    let captures: [String: Value]
 }
 
 fileprivate enum PreparedInvocationResult {
@@ -1333,11 +1340,22 @@ fileprivate struct Parser: Sendable {
                     // Fence constructors have their own lookup path and may share
                     // a spelling with a primitive type.
                 } else {
-                    try bind(.function(function), named: name, in: scopeID)
+                    var stored = function
+                    if case .function(let existing) =
+                        context.scopes[scopeID]?.bindings[name],
+                       existing.dispatchGate != nil || function.dispatchGate != nil
+                            || !existing.overloads.isEmpty {
+                        stored = grouping(
+                            existing.dispatchCandidates + [function], from: function
+                        )
+                    }
+                    try bind(.function(stored), named: name, in: scopeID)
                 }
                 if function.exported {
                     exportedNames.insert(name)
-                    exportValue(.function(function), named: name)
+                    let value = context.scopes[scopeID]?.bindings[name]
+                        ?? .function(function)
+                    exportValue(value, named: name)
                 }
             } else {
                 stack.append(.function(function))
@@ -1409,6 +1427,23 @@ fileprivate struct Parser: Sendable {
                 stack.append(try scalar())
             }
         }
+    }
+
+    func grouping(
+        _ candidates: [FunctionValue], from representative: FunctionValue
+    ) -> FunctionValue {
+        FunctionValue(
+            identity: representative.identity, name: representative.name,
+            isFenceConstructor: representative.isFenceConstructor,
+            exported: representative.exported, inputs: representative.inputs,
+            copiesInputs: representative.copiesInputs,
+            outputs: representative.outputs, options: representative.options,
+            optionsPrepared: representative.optionsPrepared,
+            callback: representative.callback,
+            dispatchGate: representative.dispatchGate,
+            body: representative.body, captured: representative.captured,
+            parentScope: representative.parentScope, overloads: candidates
+        )
     }
 
     @discardableResult
@@ -1652,7 +1687,7 @@ fileprivate struct Parser: Sendable {
         if let fallback = preparedFallback {
             position = fallback.callStart
         }
-        let function: FunctionValue
+        var function: FunctionValue
         do {
             guard let resolved = try resolveCall(segmentInput: segmentInput, output: &output) else {
                 return .called(.shared)
@@ -1661,16 +1696,60 @@ fileprivate struct Parser: Sendable {
         } catch let failure where preparedFallback != nil && failure.code == .unknownFunction {
             throw error(
                 "No struct method overload accepts the supplied options",
-                code: .argumentError
+                code: preparedFallback?.methodGateMiss == true
+                    ? .dispatchMatchError : .argumentError
             )
         }
         if let fallback = preparedFallback {
             position = fallback.optionsEnd
         }
+        var suppliedOptions = preparedFallback.map {
+            ($0.suppliedOptions, $0.optionsAttached)
+        }
+        if !function.overloads.isEmpty || function.dispatchGate != nil,
+           suppliedOptions == nil,
+           position < characters.count,
+           characters[position] == "#" {
+            let expression = try structInputExpression(depth: 0)
+            guard case .record(let record) = try evaluateExpression(expression) else {
+                throw error("Function options require a record", code: .argumentError)
+            }
+            suppliedOptions = (record, true)
+        }
+        if !function.overloads.isEmpty || function.dispatchGate != nil {
+            do {
+                function = try selectDispatchFunction(
+                    from: function.dispatchCandidates,
+                    supplied: suppliedOptions?.0 ?? RecordValue([:]),
+                    optionsAttached: suppliedOptions?.1 ?? false,
+                    segmentInput: segmentInput,
+                    receiver: nil,
+                    output: &output
+                )
+            } catch let failure {
+                guard failure.code == .dispatchMatchError,
+                      let name = function.name else { throw failure }
+                let imported = importedExportCandidates(named: name).compactMap {
+                    if case .function(let candidate) = $0 { return candidate }
+                    return nil
+                }
+                guard imported.count <= 1 else {
+                    throw error("Ambiguous name \(name) from imported runes",
+                                code: .nameLookupError)
+                }
+                guard let fallback = imported.first else { throw failure }
+                function = try selectDispatchFunction(
+                    from: fallback.dispatchCandidates,
+                    supplied: suppliedOptions?.0 ?? RecordValue([:]),
+                    optionsAttached: suppliedOptions?.1 ?? false,
+                    segmentInput: segmentInput,
+                    receiver: nil,
+                    output: &output
+                )
+            }
+        }
         var preparedFunction = try prepareFunctionOptions(
-            function, supplied: preparedFallback.map {
-                ($0.suppliedOptions, $0.optionsAttached)
-            }, output: &output
+            function, supplied: suppliedOptions, output: &output
         )
         if let (inputs, outputs) = contextualInvocationSignature {
             preparedFunction = completing(
@@ -1712,6 +1791,73 @@ fileprivate struct Parser: Sendable {
         return .invocation(PreparedInvocation(
             function: preparedFunction, callback: callback, isSelfCall: isSelfCall
         ))
+    }
+
+    mutating func selectDispatchFunction(
+        from candidates: [FunctionValue],
+        supplied: RecordValue,
+        optionsAttached: Bool,
+        segmentInput: Bool,
+        receiver: StructValue?,
+        output: inout String
+    ) throws(LanguageError) -> FunctionValue {
+        let shapeMatches = candidates.filter {
+            functionOptionsAcceptShape(
+                $0, supplied: supplied, optionsAttached: optionsAttached
+            )
+        }
+        if shapeMatches.isEmpty {
+            throw error("No callable overload accepts the supplied options",
+                        code: .argumentError)
+        }
+        var contractMatches = shapeMatches
+        let compatibleInputs = contractMatches.filter {
+            callableInputsCompatible(
+                $0, segmentInput: segmentInput, receiverOnStack: false
+            )
+        }
+        if !compatibleInputs.isEmpty { contractMatches = compatibleInputs }
+        if contractMatches.count > 1 {
+            let exact = contractMatches.filter {
+                functionOptionMatchGrade($0, supplied: supplied) == .exact
+            }
+            if !exact.isEmpty { contractMatches = exact }
+        }
+        var matches: [(function: FunctionValue, gate: DispatchGateMatch)] = []
+        for candidate in contractMatches {
+            if let gate = try dispatchGateMatch(
+                for: candidate, segmentInput: segmentInput,
+                suppliedOptions: supplied, receiver: receiver,
+                receiverOnStack: false
+            ) {
+                let captured = candidate.captured.merging(gate.captures) { _, _ in
+                    return Value.null
+                }
+                let selected = FunctionValue(
+                    identity: candidate.identity, name: candidate.name,
+                    isFenceConstructor: candidate.isFenceConstructor,
+                    exported: candidate.exported, inputs: candidate.inputs,
+                    copiesInputs: candidate.copiesInputs, outputs: candidate.outputs,
+                    options: candidate.options, optionsPrepared: candidate.optionsPrepared,
+                    callback: candidate.callback, dispatchGate: nil,
+                    body: candidate.body, captured: captured,
+                    parentScope: candidate.parentScope
+                )
+                matches.append((selected, gate))
+            }
+        }
+        let highest = matches.map(\.gate.specificity).max()
+        let best = matches.filter { $0.gate.specificity == highest }
+        guard best.count > 1 else {
+            guard let found = best.first?.function else {
+                throw error(
+                    "No callable dispatch gate matches the call",
+                    code: .dispatchMatchError
+                )
+            }
+            return found
+        }
+        throw error("Multiple callable dispatch gates match", code: .ambiguousCall)
     }
 
     @inline(never)
@@ -2318,15 +2464,25 @@ fileprivate struct Parser: Sendable {
         guard case .function(let function) = value else {
             throw error("Invocation requires a callable", code: .typeError)
         }
-        guard function.callback == nil else {
-            throw error("Invocation requires the declared callback", code: .typeError)
-        }
         var probe = self
         _ = probe.stack.removeLast()
-        _ = try probe.functionInputStack(function, segmentInput: segmentInput)
+        let callable: FunctionValue
+        if !function.overloads.isEmpty || function.dispatchGate != nil {
+            callable = try probe.selectDispatchFunction(
+                from: function.dispatchCandidates,
+                supplied: RecordValue([:]), optionsAttached: false,
+                segmentInput: segmentInput, receiver: nil, output: &output
+            )
+        } else {
+            callable = function
+        }
+        guard callable.callback == nil else {
+            throw error("Invocation requires the declared callback", code: .typeError)
+        }
+        _ = try probe.functionInputStack(callable, segmentInput: segmentInput)
         _ = stack.removeLast()
-        try invoke(function, callback: nil, segmentInput: segmentInput, output: &output)
-        return function.outputs
+        try invoke(callable, callback: nil, segmentInput: segmentInput, output: &output)
+        return callable.outputs
     }
 
     @inline(never)
@@ -3131,8 +3287,9 @@ fileprivate struct Parser: Sendable {
             inputs: resolvedInputs, copiesInputs: function.copiesInputs,
             outputs: resolvedOutputs, options: function.options,
             optionsPrepared: function.optionsPrepared, callback: function.callback,
+            dispatchGate: function.dispatchGate,
             body: function.body, captured: function.captured,
-            parentScope: function.parentScope
+            parentScope: function.parentScope, overloads: function.overloads
         )
     }
 
@@ -4904,17 +5061,19 @@ fileprivate struct Parser: Sendable {
             value = try concreteTaskValue(task, output: &output)
             pendingOutput += output
         }
-        let result: Bool
+        stack.append(.boolean(try conformance(of: value, to: target)))
+    }
+
+    func conformance(of value: Value, to target: Value) throws(LanguageError) -> Bool {
         switch target {
         case .shape(let shape):
-            result = shapeConforms(value, to: shape)
+            return shapeConforms(value, to: shape)
         case .type(let type):
-            result = type.accepts(value)
+            return type.accepts(value)
         default:
             throw error("Conformance target must be a shape, capability, or type",
                         code: .typeError)
         }
-        stack.append(.boolean(result))
     }
 
     func shapeConforms(_ value: Value, to shape: ShapeValue) -> Bool {
@@ -5038,6 +5197,8 @@ fileprivate struct Parser: Sendable {
             default:
                 throw error("Equality requires matching scalar types", code: .typeError)
             }
+        case .conforms:
+            return .boolean(try conformance(of: left, to: right))
         case .less, .lessOrEqual, .greater, .greaterOrEqual:
             guard case .number(let lhs) = left, case .number(let rhs) = right else {
                 throw error("Ordering requires two numbers", code: .typeError)
@@ -6320,6 +6481,9 @@ fileprivate struct Parser: Sendable {
     func methodsHaveSameDispatchContract(
         _ lhs: StructMethod, _ rhs: StructMethod
     ) -> Bool {
+        guard lhs.function.dispatchGate == nil, rhs.function.dispatchGate == nil else {
+            return false
+        }
         guard let left = lhs.options, let right = rhs.options else {
             return lhs.options == nil && rhs.options == nil
         }
@@ -6793,15 +6957,28 @@ fileprivate struct Parser: Sendable {
             optionsAttached = false
         }
         let method: StructMethod?
+        let dispatchReceiver: StructValue?
         if let candidates = methodCandidates {
-            method = try selectStructMethod(
+            if case .structure(let existing) = input, existing.definition == definition {
+                dispatchReceiver = existing
+            } else {
+                dispatchReceiver = try prepareStruct(
+                    definition, input: input, keepExtras: true, output: &output
+                )
+            }
+            let selection = try selectStructMethod(
                 named: name, from: candidates, supplied: suppliedOptions,
-                optionsAttached: optionsAttached, receiver: receiver?.definition ?? definition
+                optionsAttached: optionsAttached, receiver: receiver?.definition ?? definition,
+                instance: dispatchReceiver, segmentInput: segmentInput,
+                receiverOnStack: receiver == nil, isSelfCall: receiver != nil,
+                output: &output
             )
+            method = selection.method
             if method == nil, receiver == nil {
                 return .fallback(PreparedFunctionFallback(
                     callStart: callStart, optionsEnd: position,
-                    suppliedOptions: suppliedOptions, optionsAttached: optionsAttached
+                    suppliedOptions: suppliedOptions, optionsAttached: optionsAttached,
+                    methodGateMiss: selection.gateMiss
                 ))
             }
             if method == nil {
@@ -6810,6 +6987,7 @@ fileprivate struct Parser: Sendable {
             }
         } else {
             method = nil
+            dispatchReceiver = nil
         }
         let instance: StructValue
         if method != nil, case .structure(let existing) = input, existing.definition == definition {
@@ -6822,6 +7000,8 @@ fileprivate struct Parser: Sendable {
                 throw error("Cannot call a method on an incomplete struct", code: .initializationError)
             }
             instance = existing
+        } else if method != nil, let dispatchReceiver {
+            instance = dispatchReceiver
         } else {
             instance = try prepareStruct(definition, input: input, keepExtras: method != nil, output: &output)
         }
@@ -6843,8 +7023,9 @@ fileprivate struct Parser: Sendable {
             exported: methodFunction.exported,
             inputs: methodFunction.inputs, copiesInputs: methodFunction.copiesInputs, outputs: methodFunction.outputs,
             options: methodFunction.options, optionsPrepared: true, callback: methodFunction.callback,
+            dispatchGate: methodFunction.dispatchGate,
             body: methodFunction.body, captured: captured,
-            parentScope: methodFunction.parentScope
+            parentScope: methodFunction.parentScope, overloads: methodFunction.overloads
         )
         var probe = self
         if receiver == nil { _ = probe.stack.removeLast() }
@@ -6856,8 +7037,10 @@ fileprivate struct Parser: Sendable {
     mutating func selectStructMethod(
         named name: String, from candidates: [StructMethod],
         supplied: RecordValue, optionsAttached: Bool,
-        receiver: StructDefinition
-    ) throws(LanguageError) -> StructMethod? {
+        receiver: StructDefinition,
+        instance: StructValue?, segmentInput: Bool, receiverOnStack: Bool,
+        isSelfCall: Bool, output: inout String
+    ) throws(LanguageError) -> (method: StructMethod?, gateMiss: Bool) {
         let shapeMatches = candidates.filter {
             methodOptionsAcceptShape($0, supplied: supplied, optionsAttached: optionsAttached)
         }
@@ -6865,33 +7048,216 @@ fileprivate struct Parser: Sendable {
             let uniqueWithKnownKeys = candidates.filter {
                 methodOptionsAcceptKnownKeys($0, supplied: supplied, optionsAttached: optionsAttached)
             }
-            return uniqueWithKnownKeys.count == 1 ? uniqueWithKnownKeys[0] : nil
+            return (
+                uniqueWithKnownKeys.count == 1 ? uniqueWithKnownKeys[0] : nil,
+                false
+            )
         }
-        if shapeMatches.count == 1 {
-            return shapeMatches[0]
+        var contractMatches = shapeMatches
+        let compatibleInputs = contractMatches.filter {
+            callableInputsCompatible(
+                $0.function, segmentInput: segmentInput,
+                receiverOnStack: receiverOnStack
+            )
         }
-
-        let exact = shapeMatches.filter {
-            methodOptionMatchGrade(
-                $0, supplied: supplied, receiver: receiver
-            ) == .exact
-        }
-        if exact.count == 1 { return exact[0] }
-        if exact.count > 1 {
-            throw error("Ambiguous struct method overload \(name)", code: .ambiguousCall)
-        }
-
-        let convertible = shapeMatches.filter {
+        if !compatibleInputs.isEmpty { contractMatches = compatibleInputs }
+        let exact = contractMatches.filter {
             let grade = methodOptionMatchGrade(
                 $0, supplied: supplied, receiver: receiver
             )
-            return grade == .exact || grade == .convertible
+            return grade == .exact
         }
-        if convertible.count == 1 { return convertible[0] }
-        if convertible.count > 1 {
-            throw error("Ambiguous struct method overload \(name)", code: .ambiguousCall)
+        if !exact.isEmpty {
+            contractMatches = exact
+        } else {
+            contractMatches = contractMatches.filter {
+                methodOptionMatchGrade(
+                    $0, supplied: supplied, receiver: receiver
+                ) == .convertible
+            }
         }
-        return nil
+        var matches: [(method: StructMethod, gate: DispatchGateMatch)] = []
+        for method in contractMatches {
+            if let gate = try dispatchGateMatch(
+                for: method.function, segmentInput: segmentInput,
+                suppliedOptions: supplied, receiver: instance,
+                receiverOnStack: receiverOnStack
+            ) {
+                let captured = method.function.captured.merging(gate.captures) { _, new in
+                    new
+                }
+                let function = FunctionValue(
+                    identity: method.function.identity, name: method.function.name,
+                    isFenceConstructor: method.function.isFenceConstructor,
+                    exported: method.function.exported, inputs: method.function.inputs,
+                    copiesInputs: method.function.copiesInputs,
+                    outputs: method.function.outputs, options: method.function.options,
+                    optionsPrepared: method.function.optionsPrepared,
+                    callback: method.function.callback,
+                    dispatchGate: nil,
+                    body: method.function.body, captured: captured,
+                    parentScope: method.function.parentScope
+                )
+                matches.append((
+                    StructMethod(function: function, options: method.options), gate
+                ))
+            }
+        }
+        let highest = matches.map(\.gate.specificity).max()
+        let best = matches.filter { $0.gate.specificity == highest }
+        guard best.count > 1 else {
+            guard let found = best.first?.method else {
+                if isSelfCall {
+                    throw error(
+                        "No struct method dispatch gate matches the call",
+                        code: .dispatchMatchError
+                    )
+                }
+                return (nil, contractMatches.contains {
+                    $0.function.dispatchGate != nil
+                })
+            }
+            return (found, false)
+        }
+        throw error("Ambiguous struct method overload \(name)", code: .ambiguousCall)
+    }
+
+    func callableInputsCompatible(
+        _ function: FunctionValue, segmentInput: Bool, receiverOnStack: Bool
+    ) -> Bool {
+        var stackProbe = stack
+        if receiverOnStack, case .structure = stackProbe.last {
+            _ = stackProbe.removeLast()
+        }
+        switch function.inputs {
+        case .fixed(let count) where segmentInput:
+            return stackProbe.availableSegments >= count
+        case .fixed(let count):
+            return stackProbe.segmentCount >= count
+        case .bounded:
+            return segmentInput ? stackProbe.availableSegments > 0 : !stackProbe.values.isEmpty
+        case .shared:
+            return !segmentInput
+        }
+    }
+
+    mutating func dispatchGateMatch(
+        for function: FunctionValue,
+        segmentInput: Bool,
+        suppliedOptions: RecordValue,
+        receiver: StructValue?,
+        receiverOnStack: Bool
+    ) throws(LanguageError) -> DispatchGateMatch? {
+        guard let gate = function.dispatchGate else {
+            return DispatchGateMatch(specificity: 0, captures: [:])
+        }
+        var inputProbe = self
+        if receiverOnStack, receiver != nil, inputProbe.stack.last.map({
+            if case .structure = $0 { return true }
+            return false
+        }) == true {
+            _ = inputProbe.stack.removeLast()
+        }
+        let inputs = try inputProbe.functionInputStack(
+            function, segmentInput: segmentInput
+        )
+        var bindings = function.captured
+        for option in function.options ?? [] {
+            if let supplied = suppliedOptions.fields[.string(option.name)] {
+                bindings[option.name] = supplied
+            } else if let literalDefault = option.literalDefault {
+                if case .function = literalDefault {
+                    bindings.removeValue(forKey: option.name)
+                } else {
+                    bindings[option.name] = literalDefault
+                }
+            } else {
+                bindings.removeValue(forKey: option.name)
+            }
+        }
+        if let receiver {
+            for (key, value) in receiver.fields.fields {
+                guard case .string(let name) = key else { continue }
+                bindings[name] = value
+            }
+        }
+        var gateContext = inputProbe.context
+        let gateScope = gateContext.makeScope(
+            bindings: bindings, parent: function.parentScope,
+            taskOwner: taskOwner
+        )
+        var gateParser = Parser(
+            body: gate, stack: inputs, context: gateContext,
+            scopeID: gateScope, debugging: debugging, taskOwner: taskOwner
+        )
+        gateParser.structContext = receiver.map { .method($0) }
+        var captures: [String: Value] = [:]
+        var specificity = 0
+        while gateParser.position < gateParser.characters.count {
+            gateParser.skipWhitespace()
+            let criterion = try gateParser.parseDispatchGateCriterion()
+            let matches: Bool
+            switch criterion {
+            case .predicate(let expression):
+                let value = try gateParser.evaluateExpression(expression)
+                guard case .boolean(let boolean) = value else {
+                    throw error("Dispatch gate predicates require booleans", code: .typeError)
+                }
+                matches = boolean
+            case .equal(let left, let right):
+                let actual = try gateParser.evaluateExpression(left)
+                let expected = try gateParser.evaluateExpression(right)
+                if case .regex(let regex) = expected {
+                    guard case .string(let text) = actual else {
+                        throw error("Dispatch gate regex requires a string", code: .typeError)
+                    }
+                    let expression = try gateParser.compiledRegex(regex)
+                    guard let match = expression.firstMatch(
+                        in: text,
+                        range: NSRange(location: 0, length: (text as NSString).length)
+                    ) else {
+                        matches = false
+                        break
+                    }
+                    matches = true
+                    _ = try gateParser.graphemeOffsets(for: match.range, in: text)
+                    let names = gateParser.regexCaptureNames(in: regex.pattern)
+                    for (name, index) in names {
+                        guard captures[name] == nil,
+                              gateParser.context.scopes[gateScope]?.bindings[name] == nil else {
+                            throw error(
+                                "Dispatch gate capture \(name) conflicts with a binding",
+                                code: .argumentError
+                            )
+                        }
+                        let range = match.range(at: index)
+                        let value: Value
+                        if range.location == NSNotFound {
+                            value = .null
+                        } else if let textRange = Range(range, in: text) {
+                            value = .string(String(text[textRange]))
+                        } else {
+                            throw error("Named regex capture is outside the source",
+                                        code: .argumentError)
+                        }
+                        captures[name] = value
+                        gateParser.context.scopes[gateScope]?.bindings[name] = value
+                    }
+                } else {
+                    matches = actual == expected
+                }
+            }
+            if !matches { return nil }
+            specificity += 1
+            gateParser.skipWhitespace()
+            if gateParser.position < gateParser.characters.count {
+                guard gateParser.characters[gateParser.position] == "," else {
+                    throw error("Dispatch gate criteria require commas")
+                }
+                gateParser.position += 1
+            }
+        }
+        return DispatchGateMatch(specificity: specificity, captures: captures)
     }
 
     func methodOptionsAcceptShape(
@@ -6947,6 +7313,50 @@ fileprivate struct Parser: Sendable {
                     continue
                 }
                 return .incompatible
+            }
+            if type.accepts(value) { continue }
+            guard option.converter != nil else { return .incompatible }
+            converted = true
+        }
+        return converted ? .convertible : .exact
+    }
+
+    func functionOptionsAcceptShape(
+        _ function: FunctionValue,
+        supplied: RecordValue,
+        optionsAttached: Bool
+    ) -> Bool {
+        guard let options = function.options else {
+            return !optionsAttached && supplied.fields.isEmpty
+        }
+        guard supplied.fields.keys.allSatisfy({ key in
+            guard case .string(let name) = key else { return false }
+            return options.contains(where: { $0.name == name })
+        }) else {
+            return false
+        }
+        return options.allSatisfy { option in
+            supplied.fields[.string(option.name)] != nil
+                || option.optional || option.literalDefault != nil
+                || option.defaultValue != nil
+        }
+    }
+
+    private func functionOptionMatchGrade(
+        _ function: FunctionValue, supplied: RecordValue
+    ) -> MethodOptionMatchGrade {
+        guard let options = function.options else {
+            return supplied.fields.isEmpty ? .exact : .incompatible
+        }
+        var converted = false
+        for (key, value) in supplied.fields {
+            guard case .string(let name) = key,
+                  let option = options.first(where: { $0.name == name }) else {
+                return .incompatible
+            }
+            guard let type = option.type else {
+                if option.converter != nil { converted = true }
+                continue
             }
             if type.accepts(value) { continue }
             guard option.converter != nil else { return .incompatible }
@@ -7024,7 +7434,9 @@ fileprivate struct Parser: Sendable {
             inputs: function.inputs, copiesInputs: function.copiesInputs,
             outputs: function.outputs, options: function.options, optionsPrepared: true,
             callback: function.callback,
-            body: function.body, captured: captured, parentScope: function.parentScope
+            dispatchGate: function.dispatchGate,
+            body: function.body, captured: captured, parentScope: function.parentScope,
+            overloads: function.overloads
         )
     }
 
@@ -7538,6 +7950,7 @@ fileprivate struct Parser: Sendable {
         } else {
             position = beforeCallbackWhitespace
         }
+        let dispatchGate = try parseDispatchGate()
         let bodyStart = position
         let bodyEnd = try balancedEnd(from: opening)
         position = bodyEnd
@@ -7587,6 +8000,7 @@ fileprivate struct Parser: Sendable {
             options: options,
             optionsPrepared: false,
             callback: callback,
+            dispatchGate: dispatchGate,
             body: FunctionBody(characters: Array(characters[bodyStart..<bodyEnd]),
                                locations: Array(locations[bodyStart...bodyEnd]),
                                base: importBase, sourceURL: sourceURL),
@@ -7597,6 +8011,127 @@ fileprivate struct Parser: Sendable {
             sourceURL: ExecutionSession.DebuggerTrace.current?.currentSourceURL
         )
         return function
+    }
+
+    mutating func parseDispatchGate() throws(LanguageError) -> FunctionBody? {
+        skipWhitespace()
+        guard position + 1 < characters.count,
+              characters[position] == "#", characters[position + 1] == "/" else {
+            return nil
+        }
+        position += 2
+        let start = position
+        var count = 0
+        while true {
+            skipWhitespace()
+            guard position < characters.count else {
+                throw error("Unterminated dispatch gate")
+            }
+            if characters[position] == "/" {
+                guard count > 0 else {
+                    throw error("A dispatch gate requires at least one criterion")
+                }
+                let end = position
+                position += 1
+                return body(from: start, to: end)
+            }
+            _ = try parseDispatchGateCriterion()
+            count += 1
+            skipWhitespace()
+            if position < characters.count, characters[position] == "," {
+                position += 1
+                skipWhitespace()
+                guard position < characters.count, characters[position] != "/" else {
+                    throw error("A dispatch gate comma requires another criterion")
+                }
+                continue
+            }
+            guard position < characters.count, characters[position] == "/" else {
+                throw error("Dispatch gate criteria require commas")
+            }
+        }
+    }
+
+    mutating func parseDispatchGateCriterion() throws(LanguageError) -> ParsedDispatchGateCriterion {
+        if position < characters.count, characters[position] == "[" {
+            let expression = try bracketedExpression(depth: 0)
+            try rejectConsumingGateOperand(expression)
+            return .predicate(expression)
+        }
+        let left = try expressionOperand(depth: 0)
+        skipWhitespace()
+        guard position < characters.count, characters[position] == ":" else {
+            throw error("A dispatch gate criterion requires ':' or a bracketed predicate")
+        }
+        position += 1
+        let right = try expressionOperand(depth: 0)
+        try rejectConsumingGateOperand(left)
+        try rejectConsumingGateOperand(right)
+        return .equal(left, right)
+    }
+
+    func rejectConsumingGateOperand(_ expression: ParsedExpression) throws(LanguageError) {
+        if expressionContainsConsumingStackOperand(expression) {
+            throw error("Dispatch gates require non-consuming ?@ selectors", code: .syntaxError)
+        }
+        if expressionContainsInvocation(expression) {
+            throw error("Dispatch gates cannot contain callable expressions", code: .syntaxError)
+        }
+    }
+
+    func expressionContainsInvocation(_ expression: ParsedExpression) -> Bool {
+        switch expression {
+        case .structConstruction, .pop, .taskState, .defaultValue:
+            return true
+        case .tuple(let expressions, _):
+            return expressions.contains { expressionContainsInvocation($0) }
+        case .record(let entries, _):
+            return entries.contains { entry in
+                switch entry {
+                case .field(let field):
+                    return expressionContainsInvocation(field.key)
+                        || expressionContainsInvocation(field.value)
+                case .spread(let source, _):
+                    return expressionContainsInvocation(source)
+                }
+            }
+        case .field(let value, _, _), .boolean(let value, _):
+            return expressionContainsInvocation(value)
+        case .binary(_, let left, let right, _):
+            return expressionContainsInvocation(left)
+                || expressionContainsInvocation(right)
+        case .literal, .dot, .reference, .referenceExists, .stack, .stackCount:
+            return false
+        }
+    }
+
+    func expressionContainsConsumingStackOperand(_ expression: ParsedExpression) -> Bool {
+        switch expression {
+        case .stack(_, let consuming, _): return consuming
+        case .pop: return true
+        case .tuple(let expressions, _):
+            return expressions.contains { expressionContainsConsumingStackOperand($0) }
+        case .record(let entries, _):
+            return entries.contains { entry in
+                switch entry {
+                case .field(let field):
+                    return expressionContainsConsumingStackOperand(field.key)
+                        || expressionContainsConsumingStackOperand(field.value)
+                case .spread(let source, _):
+                    return expressionContainsConsumingStackOperand(source)
+                }
+            }
+        case .structConstruction(let target, let input, _):
+            return expressionContainsConsumingStackOperand(target)
+                || expressionContainsConsumingStackOperand(input)
+        case .field(let value, _, _), .boolean(let value, _):
+            return expressionContainsConsumingStackOperand(value)
+        case .binary(_, let left, let right, _), .defaultValue(let left, let right, _):
+            return expressionContainsConsumingStackOperand(left)
+                || expressionContainsConsumingStackOperand(right)
+        case .literal, .dot, .reference, .referenceExists, .stackCount, .taskState:
+            return false
+        }
     }
 
     mutating func errorDefinition() throws(LanguageError) -> ErrorDefinition {
@@ -7791,6 +8326,20 @@ fileprivate struct Parser: Sendable {
         output: inout String, structContext: StructExecutionContext? = nil,
         registeredRecovery: Bool = true
     ) throws(LanguageError) {
+        var function = function
+        if !function.overloads.isEmpty || function.dispatchGate != nil {
+            let receiver: StructValue?
+            if case .method(let instance) = structContext {
+                receiver = instance
+            } else {
+                receiver = nil
+            }
+            function = try selectDispatchFunction(
+                from: function.dispatchCandidates,
+                supplied: RecordValue([:]), optionsAttached: false,
+                segmentInput: segmentInput, receiver: receiver, output: &output
+            )
+        }
         guard context.activeCalls.count < 128 else {
             throw error("Call depth exceeds 128 active frames", code: .typeError)
         }

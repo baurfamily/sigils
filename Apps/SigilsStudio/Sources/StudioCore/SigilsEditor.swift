@@ -503,6 +503,7 @@ public enum SigilsTokenization {
     ) -> (kind: SigilsTokenKind, length: Int)? {
         let operators: [(String, SigilsTokenKind)] = [
             ("#<(", .structuralOperator),
+            ("#/", .structuralOperator),
             ("#(", .structuralOperator),
             ("...", .structuralOperator),
             ("->", .declarationOperator),

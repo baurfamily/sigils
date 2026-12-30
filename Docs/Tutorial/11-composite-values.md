@@ -316,6 +316,58 @@ bindings keep lexical precedence; if no method contract matches, resolution
 can also continue to an imported function. Multiple equally applicable methods
 raise `ambiguous-call`; unmatched options raise `argument-error`.
 
+Named functions and struct methods can add dispatch gates after their complete
+signature:
+
+```sigils
+{route<1
+  #/ ?@0.method:"GET", ?@0.path:"/profile" /
+  "profile"
+}>1
+
+{route<1
+  #/ ?@0.method:"GET", ?@0.path:/^\/users\/(?<name>\w+)$/ /
+  name
+}>1
+
+{route<1
+  "not found"
+}>1
+```
+
+`?@` peeks the immutable private-input frame, so gate evaluation never consumes
+the call's inputs. Equality criteria compare values or record fields. A regex
+criterion requires a string and exposes named captures as body bindings.
+Bracketed criteria are boolean predicates and may include conformance:
+
+```sigils
+{respond<2
+  #/ [?@1 ?#Employee], [?@0 >= 200], [?@0 < 300] /
+  "employee"
+}>1
+```
+
+The gate is ANDed left to right. A false criterion skips the candidate and
+short-circuits later criteria; an evaluation error propagates. This permits an
+explicit shape guard before strict field access. Gate expressions cannot
+invoke callables or consume stack values.
+
+Bare gate criteria inspect prepared attached option values. A method gate can
+also inspect its receiver through `.self`:
+
+```sigils
+{:handle#(mode:string)<1
+  #/ mode:"GET", [.self.enabled] /
+  ...
+}>1
+```
+
+Contract matching happens before gates. The matching gate with the most
+criteria wins; equal specificity raises `ambiguous-call`. Ungated declarations
+have zero specificity and serve as fallbacks. If every gate fails and no
+ungated or lexical/imported fallback resolves, dispatch raises
+`dispatch-match-error`.
+
 ## Structured call arguments
 
 Call channels are:

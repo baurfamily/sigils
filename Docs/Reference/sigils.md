@@ -35,6 +35,7 @@ change meaning when separated or combined.
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
 | `#` on a call | `!passes#(threshold: 75)` | supply a function or method's named options |
+| `#/.../` | `{route<1 #/ ?@0.path:"/known" / ...}>1` | gated callable dispatch criteria |
 | `{}` | `{ 1 2 + }` | capture executable text as a callable value |
 | `{:name` | `{:double<1 2 * }>1` | exported root definition |
 | `<N` | `{<2 + }>1` | take N private inputs |

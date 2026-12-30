@@ -391,6 +391,23 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(interpreter.sourceDescription(named: "Person") == "#<(name: string)")
 }
 
+@Test func replSourceIntrospectionIncludesGatedOverloads() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {route<1
+      #/ ?@0:"known" /
+      "known"
+    }>1
+    {route<1
+      "fallback"
+    }>1
+    """)
+    #expect(result.error == nil)
+    let source = interpreter.sourceDescription(named: "route")
+    #expect(source?.contains("#/ ?@0:\"known\" /") == true)
+    #expect(source?.contains("fallback") == true)
+}
+
 @Test func additionConsumesOnlyTopTwoValues() throws {
     var interpreter = Interpreter()
     _ = try interpreter.execute("9 1 4+ -2.5+")

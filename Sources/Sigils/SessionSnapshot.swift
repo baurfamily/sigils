@@ -207,7 +207,12 @@ internal enum SessionSnapshotCodec {
                 }
             case .function(let function):
                 guard functions.insert(function.identity).inserted else { return true }
-                return canPersist(
+                return function.overloads.allSatisfy {
+                    canPersist(
+                        .function($0), functions: &functions, modules: &modules,
+                        structs: &structs, errors: &errors
+                    )
+                } && canPersist(
                     function.captured, functions: &functions, modules: &modules,
                     structs: &structs, errors: &errors
                 )
@@ -467,9 +472,11 @@ internal enum SessionSnapshotCodec {
                     "inputs": encodeFunctionInputs($0.inputs),
                     "outputs": encodeFunctionOutputs($0.outputs),
                 ] as [String: Any] } as Any? ?? NSNull(),
+                "dispatchGate": function.dispatchGate.map(encodeBody) as Any? ?? NSNull(),
                 "body": encodeBody(function.body),
                 "captured": try encodeBindings(function.captured),
                 "parentScope": function.parentScope,
+                "overloads": try function.overloads.map(encodeFunction),
             ]
         }
 
@@ -800,7 +807,14 @@ internal enum SessionSnapshotCodec {
             }
             defer { decodingFunctions.remove(id) }
             let object = try definition(id, in: functions)
-            guard let identity = UUID(uuidString: id),
+            let function = try decodeFunctionObject(object)
+            decodedFunctions[id] = function
+            return function
+        }
+
+        private func decodeFunctionObject(_ object: [String: Any]) throws -> FunctionValue {
+            guard let id = object["id"] as? String,
+                  let identity = UUID(uuidString: id),
                   let exported = object["exported"] as? Bool,
                   let copiesInputs = object["copiesInputs"] as? Bool,
                   let optionsPrepared = object["optionsPrepared"] as? Bool,
@@ -809,7 +823,8 @@ internal enum SessionSnapshotCodec {
                 throw SessionSnapshotError.invalidSnapshot("Session function is invalid")
             }
             let captured = try decodeBindings(object["captured"])
-            let function = FunctionValue(
+            let overloadObjects = object["overloads"] as? [[String: Any]] ?? []
+            return FunctionValue(
                 identity: identity,
                 name: object["name"] as? String,
                 isFenceConstructor: object["isFenceConstructor"] as? Bool ?? false,
@@ -822,12 +837,12 @@ internal enum SessionSnapshotCodec {
                 ),
                 optionsPrepared: optionsPrepared,
                 callback: try decodeCallback(object["callback"]),
+                dispatchGate: try decodeOptionalBody(object["dispatchGate"]),
                 body: try decodeBody(body),
                 captured: captured,
-                parentScope: parentScope
+                parentScope: parentScope,
+                overloads: try overloadObjects.map(decodeFunctionObject)
             )
-            decodedFunctions[id] = function
-            return function
         }
 
         private func decodeModule(_ id: String) throws -> ModuleValue {

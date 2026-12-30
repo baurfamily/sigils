@@ -51,11 +51,12 @@ import Testing
 }
 
 @Test func tokenizerRecognizesExistenceAndUnlessOperators() {
-    let tokens = lexemes(in: "?person.age person^?\"age\" (?! ?ready !{ 1 })")
+    let tokens = lexemes(in: "?person.age person^?\"age\" (?! ?ready !{ 1 }) #/ ?@0:path /")
 
     #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "?" })
     #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "^" })
     #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "(?!" })
+    #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "#/" })
 }
 
 @Test func tokenizerTreatsFenceContentsAsEmbeddedText() {

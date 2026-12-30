@@ -12,6 +12,7 @@ internal enum BinaryOperation: String, Sendable {
     case notEqual = "<>"
     case and = "&&"
     case or = "||"
+    case conforms = "?#"
 }
 
 internal indirect enum ParsedExpression: Sendable {
@@ -35,6 +36,11 @@ internal indirect enum ParsedExpression: Sendable {
 internal struct ParsedRecordField: Sendable {
     let key: ParsedExpression
     let value: ParsedExpression
+}
+
+internal enum ParsedDispatchGateCriterion: Sendable {
+    case equal(ParsedExpression, ParsedExpression)
+    case predicate(ParsedExpression)
 }
 
 internal enum ParsedRecordEntry: Sendable {

@@ -154,6 +154,8 @@ struct seed or attach methods. Undeclared source fields are dropped, and a
 prefix-optional omitted field remains absent. The result is an ordinary record.
 `value ?#Shape` only checks conformance and returns a boolean; `!Shape` performs
 hydration and can raise a type, initialization, or conversion error.
+The same predicate is valid inside a bracketed expression, for example
+`[value ?#Shape]`.
 
 Record literals and shape literals support comma-separated spread entries:
 `#(...record, replacement: 1)` and `#<(...BaseShape, replacement:string)`.
@@ -201,6 +203,14 @@ ordinary input contracts and attached `#(...)` option records.
 - `>|` — package all remaining private values.
 - `%callback<I>O` — require an attached callable with that signature.
 - `!!` — invoke the active function by identity.
+
+`#/ ... /` after a callable's complete signature adds dispatch criteria.
+`?@N` peeks private inputs, bare names inspect attached options, and `.self`
+inspects a struct receiver during method selection. Matching gates with more
+criteria take precedence; equal matches are ambiguous. Gate evaluation uses an
+immutable stack probe and never runs callable expressions.
+Option criteria see supplied values and literal declaration defaults; converters
+and computed defaults run only after dispatch selects a candidate.
 
 ```sigils
 {:apply<1 %operation<1>1
@@ -313,6 +323,7 @@ Important categories:
 - `invalid-stack-index`
 - `type-error`
 - `argument-error`
+- `dispatch-match-error`
 - `initialization-error`
 - `undefined-variable`
 - `undefined-field`

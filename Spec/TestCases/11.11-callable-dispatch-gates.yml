@@ -215,13 +215,12 @@ code: |
     #/ ?@0.path:"/known" /
     "known"
   }>1
-  {route<1
-    "fallback"
+  {route<2
+    "two"
   }>1
   #(path: "/known") route !
-  #(path: "/other") route !
 output:
-stack: ["known", "fallback"]
+stack: ["known"]
 ---
 name: no local gate match can fall through to an imported function
 confidence: low

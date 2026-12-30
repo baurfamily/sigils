@@ -36,10 +36,11 @@ public struct StudioModule: Identifiable, Hashable, Sendable {
     public let origin: StudioModuleOrigin
     public let url: URL?
     public let exports: [StudioModuleExport]
+    public let children: [StudioModule]
 
     public init(
         name: String, importName: String, origin: StudioModuleOrigin,
-        url: URL?, exports: [StudioModuleExport]
+        url: URL?, exports: [StudioModuleExport], children: [StudioModule] = []
     ) {
         id = "\(origin.rawValue):\(importName)"
         self.name = name
@@ -47,6 +48,9 @@ public struct StudioModule: Identifiable, Hashable, Sendable {
         self.origin = origin
         self.url = url
         self.exports = exports.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        self.children = children.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
@@ -275,9 +279,11 @@ public enum ProjectModuleIndex {
     }
 
     private static func module(
-        at location: URL, name: String, origin: StudioModuleOrigin
+        at location: URL, name: String, origin: StudioModuleOrigin,
+        importName qualifiedImport: String? = nil
     ) -> StudioModule? {
-        let importName = origin == .system ? "&:\(name)" : "&\(name)"
+        let importName = qualifiedImport
+            ?? (origin == .system ? "&:\(name)" : "&\(name)")
         let file = location.pathExtension.lowercased() == "rune"
             ? location
             : location.appendingPathExtension("rune")
@@ -308,16 +314,23 @@ public enum ProjectModuleIndex {
                 at: location, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
               ) else { return nil }
-        let exports = entries.compactMap { entry -> StudioModuleExport? in
+        let children = entries.compactMap { entry -> StudioModule? in
             let entryIsDirectory =
                 (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            guard entry.pathExtension.lowercased() == "rune" || entryIsDirectory,
-                  let child = module(
-                    at: entry,
-                    name: entry.deletingPathExtension().lastPathComponent,
-                    origin: origin
-                  ) else { return nil }
-            return StudioModuleExport(
+            guard entry.pathExtension.lowercased() == "rune" || entryIsDirectory else {
+                return nil
+            }
+            let childName = entry.deletingPathExtension().lastPathComponent
+            let root = importName.hasPrefix("&:")
+                ? String(importName.dropFirst(2))
+                : String(importName.dropFirst())
+            return module(
+                at: entry, name: childName, origin: origin,
+                importName: "\(root):\(childName)"
+            )
+        }
+        let exports = children.map { child in
+            StudioModuleExport(
                 id: "\(importName):\(child.name)",
                 name: child.name,
                 kind: .module,
@@ -328,7 +341,7 @@ public enum ProjectModuleIndex {
         guard !exports.isEmpty else { return nil }
         return StudioModule(
             name: name, importName: importName, origin: origin,
-            url: location, exports: exports
+            url: location, exports: exports, children: children
         )
     }
 

@@ -628,20 +628,21 @@ output:
 stack: [14]
 ---
 name: self in a seed reflects current fields without changing earlier snapshots
-confidence: medium
+confidence: low
 commentary: |
-  Omitted typed inputs may be null during the seed. A later .self read sees
-  the initialized value, while an earlier saved value remains unchanged.
+  Previously an omitted typed input appeared as null during the seed. It is now
+  absent, so an earlier saved receiver reports false for the field's existence.
+  A later .self read sees the initialized value while the snapshot stays absent.
 code: |
   {#Mammal<#(sound:string, legs:integer~4, ~paws:integer)
     .self ->before
     paws~legs ->paws
-    [before.paws == .null] !print
+    before^?"paws" !print
     .self.paws !print
   ;}
   Mammal#(sound: "Bark")
 output: |
-  .true
+  .false
   4
 stack: [{"struct:Mammal": {sound: "Bark", legs: 4, paws: 4}}]
 ---

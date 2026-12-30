@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 #if canImport(Darwin)
 import Darwin
 #else
@@ -157,6 +158,7 @@ public enum ErrorCode: String, Sendable {
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
+    case parseError = "parse-error"
     case numericOverflow = "numeric-overflow"
     case unknownFunction = "unknown-function"
     case undefinedVariable = "undefined-variable"
@@ -974,6 +976,15 @@ fileprivate struct Parser: Sendable {
     private static let lowercaseStringIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C072"
     )!
+    private static let parseJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C080"
+    )!
+    private static let tryParseJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C081"
+    )!
+    private static let stringifyJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C082"
+    )!
     private static let delayIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
     )!
@@ -1313,7 +1324,13 @@ fileprivate struct Parser: Sendable {
             }
             let function = try functionDefinition()
             if let name = function.name {
-                try bind(.function(function), named: name, in: scopeID)
+                if function.isFenceConstructor,
+                   LanguageType.primitiveBindings[name] != nil {
+                    // Fence constructors have their own lookup path and may share
+                    // a spelling with a primitive type.
+                } else {
+                    try bind(.function(function), named: name, in: scopeID)
+                }
                 if function.exported {
                     exportedNames.insert(name)
                     exportValue(.function(function), named: name)
@@ -3563,6 +3580,86 @@ fileprivate struct Parser: Sendable {
         stack.append(.number(Double(count)))
     }
 
+    func jsonValue(from text: String) throws(LanguageError) -> Value {
+        guard let data = text.data(using: .utf8) else {
+            throw error("JSON source is not valid UTF-8", code: .parseError)
+        }
+        do {
+            return try valueFromJSONObject(
+                JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            )
+        } catch let failure as LanguageError {
+            throw failure
+        } catch let failure {
+            throw self.error(
+                "Invalid JSON: \(failure.localizedDescription)",
+                code: .parseError
+            )
+        }
+    }
+
+    func valueFromJSONObject(_ object: Any) throws(LanguageError) -> Value {
+        if object is NSNull { return .null }
+        if let string = object as? String { return .string(string) }
+        if let number = object as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .boolean(number.boolValue)
+            }
+            return .number(number.doubleValue)
+        }
+        if let array = object as? [Any] {
+            return .array(try array.map(valueFromJSONObject))
+        }
+        if let dictionary = object as? [String: Any] {
+            var fields: [Value: Value] = [:]
+            var entries: [(key: Value, value: Value)] = []
+            for (key, value) in dictionary {
+                let keyValue = Value.string(key)
+                fields[keyValue] = try valueFromJSONObject(value)
+                entries.append((key: keyValue, value: fields[keyValue]!))
+            }
+            entries.sort {
+                guard case .string(let left) = $0.key,
+                      case .string(let right) = $1.key else { return false }
+                return left < right
+            }
+            return .record(RecordValue(fields: fields, entries: entries))
+        }
+        throw error("JSON contains an unsupported value", code: .parseError)
+    }
+
+    func jsonObject(from value: Value) throws(LanguageError) -> Any {
+        switch value {
+        case .null: return NSNull()
+        case .boolean(let boolean): return boolean
+        case .number(let number):
+            guard number.isFinite else {
+                throw error("JSON cannot encode non-finite numbers", code: .typeError)
+            }
+            return number
+        case .string(let string): return string
+        case .array(let values): return try values.map(jsonObject)
+        case .record(let record):
+            var object: [String: Any] = [:]
+            for (key, value) in record.fields {
+                guard case .string(let name) = key else {
+                    throw error("JSON object keys must be strings", code: .typeError)
+                }
+                object[name] = try jsonObject(from: value)
+            }
+            return object
+        case .structure(let structure):
+            return try jsonObject(from: .record(structure.fields))
+        case .tuple(let values):
+            return try values.map(jsonObject)
+        case .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
+             .errorType, .structType, .error, .resource, .fileHandle, .stdioHandle,
+             .task, .timer, .taskState, .tcpListener, .tcpStream, .httpRequest,
+             .boundary:
+            throw error("Value cannot be encoded as JSON", code: .typeError)
+        }
+    }
+
     func cardinality(of value: Value) throws(LanguageError) -> Int {
         switch value {
         case .array(let values): return values.count
@@ -4047,6 +4144,34 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "json" {
+            let key = "native:json"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(), name: name,
+                table: [
+                    "json": .function(FunctionValue(
+                        identity: Self.parseJSONIdentity, name: "json",
+                        isFenceConstructor: true, exported: true,
+                        inputs: .fixed(1), copiesInputs: false, outputs: .fixed(1),
+                        options: nil, optionsPrepared: false, callback: nil,
+                        body: FunctionBody(characters: [], locations: []),
+                        captured: [:], parentScope: lexicalRoot()
+                    )),
+                    "parse": .function(nativeFunction(
+                        named: "parse", kind: .parseJSON, outputs: .fixed(1)
+                    )),
+                    "tryParse": .function(nativeFunction(
+                        named: "tryParse", kind: .tryParseJSON, outputs: .fixed(1)
+                    )),
+                    "stringify": .function(nativeFunction(
+                        named: "stringify", kind: .stringifyJSON, outputs: .fixed(1)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         if name == "process" {
             return Value.module(ModuleValue(
                 identity: UUID(),
@@ -4427,6 +4552,9 @@ fileprivate struct Parser: Sendable {
         case .collectionTuples: Self.collectionTuplesIdentity
         case .collectionZip: Self.collectionZipIdentity
         case .lowercaseString: Self.lowercaseStringIdentity
+        case .parseJSON: Self.parseJSONIdentity
+        case .tryParseJSON: Self.tryParseJSONIdentity
+        case .stringifyJSON: Self.stringifyJSONIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -7715,6 +7843,38 @@ fileprivate struct Parser: Sendable {
             let number = parseFiniteNumber(text)
             _ = stack.removeLast()
             stack.append(number.map(Value.number) ?? .null)
+        case .parseJSON, .tryParseJSON:
+            guard let input = stack.last else {
+                throw error("JSON parsing requires one string", code: .stackUnderflow)
+            }
+            guard case .string(let text) = input else {
+                throw error("JSON parsing requires a string", code: .typeError)
+            }
+            _ = stack.removeLast()
+            do {
+                stack.append(try jsonValue(from: text))
+            } catch let failure {
+                if native == .tryParseJSON {
+                    stack.append(.null)
+                } else {
+                    throw failure
+                }
+            }
+        case .stringifyJSON:
+            guard let input = stack.last else {
+                throw error("JSON stringification requires one value", code: .stackUnderflow)
+            }
+            let object = try jsonObject(from: input)
+            let data: Data
+            do {
+                data = try JSONSerialization.data(
+                    withJSONObject: object, options: [.fragmentsAllowed, .sortedKeys]
+                )
+            } catch {
+                throw self.error("Cannot encode JSON value", code: .typeError)
+            }
+            _ = stack.removeLast()
+            stack.append(.string(String(decoding: data, as: UTF8.self)))
         case .toString:
             guard let input = stack.last else {
                 throw error("Function needs one input value", code: .stackUnderflow)
@@ -8237,6 +8397,9 @@ fileprivate struct Parser: Sendable {
         if identity == Self.collectionTuplesIdentity { return .collectionTuples }
         if identity == Self.collectionZipIdentity { return .collectionZip }
         if identity == Self.lowercaseStringIdentity { return .lowercaseString }
+        if identity == Self.parseJSONIdentity { return .parseJSON }
+        if identity == Self.tryParseJSONIdentity { return .tryParseJSON }
+        if identity == Self.stringifyJSONIdentity { return .stringifyJSON }
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
@@ -8832,13 +8995,19 @@ fileprivate struct Parser: Sendable {
     func fenceReference(first: String, segments: [String]) throws(LanguageError) -> Value {
         if segments.isEmpty {
             if let local = context.scopes[scopeID]?.bindings[first] {
-                return local
-            }
-            if let primitive = LanguageType.primitiveBindings[first] {
-                return primitive
+                if case .function(let function) = local, function.isFenceConstructor {
+                    return local
+                }
             }
             let candidates = importedExportCandidates(named: first)
+                .filter {
+                    guard case .function(let function) = $0 else { return false }
+                    return function.isFenceConstructor
+                }
             guard candidates.count == 1 else {
+                if candidates.isEmpty, let primitive = LanguageType.primitiveBindings[first] {
+                    return primitive
+                }
                 let message = candidates.isEmpty
                     ? "Unknown fence constructor \(first)"
                     : "Ambiguous fence constructor \(first)"
@@ -8899,6 +9068,17 @@ fileprivate struct Parser: Sendable {
         let callerStack = stack
         stack = EvaluationStack([.string(text)])
         defer { stack = callerStack }
+        if try invokeNativeIfNeeded(
+            constructor, callback: nil, segmentInput: false, output: &output
+        ) {
+            guard let result = stack.last, stack.count == 1 else {
+                throw error(
+                    "Fence constructor did not produce exactly one value",
+                    code: .typeError
+                )
+            }
+            return result
+        }
         try invoke(constructor, callback: nil, segmentInput: false, output: &output)
         guard let result = stack.last, stack.count == 1 else {
             throw error(

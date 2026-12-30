@@ -68,6 +68,9 @@ public struct FunctionValue: Hashable, Sendable {
         case collectionTuples
         case collectionZip
         case lowercaseString
+        case parseJSON
+        case tryParseJSON
+        case stringifyJSON
     }
 
     public var signature: String {

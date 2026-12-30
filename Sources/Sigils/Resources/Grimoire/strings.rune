@@ -9,6 +9,8 @@ usage:
 &collections
 &:regex
 
+{`:string @0}
+
 {joinParts<2
   ->separator ->parts
   separator "" + ->separator

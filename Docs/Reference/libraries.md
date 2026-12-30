@@ -11,12 +11,51 @@ System libraries are imported from the bundled Grimoire:
 &:regex
 &:time
 &:process
+&:json
 &:http
 ```
 
 Collection and string behavior is implemented in `.rune` source. `numbers`,
 `regex`, `time`, and `process` are native modules, while stream-backed `console`
 operations use explicitly supported interpreter primitives.
+
+## `json`
+
+| Export | Contract |
+| --- | --- |
+| `parse` | JSON text → Sigils JSON value; malformed input raises `parse-error` |
+| `tryParse` | JSON text → value or `.null` on malformed input |
+| `stringify` | supported Sigils value → compact, sorted-key JSON text |
+
+```sigils
+&:json
+
+"{\"method\":\"POST\"}" !json:parse
+#(method: "POST") !json:stringify
+```
+
+`json` is also a fence constructor:
+
+````sigils
+```json
+{"method":"POST"}
+```
+````
+
+Attaching a shape creates a template that parses the rendered JSON:
+
+````sigils
+```json#<(method:string)
+{"method":"{{method}}"}
+```
+->requestTemplate
+
+requestTemplate#(method: "POST")
+````
+
+JSON scalar fragments are accepted, and mapping preserves the complete value
+domain: objects to records, arrays to arrays, numbers, strings, booleans, and
+null. `stringify` rejects non-string record keys and values unsupported by JSON.
 
 ## `process`
 

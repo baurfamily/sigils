@@ -168,11 +168,11 @@ declared `remote:` (for any value) unless it has a named struct contract.
 Resolve imported types before declaring a shape that references them; shape
 literals capture their type values when they are evaluated.
 
-**Gotcha: optional does not mean defaulted.** `~prefix:string` permits the input
-key to be omitted. It does not choose a value for the missing key. A record
-hydration may therefore leave an optional field absent, but a function or
-method option must be initialized before the function runs. Omitting
-`~prefix:string` from a call therefore raises `initialization-error`.
+**Optional does not mean defaulted.** `~prefix:string` permits the input key to
+be omitted and does not choose a value for the missing key. Omitted optional
+shape fields, struct fields, and function or method options remain absent.
+Inside a function or method, `?prefix` distinguishes absence from a supplied
+value; reading `prefix` directly raises `undefined-variable`.
 
 Give the option an explicit default when omission should succeed:
 
@@ -182,7 +182,7 @@ Give the option an explicit default when omission should succeed:
 }>0
 ```
 
-`!report` now uses the empty string. With `~prefix:string` alone, no implicit
+`!report` now binds the empty string. With `~prefix:string` alone, no implicit
 default—including `.null`—is supplied.
 
 An individual shape field can compose an input fallback, converter, converter
@@ -223,9 +223,10 @@ dog !report
 The seed runs between the contract and `;`. Without a seed, the separator can
 be omitted and the remaining body contains only method definitions. A prefix
 `~` on a field name permits that key to be omitted, while a postfix `~4`
-permits omission and supplies a default. Thus `~paws:integer` expects the seed
-to initialize `paws`, and `legs:integer~4` supplies `4` before the seed runs.
-Any omitted typed field must be initialized before the seed finishes. A bare
+permits omission and supplies a default. Thus `~paws:integer` may remain
+absent after the seed, while `legs:integer~4` supplies `4` before the seed runs.
+Any omitted required typed field must be initialized before the seed finishes.
+Omitted optional fields may remain absent in the completed struct. A bare
 trailing `~` is invalid. `string`, `integer`, and `boolean` are supported field
 types. A supplied `.null` is not a valid value for these types.
 
@@ -247,14 +248,13 @@ receiver as `.self`. Assigning a field binding in a method raises
 runs whenever a conversion is needed, including repeated
 calls on the original record. Calls on an already matching struct do not
 re-run its seed. A supplied value of the wrong type raises `argument-error`;
-an uninitialized field after the seed raises `initialization-error`.
+a required uninitialized field after the seed raises `initialization-error`.
 
-In a seed, `.self` reflects the current fields, including temporarily null
-omitted inputs; saved values remain snapshots. An incomplete receiver cannot
-be used to call a method. In seeds and methods, `.type` is the declaring type,
-and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
-raise `invalid-context` elsewhere and are not implicitly captured by nested
-functions.
+In a seed, `.self` reflects the current fields; omitted optional fields are
+absent, and saved values remain snapshots. Optional absence does not prevent
+calling a method. In seeds and methods, `.type` is the declaring type, and
+`.type#(...)` constructs a new value of it. Both `.self` and `.type` raise
+`invalid-context` elsewhere and are not implicitly captured by nested functions.
 
 Same-type structs compare by completed fields.
 

@@ -4740,7 +4740,11 @@ fileprivate struct Parser: Sendable {
             case .seed(let definition, let source):
                 var fields = source.fields
                 for field in definition.fields {
-                    fields[.string(field.name)] = variables[field.name] ?? .null
+                    if let value = variables[field.name] {
+                        fields[.string(field.name)] = value
+                    } else {
+                        fields.removeValue(forKey: .string(field.name))
+                    }
                 }
                 return .structure(StructValue(definition: definition, fields: RecordValue(fields)))
             case nil: throw error(".self requires a struct context", code: .invalidContext)
@@ -6810,8 +6814,10 @@ fileprivate struct Parser: Sendable {
         let instance: StructValue
         if method != nil, case .structure(let existing) = input, existing.definition == definition {
             guard definition.fields.allSatisfy({ field in
-                guard let value = existing.fields.fields[.string(field.name)] else { return false }
-                return value != .null
+                guard let value = existing.fields.fields[.string(field.name)] else {
+                    return field.optional
+                }
+                return value != .null || field.type == .any
             }) else {
                 throw error("Cannot call a method on an incomplete struct", code: .initializationError)
             }
@@ -7074,8 +7080,8 @@ fileprivate struct Parser: Sendable {
                     )
                 }
             } else if option.optional {
-                throw error("\(owner) option \(option.name) was not initialized",
-                            code: .initializationError)
+                captured.removeValue(forKey: option.name)
+                continue
             } else {
                 throw error("Missing required \(owner.lowercased()) option \(option.name)",
                             code: owner == "Function" ? .argumentError : .typeError)
@@ -7183,7 +7189,11 @@ fileprivate struct Parser: Sendable {
         }
         var bindings = definition.captured
         for field in definition.fields {
-            bindings[field.name] = suppliedFields[.string(field.name)] ?? .null
+            if let value = suppliedFields[.string(field.name)] {
+                bindings[field.name] = value
+            } else {
+                bindings.removeValue(forKey: field.name)
+            }
         }
         let local = context.makeScope(
             bindings: bindings, parent: definition.parentScope, taskOwner: taskOwner
@@ -7249,8 +7259,12 @@ fileprivate struct Parser: Sendable {
         }
         var fields = keepExtras ? source.fields : [:]
         for field in definition.fields {
-            guard let value = seed.context.scopes[local]?.bindings[field.name],
-                  (value != .null || field.type == .any) else {
+            guard let value = seed.context.scopes[local]?.bindings[field.name] else {
+                if field.optional { continue }
+                throw error("\(definition.name).\(field.name) was not initialized",
+                            code: .initializationError)
+            }
+            guard value != .null || field.type == .any else {
                 throw error("\(definition.name).\(field.name) was not initialized", code: .initializationError)
             }
             fields[.string(field.name)] = try prepareFieldValue(

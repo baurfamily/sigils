@@ -300,7 +300,8 @@ func nestedArraysRetainClosureEnvironments(inRootBinding: Bool) {
     let parent = context.makeScope(bindings: ["x": .number(10)], parent: 0)
     let unused = context.makeScope(bindings: [:], parent: 0)
     let function = FunctionValue(
-        identity: UUID(), name: nil, exported: false, inputs: .fixed(0), copiesInputs: false,
+        identity: UUID(), name: nil, isFenceConstructor: false, exported: false,
+        inputs: .fixed(0), copiesInputs: false,
         outputs: .fixed(1), options: nil, optionsPrepared: false, callback: nil,
         body: FunctionBody(characters: [], locations: []),
         captured: [:], parentScope: parent
@@ -321,7 +322,8 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     let parent = context.makeScope(bindings: ["x": .number(10)], parent: 0)
     let unused = context.makeScope(bindings: [:], parent: 0)
     let function = FunctionValue(
-        identity: UUID(), name: nil, exported: false, inputs: .fixed(0), copiesInputs: false,
+        identity: UUID(), name: nil, isFenceConstructor: false, exported: false,
+        inputs: .fixed(0), copiesInputs: false,
         outputs: .fixed(1), options: nil, optionsPrepared: false, callback: nil,
         body: FunctionBody(characters: [], locations: []),
         captured: [:], parentScope: parent

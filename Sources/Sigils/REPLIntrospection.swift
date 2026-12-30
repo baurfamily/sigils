@@ -21,7 +21,9 @@ public struct REPLModuleInfo: Hashable, Sendable {
 
 public extension Interpreter {
     func availableModules() -> [REPLModuleListing] {
-        var listings = ["bytes", "http", "net", "numbers", "regex", "time"].map {
+        var listings = [
+            "bytes", "http", "json", "net", "numbers", "process", "regex", "time",
+        ].map {
             REPLModuleListing(name: $0, origin: "system", location: "native")
         }
         var seen = Set(listings.map(\.name))
@@ -114,7 +116,7 @@ public extension Interpreter {
 
     private func introspectionKind(_ value: Value) -> String {
         switch value {
-        case .function: "function"
+        case .function(let function): function.isFenceConstructor ? "fence" : "function"
         case .module: "module"
         case .structType: "struct"
         case .shape: "shape"

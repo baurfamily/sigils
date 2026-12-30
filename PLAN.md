@@ -222,14 +222,22 @@ interoperability.
   making their handles use the same task-producing model as network reads.
 - Add a structured logging rune with request/error-oriented fields and output
   destinations suitable for application servers.
-- Add explicit environment-variable inspection and lookup without making the
-  process environment part of ordinary lexical scope.
 - Let Studio's debug console follow environment-controlled verbosity rather
   than unconditional diagnostic output.
 - Define in-language reflection that exposes useful `/runes`, `/exports`,
   `/bindings`, and task inspection capabilities.
 - Support a leading `#!` shebang on file sources and imported rune files while
   preserving source line locations and rejecting shebangs elsewhere.
+
+### Fenced literals and templates
+
+- Add longer closing fences when embedded text may itself contain triple
+  backticks.
+- Build concrete `json`, `html`, and other fenced constructors as separate
+  libraries; choose native parsers only where correctness or performance needs
+  them.
+- Consider explicit raw/deferred helpers only if shape-attached templates do
+  not cover the use case.
 
 ## Runtime and tooling
 

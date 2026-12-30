@@ -13,9 +13,16 @@ public enum SourceCompletenessChecker {
         var pending: [(closer: Character, location: SourceLocation)] = []
         var pendingInvalid: LanguageError?
         let closers: [Character: Character] = ["{": "}", "[": "]", "(": ")"]
-        var cursor = 0
+        var cursor = shebangRange(in: characters)?.upperBound ?? 0
 
         while cursor < characters.count {
+            if startsFenceLiteral(in: characters, at: cursor) {
+                guard let end = fenceLiteralEnd(in: characters, from: cursor) else {
+                    return .incomplete(expected: "```")
+                }
+                cursor = end + 1
+                continue
+            }
             if cursor + 1 < characters.count,
                characters[cursor] == "/", characters[cursor + 1] == "*" {
                 cursor += 2

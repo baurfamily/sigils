@@ -134,9 +134,83 @@ Triple quotes create normalized multiline text:
 
 This produces `"first\n  indented\nlast"`. Interpolation works inside both forms.
 
+The standard `strings` rune also exports a plain `string` fence:
+
+````sigils
+&:strings
+
+```string
+ordinary text
+```
+````
+
+It returns the normalized or rendered text unchanged and supports the same
+shape-attached template behavior as any other fence.
+
 Regular expressions are available through `/pattern/flags` literals and the
 `regex` system library; see the [library reference](../Reference/libraries.md#regex).
 Escape sequences and alternate raw delimiters remain deferred.
+
+## Fenced literals and templates
+
+A fenced literal delegates construction of embedded text to a Sigils-defined
+fence constructor. The constructor receives the normalized source text and must
+return one value:
+
+````sigils
+{`quoted
+  ->text
+  "[" text "]" + +
+}
+
+```quoted
+hello
+```
+````
+
+This produces `"[hello]"`. Constructors infer one input and one output; `<1`
+and `>1` may still be written explicitly. The declaration marker is a backtick,
+and exported constructors use the normal export position:
+
+````sigils
+{`:quoted
+  ->text
+  text
+}
+````
+
+Fenced contents retain comment spellings and remove the opener's indentation
+baseline, like triple-quoted strings.
+
+An attached shape makes the fence a reusable template:
+
+````sigils
+#<(method:string) ->RequestShape
+
+```quoted#RequestShape
+Method: {{method}}
+```
+->template
+
+template#(method: "GET")
+template#(method: "POST")
+````
+
+With no shape, interpolation and construction happen immediately. With a
+shape, the text is freeze-dried as a template and construction happens only
+when a record is applied. Named and inline shapes are both accepted. Template
+application hydrates the record, evaluates interpolation, calls the same fence
+constructor, and returns its constructed value.
+
+Exported fences are selected through their module:
+
+````sigils
+&formats
+
+```formats:html
+<p>Hello</p>
+```
+````
 
 ## Challenge: preserve the grapheme
 

@@ -6,19 +6,30 @@ internal struct SanitizedSource: Sendable {
     let error: LanguageError?
 }
 
-internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> SanitizedSource {
+internal func sanitizeSource(
+    _ source: String, allowingFrontmatter: Bool, allowingShebang: Bool = true
+) -> SanitizedSource {
     var characters = Array(source)
     var locations = sourceLocations(source)
 
     let hasBOM = characters.first == "\u{FEFF}"
+    let shebang = allowingShebang ? shebangRange(in: characters) : nil
     if hasBOM {
         characters[0] = " "
     }
+    if let shebang {
+        for index in shebang where !characters[index].isNewline {
+            characters[index] = " "
+        }
+    }
+    let leadingMetadataStart = shebang?.upperBound ?? (hasBOM ? 1 : 0)
 
     if allowingFrontmatter {
-        let frontmatter = frontmatterRange(in: characters, startingAt: hasBOM ? 1 : 0)
+        let frontmatter = frontmatterRange(
+            in: characters, startingAt: leadingMetadataStart
+        )
         if frontmatter.started && frontmatter.range == nil {
-            let position = hasBOM ? 1 : 0
+            let position = leadingMetadataStart
             return SanitizedSource(
                 characters: characters,
                 locations: locations,
@@ -38,6 +49,18 @@ internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> San
     var cursor = 0
     var lexicalError: LanguageError?
     while cursor < characters.count {
+        if startsFenceLiteral(in: characters, at: cursor) {
+            if let end = fenceLiteralEnd(in: characters, from: cursor) {
+                if let error = sanitizeInterpolationBodies(in: &characters, range: cursor...end) {
+                    lexicalError = error
+                    break
+                }
+                cursor = end + 1
+            } else {
+                cursor = characters.count
+            }
+            continue
+        }
         if characterStartsWithQuote(characters[cursor]) {
             if let end = quotedLiteralEnd(in: characters, from: cursor) {
                 if let error = sanitizeInterpolationBodies(in: &characters, range: cursor...end) {
@@ -254,6 +277,39 @@ internal func startsWithTripleQuote(_ characters: [Character], at position: Int)
         && characters[position + 2] == "\""
 }
 
+internal func startsFenceLiteral(in characters: [Character], at position: Int) -> Bool {
+    position + 2 < characters.count
+        && characters[position] == "`"
+        && characters[position + 1] == "`"
+        && characters[position + 2] == "`"
+}
+
+internal func fenceLiteralEnd(in characters: [Character], from start: Int) -> Int? {
+    guard startsFenceLiteral(in: characters, at: start) else { return nil }
+    var lineStart = start
+    while lineStart > 0, !characters[lineStart - 1].isNewline { lineStart -= 1 }
+    let indentation = start - lineStart
+    var cursor = start + 3
+    while cursor < characters.count, !characters[cursor].isNewline { cursor += 1 }
+    guard cursor < characters.count else { return nil }
+    cursor += 1
+
+    while cursor < characters.count {
+        let closingStart = cursor + indentation
+        var lineEnd = cursor
+        while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+        if closingStart + 3 <= lineEnd,
+           characters[cursor..<closingStart].allSatisfy({ $0 == " " }),
+           startsFenceLiteral(in: characters, at: closingStart),
+           characters[(closingStart + 3)..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) {
+            return closingStart + 2
+        }
+        guard lineEnd < characters.count else { return nil }
+        cursor = lineEnd + 1
+    }
+    return nil
+}
+
 internal func quotedLiteralEnd(in characters: [Character], from start: Int) -> Int? {
     guard characterStartsWithQuote(characters[start]) else { return nil }
     if startsWithTripleQuote(characters, at: start) {
@@ -357,7 +413,8 @@ private func sanitizeInterpolationBodies(
             let bodyStart = cursor + 2
             let bodyEnd = closing - 1
             let sanitized = sanitizeSource(
-                String(characters[bodyStart..<bodyEnd]), allowingFrontmatter: false
+                String(characters[bodyStart..<bodyEnd]), allowingFrontmatter: false,
+                allowingShebang: false
             )
             if let error = sanitized.error { return error }
             for index in bodyStart..<bodyEnd {
@@ -369,6 +426,18 @@ private func sanitizeInterpolationBodies(
         cursor += 1
     }
     return nil
+}
+
+internal func shebangRange(in characters: [Character]) -> Range<Int>? {
+    let start = characters.first == "\u{FEFF}" ? 1 : 0
+    guard start + 1 < characters.count,
+          characters[start] == "#", characters[start + 1] == "!" else {
+        return nil
+    }
+    var end = start + 2
+    while end < characters.count, !characters[end].isNewline { end += 1 }
+    if end < characters.count { end += 1 }
+    return start..<end
 }
 
 private func frontmatterRange(

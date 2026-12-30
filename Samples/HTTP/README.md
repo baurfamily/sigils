@@ -66,11 +66,16 @@ curl -X POST \
   -H 'X-Example: reflected' \
   --data 'hello from the client' \
   'http://127.0.0.1:8080/echo'
+
+curl -H 'Accept: text/html' \
+  'http://127.0.0.1:8080/'
 ```
 
+By default the response is JSON. An `Accept` header containing `text/html`
+selects an HTML page containing the same reflected JSON inside a `<pre>`.
 The response reports the method, raw target, path, query, HTTP version, remote
-endpoint, headers, body bytes, and decoded text. Invalid UTF-8 body data remains
-visible through the byte display while the `text` field reports `null`.
+endpoint, headers, displayed body bytes, and decoded text. Invalid UTF-8 body
+data remains visible through the byte display while the `text` field is `null`.
 
 This sample uses the manually handled `http:server:listen` layer directly. It
 does not add routing or a framework.

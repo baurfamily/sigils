@@ -16,11 +16,11 @@ until a supported Swift Windows runner is available.
 
 | Command | Purpose |
 | --- | --- |
-| `bin/sigils repl` | Start the persistent interactive REPL |
-| `bin/sigils program.sigils` | Execute a source file |
-| `bin/sigils run program.sigils` | Explicit long form for file execution |
-| `bin/sigils -` | Execute one program from standard input |
-| `bin/sigils run -` | Explicit long form for standard-input execution |
+| `bin/sigils repl [-- args ...]` | Start the persistent interactive REPL |
+| `bin/sigils program.sigils [-- args ...]` | Execute a source file |
+| `bin/sigils run program.sigils [-- args ...]` | Explicit long form for file execution |
+| `bin/sigils - [-- args ...]` | Execute one program from standard input |
+| `bin/sigils run - [-- args ...]` | Explicit long form for standard-input execution |
 | `bin/sigils spec [paths ...]` | Run YAML behavior cases |
 | `bin/sigils runes [paths ...]` | Discover rune libraries and metadata |
 | `bin/sigils --version` | Print separate language and tooling versions |
@@ -31,12 +31,31 @@ Examples:
 ```sh
 bin/sigils Samples/Fibonacci/fibonacci.sigils
 bin/sigils run Samples/Interactive/number-guess.sigils
+bin/sigils greet.rune -- --name Ada
+bin/sigils repl -- --profile development
 printf '"hello" !print\n' | bin/sigils -
 printf '1 4 + !print\n' | bin/sigils run -
 ```
 
 `bin/sigils` with no arguments starts the REPL when stdin is a terminal.
 Redirected input without arguments is executed as one program.
+
+Import `&:process` to inspect the invocation. `process:argv` contains the source
+name at index 0 followed by its arguments. For standard input, index 0 is `-`.
+For `repl`, the separator is retained at index 0 as a source-name sentinel, so
+argument counts and indexing match script execution. `process:env` is a record
+containing the process environment.
+
+Use `--` before script arguments to reserve future Sigils command-line options.
+For Unix shebang compatibility, script arguments are also accepted when `--` is
+omitted; the operating system cannot insert the separator automatically.
+
+```sigils
+&:process
+&:console
+process:argv !console:print
+process:env^@"HOME" !console:print
+```
 
 ## REPL sessions
 

@@ -1,0 +1,148 @@
+# JSON parsing is available through &:json and maps JSON values directly into
+# ordinary Sigils values: objects to records, arrays to arrays, numbers to
+# numbers, strings to strings, booleans to booleans, and null to .null. Top-level
+# scalar fragments are accepted intentionally, matching RFC 8259 JSON texts.
+---
+name: JSON fence constructs a record
+confidence: high
+code: |2
+  &:json
+  ```json
+  {
+    "name": "Ada",
+    "active": true,
+    "score": 12.5,
+    "missing": null
+  }
+  ```
+output:
+stack:
+  - record:
+      name: Ada
+      active: true
+      score: 12.5
+      missing: null
+---
+name: JSON fence accepts nested arrays and objects
+confidence: high
+code: |2
+  &:json
+  ```json
+  {
+    "items": [1, {"name": "two"}, false]
+  }
+  ```
+output:
+stack:
+  - record:
+      items:
+        - 1
+        - {record: {name: two}}
+        - false
+---
+name: JSON fence supports top-level scalar fragments
+confidence: high
+code: |2
+  &:json
+  ```json
+  "hello"
+  ```
+  ```json
+  42
+  ```
+  ```json
+  null
+  ```
+output:
+stack: [hello, 42, null]
+---
+name: JSON fence templates parse the rendered result
+confidence: high
+code: |2
+  &:json
+  ```json#<(method:string)
+  {"method":"{{method}}"}
+  ```
+  ->template
+  template#(method: "POST")
+output:
+stack:
+  - record:
+      method: POST
+---
+name: JSON fence reports malformed rendered JSON as a parse error
+confidence: high
+code: |2
+  &:json
+  ```json
+  {"broken":
+  ```
+error: parse-error
+stack:
+---
+name: JSON parse converts strings explicitly
+confidence: high
+code: |
+  &:json
+  "{\"value\":7}" !json:parse
+output:
+stack:
+  - record:
+      value: 7
+---
+name: JSON tryParse returns null for malformed JSON
+confidence: high
+code: |
+  &:json
+  "{\"value\":" !json:tryParse
+output:
+stack: [null]
+---
+name: JSON parse reports malformed JSON as a parse error
+confidence: high
+code: |
+  &:json
+  "{\"value\":" !json:parse
+error: parse-error
+stack:
+---
+name: JSON stringify emits compact deterministic JSON
+confidence: high
+code: |
+  &:json
+  | 1 2 |< ->items
+  #(z: 2, name: "Ada", active: .true, items: items) !json:stringify
+output:
+stack:
+  - '{"active":true,"items":[1,2],"name":"Ada","z":2}'
+---
+name: JSON stringify accepts arrays and scalar values
+confidence: high
+code: |
+  &:json
+  | 1 "two" .null |< !json:stringify
+output:
+stack:
+  - '[1,"two",null]'
+---
+name: JSON values round trip through stringify and parse
+confidence: high
+code: |
+  &:json
+  | "api" "v1" |< ->tags
+  #(nested: #(method: "POST"), tags: tags) !json:stringify !json:parse
+output:
+stack:
+  - record:
+      nested: {record: {method: POST}}
+      tags: [api, v1]
+---
+name: JSON stringify rejects records with non-string keys
+confidence: high
+code: |
+  &:json
+  #(7: "numeric key") !json:stringify
+error: type-error
+stack:
+  - record:
+      7: numeric key

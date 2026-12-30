@@ -1,0 +1,35 @@
+# &:strings exports a plain string fence. It has the same eager/template rules
+# as every other fence and returns the normalized or rendered text unchanged.
+---
+name: string fence eagerly constructs text
+confidence: high
+code: |2
+  &:strings
+  "Ada" ->name
+  ```string
+  hello, {{name}}
+  ```
+output:
+stack: ["hello, Ada"]
+---
+name: string fence creates reusable templates
+confidence: high
+code: |2
+  &:strings
+  ```string#<(name:string)
+  hello, {{name}}
+  ```
+  ->template
+  template#(name: "Ada")
+output:
+stack: ["hello, Ada"]
+---
+name: string fence is available through a module alias
+confidence: high
+code: |2
+  &:strings =>text
+  ```text:string
+  hello
+  ```
+output:
+stack: [hello]

@@ -75,3 +75,31 @@ import Sigils
         return
     }
 }
+
+@Test func sourceCompletenessIgnoresShebangContents() {
+    for source in [
+        "#!/usr/bin/env sigils --args='['\n1",
+        "\u{FEFF}#!/usr/bin/env sigils --args='['\n1",
+    ] {
+        guard case .complete = SourceCompletenessChecker.classify(source) else {
+            Issue.record("Shebang contents should not affect completeness")
+            return
+        }
+    }
+}
+
+@Test func sourceCompletenessWaitsForFencedLiteralClosers() {
+    guard case .complete = SourceCompletenessChecker.classify(
+        "```text\n{\"key\":\"value\"}\n```"
+    ) else {
+        Issue.record("Closed fence should be complete")
+        return
+    }
+    guard case .incomplete(let expected) = SourceCompletenessChecker.classify(
+        "```text\n{\"key\":\"value\"}"
+    ) else {
+        Issue.record("Open fence should remain incomplete")
+        return
+    }
+    #expect(expected == "```")
+}

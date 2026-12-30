@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 #if canImport(Darwin)
 import Darwin
 #else
@@ -43,6 +44,7 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case record(RecordValue)
     case type(LanguageType)
     case shape(ShapeValue)
+    case fenceTemplate(FenceTemplateValue)
     case errorType(ErrorDefinition)
     case structType(StructDefinition)
     case structure(StructValue)
@@ -115,6 +117,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
                 let type = field.type == .any ? "" : field.type.description
                 return "\(optional)\(field.name):\(type)"
             }.joined(separator: ", ") + ")"
+        case .fenceTemplate(let template):
+            return template.description
         case .errorType(let definition):
             return "<error \(definition.name)>"
         case .structType(let definition):
@@ -154,6 +158,7 @@ public enum ErrorCode: String, Sendable {
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
+    case parseError = "parse-error"
     case numericOverflow = "numeric-overflow"
     case unknownFunction = "unknown-function"
     case undefinedVariable = "undefined-variable"
@@ -259,6 +264,8 @@ public struct Interpreter {
     public var standardOutputFlusher: ((String) -> Void)?
     public var standardErrorFlusher: ((String) -> Void)?
     public var standardInputCancellation: (() -> Bool)?
+    public var processArguments: [String] = []
+    public var processEnvironment = ProcessInfo.processInfo.environment
     /// Host-provided interactive behavior. Non-interactive script hosts should
     /// disable it so console symbols require an explicit import.
     public var interactivePrelude = true
@@ -291,6 +298,8 @@ public struct Interpreter {
         context.standardIO.flushError = standardErrorFlusher
         context.standardIO.isInputCancelled = standardInputCancellation
         context.interactivePrelude = interactivePrelude
+        context.processArguments = processArguments
+        context.processEnvironment = processEnvironment
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
@@ -967,6 +976,15 @@ fileprivate struct Parser: Sendable {
     private static let lowercaseStringIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C072"
     )!
+    private static let parseJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C080"
+    )!
+    private static let tryParseJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C081"
+    )!
+    private static let stringifyJSONIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C082"
+    )!
     private static let delayIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
     )!
@@ -1110,7 +1128,7 @@ fileprivate struct Parser: Sendable {
         switch characters[position] {
         case ".":
             try dotInstruction()
-        case "[", "{", ":", "#":
+        case "[", "{", ":", "#", "`":
             try pushValueInstruction()
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "$" {
@@ -1260,6 +1278,8 @@ fileprivate struct Parser: Sendable {
     // Value construction must finish before recursive dispatch retains this frame.
     mutating func pushValueInstruction() throws(LanguageError) {
         switch characters[position] {
+        case "`":
+            stack.append(try fencedLiteral())
         case ".":
             let start = position
             let name = try dotName()
@@ -1304,7 +1324,13 @@ fileprivate struct Parser: Sendable {
             }
             let function = try functionDefinition()
             if let name = function.name {
-                try bind(.function(function), named: name, in: scopeID)
+                if function.isFenceConstructor,
+                   LanguageType.primitiveBindings[name] != nil {
+                    // Fence constructors have their own lookup path and may share
+                    // a spelling with a primitive type.
+                } else {
+                    try bind(.function(function), named: name, in: scopeID)
+                }
                 if function.exported {
                     exportedNames.insert(name)
                     exportValue(.function(function), named: name)
@@ -1355,7 +1381,7 @@ fileprivate struct Parser: Sendable {
                     named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
                 ) ?? reference.value
                 if position < characters.count, characters[position] == "#",
-                   (isStructTarget(value) || isShapeTarget(value)) {
+                   (isStructTarget(value) || isShapeTarget(value) || isFenceTemplate(value)) {
                     let input = try structInputExpression(depth: 0)
                     try constructWithRecovery(
                         type: .literal(value, start), input: input, start: start
@@ -3084,7 +3110,8 @@ fileprivate struct Parser: Sendable {
             return function
         }
         return FunctionValue(
-            identity: function.identity, name: function.name, exported: function.exported,
+            identity: function.identity, name: function.name,
+            isFenceConstructor: function.isFenceConstructor, exported: function.exported,
             inputs: resolvedInputs, copiesInputs: function.copiesInputs,
             outputs: resolvedOutputs, options: function.options,
             optionsPrepared: function.optionsPrepared, callback: function.callback,
@@ -3553,6 +3580,86 @@ fileprivate struct Parser: Sendable {
         stack.append(.number(Double(count)))
     }
 
+    func jsonValue(from text: String) throws(LanguageError) -> Value {
+        guard let data = text.data(using: .utf8) else {
+            throw error("JSON source is not valid UTF-8", code: .parseError)
+        }
+        do {
+            return try valueFromJSONObject(
+                JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            )
+        } catch let failure as LanguageError {
+            throw failure
+        } catch let failure {
+            throw self.error(
+                "Invalid JSON: \(failure.localizedDescription)",
+                code: .parseError
+            )
+        }
+    }
+
+    func valueFromJSONObject(_ object: Any) throws(LanguageError) -> Value {
+        if object is NSNull { return .null }
+        if let string = object as? String { return .string(string) }
+        if let number = object as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .boolean(number.boolValue)
+            }
+            return .number(number.doubleValue)
+        }
+        if let array = object as? [Any] {
+            return .array(try array.map(valueFromJSONObject))
+        }
+        if let dictionary = object as? [String: Any] {
+            var fields: [Value: Value] = [:]
+            var entries: [(key: Value, value: Value)] = []
+            for (key, value) in dictionary {
+                let keyValue = Value.string(key)
+                fields[keyValue] = try valueFromJSONObject(value)
+                entries.append((key: keyValue, value: fields[keyValue]!))
+            }
+            entries.sort {
+                guard case .string(let left) = $0.key,
+                      case .string(let right) = $1.key else { return false }
+                return left < right
+            }
+            return .record(RecordValue(fields: fields, entries: entries))
+        }
+        throw error("JSON contains an unsupported value", code: .parseError)
+    }
+
+    func jsonObject(from value: Value) throws(LanguageError) -> Any {
+        switch value {
+        case .null: return NSNull()
+        case .boolean(let boolean): return boolean
+        case .number(let number):
+            guard number.isFinite else {
+                throw error("JSON cannot encode non-finite numbers", code: .typeError)
+            }
+            return number
+        case .string(let string): return string
+        case .array(let values): return try values.map(jsonObject)
+        case .record(let record):
+            var object: [String: Any] = [:]
+            for (key, value) in record.fields {
+                guard case .string(let name) = key else {
+                    throw error("JSON object keys must be strings", code: .typeError)
+                }
+                object[name] = try jsonObject(from: value)
+            }
+            return object
+        case .structure(let structure):
+            return try jsonObject(from: .record(structure.fields))
+        case .tuple(let values):
+            return try values.map(jsonObject)
+        case .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
+             .errorType, .structType, .error, .resource, .fileHandle, .stdioHandle,
+             .task, .timer, .taskState, .tcpListener, .tcpStream, .httpRequest,
+             .boundary:
+            throw error("Value cannot be encoded as JSON", code: .typeError)
+        }
+    }
+
     func cardinality(of value: Value) throws(LanguageError) -> Int {
         switch value {
         case .array(let values): return values.count
@@ -3562,7 +3669,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .bytes(let bytes): return bytes.data.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
+        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .fenceTemplate, .errorType,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
              .httpRequest, .tcpListener, .tcpStream:
             throw error("Count requires a string or composite value", code: .typeError)
@@ -4037,6 +4144,50 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "json" {
+            let key = "native:json"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(), name: name,
+                table: [
+                    "json": .function(FunctionValue(
+                        identity: Self.parseJSONIdentity, name: "json",
+                        isFenceConstructor: true, exported: true,
+                        inputs: .fixed(1), copiesInputs: false, outputs: .fixed(1),
+                        options: nil, optionsPrepared: false, callback: nil,
+                        body: FunctionBody(characters: [], locations: []),
+                        captured: [:], parentScope: lexicalRoot()
+                    )),
+                    "parse": .function(nativeFunction(
+                        named: "parse", kind: .parseJSON, outputs: .fixed(1)
+                    )),
+                    "tryParse": .function(nativeFunction(
+                        named: "tryParse", kind: .tryParseJSON, outputs: .fixed(1)
+                    )),
+                    "stringify": .function(nativeFunction(
+                        named: "stringify", kind: .stringifyJSON, outputs: .fixed(1)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
+        if name == "process" {
+            return Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "argv": .array(context.processArguments.map(Value.string)),
+                    "env": .record(RecordValue(
+                        Dictionary(
+                            uniqueKeysWithValues: context.processEnvironment.map {
+                                (Value.string($0.key), Value.string($0.value))
+                            }
+                        )
+                    )),
+                ]
+            ))
+        }
         if name == "regex" {
             let key = "native:regex"
             if let cached = context.loadedModules[key] { return cached }
@@ -4401,6 +4552,9 @@ fileprivate struct Parser: Sendable {
         case .collectionTuples: Self.collectionTuplesIdentity
         case .collectionZip: Self.collectionZipIdentity
         case .lowercaseString: Self.lowercaseStringIdentity
+        case .parseJSON: Self.parseJSONIdentity
+        case .tryParseJSON: Self.tryParseJSONIdentity
+        case .stringifyJSON: Self.stringifyJSONIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -4410,7 +4564,7 @@ fileprivate struct Parser: Sendable {
         case .regexReplaceAll: Self.regexReplaceAllIdentity
         }
         return FunctionValue(
-            identity: identity, name: name, exported: true,
+            identity: identity, name: name, isFenceConstructor: false, exported: true,
             inputs: inputs, copiesInputs: false, outputs: outputs,
             options: options, optionsPrepared: false, callback: nil,
             body: FunctionBody(characters: [], locations: []),
@@ -4630,6 +4784,11 @@ fileprivate struct Parser: Sendable {
 
     func isShapeTarget(_ value: Value) -> Bool {
         if case .shape = value { return true }
+        return false
+    }
+
+    func isFenceTemplate(_ value: Value) -> Bool {
+        if case .fenceTemplate = value { return true }
         return false
     }
 
@@ -4881,6 +5040,7 @@ fileprivate struct Parser: Sendable {
         case .bytes(let bytes): return .boolean(!bytes.data.isEmpty)
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
+             .fenceTemplate,
              .errorType, .structType, .structure, .boundary, .module,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
              .httpRequest, .tcpListener, .tcpStream:
@@ -5297,6 +5457,16 @@ fileprivate struct Parser: Sendable {
                 ))
             case .shape(let shape):
                 return .record(try prepareRecord(shape, input: value, output: &output))
+            case .fenceTemplate(let template):
+                let fields = try prepareRecord(template.shape, input: value, output: &output)
+                let text = try renderFenceBody(
+                    template.body,
+                    captured: template.captured,
+                    fields: fields
+                )
+                return try invokeFenceConstructor(
+                    template.constructor, text: text, output: &output
+                )
             default:
                 throw error("Construction requires a struct type or shape", code: .typeError)
             }
@@ -5383,7 +5553,12 @@ fileprivate struct Parser: Sendable {
         var cursor = start
         while cursor < characters.count {
             let character = characters[cursor]
-            if characterStartsWithQuote(character) {
+            if startsFenceLiteral(in: characters, at: cursor) {
+                guard let end = fenceLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated fenced literal")
+                }
+                cursor = end
+            } else if characterStartsWithQuote(character) {
                 guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
                     throw error("Unterminated string")
                 }
@@ -5862,7 +6037,12 @@ fileprivate struct Parser: Sendable {
         }
         let seedStart = position
         while position < characters.count, characters[position] != ";", characters[position] != "}" {
-            if characterStartsWithQuote(characters[position]) {
+            if startsFenceLiteral(in: characters, at: position) {
+                guard let end = fenceLiteralEnd(in: characters, from: position) else {
+                    throw error("Unterminated fenced literal in struct seed")
+                }
+                position = end + 1
+            } else if characterStartsWithQuote(characters[position]) {
                 guard let end = quotedLiteralEnd(in: characters, from: position) else {
                     throw error("Unterminated string in struct seed")
                 }
@@ -6427,7 +6607,9 @@ fileprivate struct Parser: Sendable {
         try prepareMethodOptions(method, supplied: suppliedOptions, receiver: instance,
                                  captured: &captured, output: &output)
         let callable = FunctionValue(
-            identity: methodFunction.identity, name: methodFunction.name, exported: methodFunction.exported,
+            identity: methodFunction.identity, name: methodFunction.name,
+            isFenceConstructor: methodFunction.isFenceConstructor,
+            exported: methodFunction.exported,
             inputs: methodFunction.inputs, copiesInputs: methodFunction.copiesInputs, outputs: methodFunction.outputs,
             options: methodFunction.options, optionsPrepared: true, callback: methodFunction.callback,
             body: methodFunction.body, captured: captured,
@@ -6606,7 +6788,8 @@ fileprivate struct Parser: Sendable {
             receiver: nil, captured: &captured, output: &output
         )
         return FunctionValue(
-            identity: function.identity, name: function.name, exported: function.exported,
+            identity: function.identity, name: function.name,
+            isFenceConstructor: function.isFenceConstructor, exported: function.exported,
             inputs: function.inputs, copiesInputs: function.copiesInputs,
             outputs: function.outputs, options: function.options, optionsPrepared: true,
             callback: function.callback,
@@ -7040,15 +7223,22 @@ fileprivate struct Parser: Sendable {
         position += 1
         var name: String?
         var exported = false
-        if position < characters.count, characters[position] == ":" {
+        var isFenceConstructor = false
+        if position < characters.count, characters[position] == "`" {
+            isFenceConstructor = true
             position += 1
-            guard position < characters.count, isIdentifierStart(characters[position]) else {
-                throw error("Attach a function name to the definition colon")
+            if position < characters.count, characters[position] == ":" {
+                exported = true
+                position += 1
             }
-            name = identifier()
+        } else if position < characters.count, characters[position] == ":" {
             exported = true
-        } else if position < characters.count, isIdentifierStart(characters[position]) {
+            position += 1
+        }
+        if position < characters.count, isIdentifierStart(characters[position]) {
             name = identifier()
+        } else if exported || isFenceConstructor {
+            throw error("Attach a name to the function definition")
         }
         let options = name != nil && position < characters.count && characters[position] == "#"
             ? try methodOptionContract() : nil
@@ -7123,11 +7313,13 @@ fileprivate struct Parser: Sendable {
                 } else {
                     outputs = .fixed(try functionCount())
                 }
+            } else if isFenceConstructor {
+                outputs = .fixed(1)
             } else if !allowPartialSignature || name != nil {
                 throw error("Private functions require attached outputs: }>count or }>|")
             }
         } else if position < characters.count, characters[position] == ">" {
-            if allowPartialSignature, name == nil {
+            if isFenceConstructor || (allowPartialSignature && name == nil) {
                 position += 1
                 if position < characters.count, characters[position] == "|" {
                     position += 1
@@ -7139,8 +7331,18 @@ fileprivate struct Parser: Sendable {
                 throw error("Shared-stack functions do not declare an output count")
             }
         }
+        if isFenceConstructor {
+            if !privateStack { inputs = .fixed(1) }
+            if outputs == .shared { outputs = .fixed(1) }
+            guard inputs == .fixed(1), outputs == .fixed(1),
+                  options == nil, callback == nil, !copiesInputs else {
+                throw error("Fence constructors require exactly one input and one output",
+                            code: .typeError)
+            }
+        }
         let function = FunctionValue(
-            identity: UUID(), name: name, exported: exported, inputs: inputs,
+            identity: UUID(), name: name, isFenceConstructor: isFenceConstructor,
+            exported: exported, inputs: inputs,
             copiesInputs: copiesInputs,
             outputs: outputs,
             options: options,
@@ -7641,6 +7843,38 @@ fileprivate struct Parser: Sendable {
             let number = parseFiniteNumber(text)
             _ = stack.removeLast()
             stack.append(number.map(Value.number) ?? .null)
+        case .parseJSON, .tryParseJSON:
+            guard let input = stack.last else {
+                throw error("JSON parsing requires one string", code: .stackUnderflow)
+            }
+            guard case .string(let text) = input else {
+                throw error("JSON parsing requires a string", code: .typeError)
+            }
+            _ = stack.removeLast()
+            do {
+                stack.append(try jsonValue(from: text))
+            } catch let failure {
+                if native == .tryParseJSON {
+                    stack.append(.null)
+                } else {
+                    throw failure
+                }
+            }
+        case .stringifyJSON:
+            guard let input = stack.last else {
+                throw error("JSON stringification requires one value", code: .stackUnderflow)
+            }
+            let object = try jsonObject(from: input)
+            let data: Data
+            do {
+                data = try JSONSerialization.data(
+                    withJSONObject: object, options: [.fragmentsAllowed, .sortedKeys]
+                )
+            } catch {
+                throw self.error("Cannot encode JSON value", code: .typeError)
+            }
+            _ = stack.removeLast()
+            stack.append(.string(String(decoding: data, as: UTF8.self)))
         case .toString:
             guard let input = stack.last else {
                 throw error("Function needs one input value", code: .stackUnderflow)
@@ -8163,6 +8397,9 @@ fileprivate struct Parser: Sendable {
         if identity == Self.collectionTuplesIdentity { return .collectionTuples }
         if identity == Self.collectionZipIdentity { return .collectionZip }
         if identity == Self.lowercaseStringIdentity { return .lowercaseString }
+        if identity == Self.parseJSONIdentity { return .parseJSON }
+        if identity == Self.tryParseJSONIdentity { return .tryParseJSON }
+        if identity == Self.stringifyJSONIdentity { return .stringifyJSON }
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
@@ -8572,6 +8809,13 @@ fileprivate struct Parser: Sendable {
         var pending: [Character] = []
         var cursor = opening + 2
         while cursor < characters.count {
+            if startsFenceLiteral(in: characters, at: cursor) {
+                guard let end = fenceLiteralEnd(in: characters, from: cursor) else {
+                    throw error("Unterminated fenced literal in interpolation")
+                }
+                cursor = end + 1
+                continue
+            }
             if characterStartsWithQuote(characters[cursor]) {
                 guard let end = quotedLiteralEnd(in: characters, from: cursor) else {
                     throw error("Unterminated string in interpolation")
@@ -8622,10 +8866,241 @@ fileprivate struct Parser: Sendable {
              .bytes, .resource, .stdioHandle, .taskState, .httpRequest,
              .tcpListener, .tcpStream: return value.description
         case .null: return ""
-        case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
+        case .function, .module, .type, .errorType, .structType, .fenceTemplate, .error, .boundary, .fileHandle,
              .regex, .task, .timer:
             throw error("This value cannot be interpolated", code: .typeError)
         }
+    }
+
+    mutating func fencedLiteral() throws(LanguageError) -> Value {
+        guard startsFenceLiteral(in: characters, at: position) else {
+            throw error("Expected a fenced literal")
+        }
+        let openingColumn = locations[position].column
+        position += 3
+        let referenceStart = position
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a fence constructor name after ```")
+        }
+        let first = identifier()
+        var segments: [String] = []
+        while position + 1 < characters.count,
+              characters[position] == ":",
+              isIdentifierStart(characters[position + 1]) {
+            position += 1
+            segments.append(identifier())
+        }
+        let path = ([first] + segments).joined(separator: ":")
+        let reference = try fenceReference(first: first, segments: segments)
+        guard case .function(let constructor) = reference,
+              constructor.isFenceConstructor else {
+            throw error("\(path) is not a fence constructor", code: .nameLookupError)
+        }
+
+        var shape: ShapeValue?
+        if position < characters.count, characters[position] == "#" {
+            position += 1
+            if position < characters.count, characters[position] == "<" {
+                position -= 1
+                shape = try shapeLiteral(depth: 0)
+            } else {
+                let shapeReference = try parseValueReference()
+                guard case .shape(let found) = shapeReference.value else {
+                    throw error(
+                        "\(shapeReference.path) is not a shape", code: .typeError
+                    )
+                }
+                shape = found
+            }
+        }
+        while position < characters.count,
+              characters[position] == " " || characters[position] == "\t" {
+            position += 1
+        }
+        guard position < characters.count, characters[position].isNewline else {
+            throw error("A fenced literal opener requires a newline")
+        }
+        position += 1
+
+        var contentCharacters: [Character] = []
+        var contentLocations: [SourceLocation] = []
+        var hasContentLine = false
+        var foundClosingDelimiter = false
+        while position < characters.count {
+            let lineStart = position
+            var lineEnd = position
+            while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+            let indentation = openingColumn - 1
+            let hasClosingIndent = lineEnd - lineStart >= indentation
+                && characters[lineStart..<(lineStart + indentation)].allSatisfy({ $0 == " " })
+            if hasClosingIndent,
+               lineStart + indentation + 2 < characters.count,
+               startsFenceLiteral(in: characters, at: lineStart + indentation),
+               characters[(lineStart + indentation + 3)..<lineEnd]
+                   .allSatisfy({ $0 == " " || $0 == "\t" }) {
+                position = lineStart + indentation + 3
+                while position < characters.count, !characters[position].isNewline {
+                    position += 1
+                }
+                foundClosingDelimiter = true
+                break
+            }
+
+            let line = characters[lineStart..<lineEnd]
+            if hasContentLine {
+                contentCharacters.append("\n")
+                contentLocations.append(locations[lineStart])
+            }
+            hasContentLine = true
+            if !line.allSatisfy({ $0.isWhitespace }) {
+                guard line.count >= indentation,
+                      characters[lineStart..<(lineStart + indentation)]
+                        .allSatisfy({ $0 == " " }) else {
+                    throw error("Fenced literal indentation is shorter than its opener")
+                }
+                for index in (lineStart + indentation)..<lineEnd {
+                    contentCharacters.append(characters[index])
+                    contentLocations.append(locations[index])
+                }
+            }
+            if lineEnd >= characters.count {
+                throw error("Unterminated fenced literal")
+            }
+            position = lineEnd + 1
+        }
+        guard foundClosingDelimiter else { throw error("Unterminated fenced literal") }
+
+        let body = FunctionBody(
+            characters: contentCharacters,
+            locations: contentLocations.isEmpty
+                ? [locations[max(0, referenceStart - 1)]]
+                : contentLocations,
+            base: importBase,
+            sourceURL: sourceURL
+        )
+        if let shape {
+            return .fenceTemplate(FenceTemplateValue(
+                identity: UUID(), name: path,
+                constructor: constructor, shape: shape, body: body,
+                captured: capturedBindings(for: scopeID)
+            ))
+        }
+        let text = try renderFenceBody(body)
+        var output = ""
+        let result = try invokeFenceConstructor(constructor, text: text, output: &output)
+        pendingOutput += output
+        return result
+    }
+
+    func fenceReference(first: String, segments: [String]) throws(LanguageError) -> Value {
+        if segments.isEmpty {
+            if let local = context.scopes[scopeID]?.bindings[first] {
+                if case .function(let function) = local, function.isFenceConstructor {
+                    return local
+                }
+            }
+            let candidates = importedExportCandidates(named: first)
+                .filter {
+                    guard case .function(let function) = $0 else { return false }
+                    return function.isFenceConstructor
+                }
+            guard candidates.count == 1 else {
+                if candidates.isEmpty, let primitive = LanguageType.primitiveBindings[first] {
+                    return primitive
+                }
+                let message = candidates.isEmpty
+                    ? "Unknown fence constructor \(first)"
+                    : "Ambiguous fence constructor \(first)"
+                throw error(message, code: .nameLookupError)
+            }
+            return candidates[0]
+        }
+        guard var current = context.scopes[scopeID]?.bindings[first] else {
+            throw error("Unknown fence module \(first)", code: .nameLookupError)
+        }
+        for segment in segments {
+            guard case .module(let module) = current,
+                  let exported = module.table[segment] else {
+                throw error(
+                    "Unknown fence constructor \(([first] + segments).joined(separator: ":"))",
+                    code: .nameLookupError
+                )
+            }
+            current = exported
+        }
+        return current
+    }
+
+    mutating func renderFenceBody(
+        _ body: FunctionBody, captured: [String: Value] = [:],
+        fields: RecordValue? = nil
+    ) throws(LanguageError) -> String {
+        var scopeID = self.scopeID
+        var bindings = captured
+        if let fields {
+            for (key, value) in fields.fields {
+                if case .string(let name) = key { bindings[name] = value }
+            }
+            scopeID = context.makeScope(
+                bindings: bindings, parent: nil, taskOwner: taskOwner
+            )
+        }
+        var child = Parser(
+            body: body, stack: EvaluationStack([]), context: context,
+            scopeID: scopeID, debugging: debugging, taskOwner: taskOwner
+        )
+        child.structContext = structContext
+        do {
+            let text = try child.interpolatedText(quoted: false, allowNewlines: true)
+            context = child.context
+            pendingOutput += child.pendingOutput
+            return text
+        } catch {
+            context = child.context
+            pendingOutput += child.pendingOutput
+            throw error
+        }
+    }
+
+    mutating func invokeFenceConstructor(
+        _ constructor: FunctionValue, text: String, output: inout String
+    ) throws(LanguageError) -> Value {
+        let callerStack = stack
+        stack = EvaluationStack([.string(text)])
+        defer { stack = callerStack }
+        if try invokeNativeIfNeeded(
+            constructor, callback: nil, segmentInput: false, output: &output
+        ) {
+            guard let result = stack.last, stack.count == 1 else {
+                throw error(
+                    "Fence constructor did not produce exactly one value",
+                    code: .typeError
+                )
+            }
+            return result
+        }
+        try invoke(constructor, callback: nil, segmentInput: false, output: &output)
+        guard let result = stack.last, stack.count == 1 else {
+            throw error(
+                "Fence constructor did not produce exactly one value",
+                code: .typeError
+            )
+        }
+        return result
+    }
+
+    func capturedBindings(for scopeID: Int) -> [String: Value] {
+        var chain: [[String: Value]] = []
+        var current: Int? = scopeID
+        while let scope = current, let lexical = context.scopes[scope] {
+            chain.append(lexical.bindings)
+            current = lexical.parent
+        }
+        var captured: [String: Value] = [:]
+        for bindings in chain.reversed() {
+            captured.merge(bindings) { _, current in current }
+        }
+        return captured
     }
 
     mutating func multilineStringLiteral() throws(LanguageError) -> String {

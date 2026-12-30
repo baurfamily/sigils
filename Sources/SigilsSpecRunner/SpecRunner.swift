@@ -284,6 +284,8 @@ public enum SpecRunner {
                 }
                 interpreter.importRoot = root
                 interpreter.standardInput = spec.stdin
+                interpreter.processArguments = spec.argv
+                interpreter.processEnvironment = spec.environment
                 let deadline = Date().addingTimeInterval(spec.timeout)
                 var timedOut = false
                 interpreter.standardInputCancellation = {
@@ -480,6 +482,8 @@ public enum SpecRunner {
         let files: [String: String]
         let project: Bool
         let loopbackHTTP: [LoopbackRoute]
+        let argv: [String]
+        let environment: [String: String]
         let stdin: String
         let timeout: TimeInterval
         let standardError: String?
@@ -607,7 +611,7 @@ public enum SpecRunner {
         let allowed: Set<String> = [
             "name", "code", "invoke", "output", "output_matches", "stack", "commentary",
             "confidence", "error", "files", "stdin", "stderr", "error-source", "project",
-            "timeout", "loopback_http",
+            "timeout", "loopback_http", "argv", "env",
         ]
         var seen: Set<String> = []
         for pair in mapping {
@@ -828,6 +832,36 @@ public enum SpecRunner {
         } else {
             loopbackHTTP = []
         }
+        let argv: [String]
+        if let node = node["argv"] {
+            guard let sequence = node.sequence else {
+                throw invalid("argv must be an array of strings")
+            }
+            argv = try sequence.map { argument in
+                guard argument.tag == Tag(.str), let text = argument.string else {
+                    throw invalid("argv entries must be strings")
+                }
+                return text
+            }
+        } else {
+            argv = []
+        }
+        let environment: [String: String]
+        if let node = node["env"] {
+            guard let mapping = node.mapping else {
+                throw invalid("env must be a mapping of strings to strings")
+            }
+            var entries: [String: String] = [:]
+            for pair in mapping {
+                guard let key = pair.key.string, let value = pair.value.string else {
+                    throw invalid("env must map strings to strings")
+                }
+                entries[key] = value
+            }
+            environment = entries
+        } else {
+            environment = [:]
+        }
         let stdin: String
         if let node = node["stdin"] {
             if node.tag == Tag(.str), let text = node.string {
@@ -877,7 +911,7 @@ public enum SpecRunner {
             error: expectedError, errorMessage: expectedErrorMessage,
             errorContext: expectedErrorContext, confidence: confidence,
             files: files, project: project, loopbackHTTP: loopbackHTTP,
-            stdin: stdin, timeout: timeout,
+            argv: argv, environment: environment, stdin: stdin, timeout: timeout,
             standardError: standardError, errorSource: errorSource
         )
     }

@@ -50,6 +50,23 @@ import Testing
     #expect(!tokens.contains { $0.kind == .comment && $0.text.contains("reports") })
 }
 
+@Test func tokenizerTreatsFenceContentsAsEmbeddedText() {
+    let source = """
+    ```html
+    <p>// not a comment {{name}}</p>
+    ```
+    42
+    """
+    let tokens = lexemes(in: source)
+
+    #expect(tokens.contains {
+        $0.kind == .string
+            && $0.text.contains("<p>// not a comment {{name}}</p>")
+    })
+    #expect(!tokens.contains { $0.kind == .comment && $0.text.contains("not a comment") })
+    #expect(tokens.contains { $0.kind == .number && $0.text == "42" })
+}
+
 @Test func tokenizerRecoversAfterIncompleteStringsAndMalformedTokens() {
     let source = """
     "unterminated

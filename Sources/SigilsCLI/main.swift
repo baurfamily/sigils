@@ -25,7 +25,8 @@ func writeOutput(_ message: String) {
 func runSource(
     _ source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
     allowsFrontmatter: Bool = false,
-    standardInput: String = "", interactive: Bool = false
+    standardInput: String = "", interactive: Bool = false,
+    processArguments: [String] = []
 ) throws {
     if allowsFrontmatter {
         do {
@@ -40,6 +41,7 @@ func runSource(
     interpreter.allowsFrontmatter = allowsFrontmatter
     interpreter.standardInput = standardInput
     interpreter.interactivePrelude = interactive
+    interpreter.processArguments = processArguments
     if interactive {
         interpreter.standardInputReader = { readLine() }
         interpreter.standardOutputFlusher = writeOutput
@@ -82,7 +84,7 @@ enum REPLStartup {
     case named(String)
 }
 
-func startREPL(_ startup: REPLStartup) {
+func startREPL(_ startup: REPLStartup, processArguments: [String] = []) {
     let persistence: REPLPersistence
     do { persistence = try REPLPersistence() }
     catch {
@@ -123,6 +125,7 @@ func startREPL(_ startup: REPLStartup) {
             return
         }
     }
+    interpreter.processArguments = processArguments
     if case .fresh = startup {
         for prelude in ["&:stack", "&:console"] {
             let loaded = interpreter.executeInteractive(prelude)
@@ -555,14 +558,14 @@ func standardInputIsTerminal() -> Bool {
 
 let usage = """
 Usage:
-  sigils repl                  Interactive, persistent stack
-  sigils repl --resume         Resume the last saved session
-  sigils repl --session NAME   Open or create a named session
+  sigils repl [-- args ...]    Interactive, persistent stack
+  sigils repl --resume [-- args ...]
+  sigils repl --session NAME [-- args ...]
   sigils session list          List named sessions
   sigils session delete NAME   Delete a named session
-  sigils run <file|->           Execute a UTF-8 file or STDIN
-  sigils <file>                 Execute a UTF-8 file
-  sigils -                     Execute STDIN
+  sigils run <file|-> [-- args ...] Execute a UTF-8 file or STDIN
+  sigils <file> [-- args ...]  Execute a UTF-8 file
+  sigils - [-- args ...]        Execute STDIN
   sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
   sigils runes [paths ...]      List runes below the current directory and Grimoire
   sigils --version             Print the Sigils version
@@ -577,7 +580,7 @@ func main() throws -> Bool {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard let command = arguments.first else {
         if standardInputIsTerminal() { runREPL() }
-        else { try runSource(readStandardInput()) }
+        else { try runSource(readStandardInput(), processArguments: ["-"]) }
         return true
     }
     switch command {
@@ -591,13 +594,16 @@ func main() throws -> Bool {
                 + "Sigils tooling \(SigilsVersion.tooling)\n"
         )
     case "repl":
-        switch arguments.count {
+        let separator = arguments.firstIndex(of: "--")
+        let replOptions = separator.map { Array(arguments[..<$0]) } ?? arguments
+        let processArguments = separator.map { ["--"] + Array(arguments[($0 + 1)...]) } ?? []
+        switch replOptions.count {
         case 1:
-            startREPL(.fresh)
-        case 2 where arguments[1] == "--resume":
-            startREPL(.resumeLast)
-        case 3 where arguments[1] == "--session":
-            startREPL(.named(arguments[2]))
+            startREPL(.fresh, processArguments: processArguments)
+        case 2 where replOptions[1] == "--resume":
+            startREPL(.resumeLast, processArguments: processArguments)
+        case 3 where replOptions[1] == "--session":
+            startREPL(.named(replOptions[2]), processArguments: processArguments)
         default:
             throw CLIError(description: usage)
         }
@@ -629,11 +635,21 @@ func main() throws -> Bool {
     case "runes":
         try listRunes(extraPaths: Array(arguments.dropFirst()))
     case "run":
-        guard arguments.count == 2 else { throw CLIError(description: usage) }
-        try runFile(arguments[1])
+        guard arguments.count >= 2 else { throw CLIError(description: usage) }
+        var argv = Array(arguments.dropFirst(2))
+        if let separator = argv.firstIndex(of: "--") {
+            argv.remove(at: separator)
+        }
+        try runFile(
+            arguments[1],
+            processArguments: [arguments[1]] + argv
+        )
     default:
-        guard arguments.count == 1 else { throw CLIError(description: usage) }
-        try runFile(command)
+        var argv = Array(arguments.dropFirst())
+        if let separator = argv.firstIndex(of: "--") {
+            argv.remove(at: separator)
+        }
+        try runFile(command, processArguments: [command] + argv)
     }
     return true
 }
@@ -678,8 +694,10 @@ func listRunes(extraPaths: [String]) throws {
     }
 }
 
-func runFile(_ path: String) throws {
-    if path == "-" { try runSource(readStandardInput()) }
+func runFile(_ path: String, processArguments: [String]) throws {
+    if path == "-" {
+        try runSource(readStandardInput(), processArguments: processArguments)
+    }
     else {
         let file = URL(fileURLWithPath: path)
         try runSource(
@@ -688,7 +706,8 @@ func runFile(_ path: String) throws {
             sourceURL: file.standardizedFileURL,
             allowsFrontmatter: file.pathExtension.lowercased() == "rune",
             standardInput: standardInputIsTerminal() ? "" : readStandardInput(),
-            interactive: standardInputIsTerminal()
+            interactive: standardInputIsTerminal(),
+            processArguments: processArguments
         )
     }
 }

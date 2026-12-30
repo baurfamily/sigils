@@ -6,19 +6,30 @@ internal struct SanitizedSource: Sendable {
     let error: LanguageError?
 }
 
-internal func sanitizeSource(_ source: String, allowingFrontmatter: Bool) -> SanitizedSource {
+internal func sanitizeSource(
+    _ source: String, allowingFrontmatter: Bool, allowingShebang: Bool = true
+) -> SanitizedSource {
     var characters = Array(source)
     var locations = sourceLocations(source)
 
     let hasBOM = characters.first == "\u{FEFF}"
+    let shebang = allowingShebang ? shebangRange(in: characters) : nil
     if hasBOM {
         characters[0] = " "
     }
+    if let shebang {
+        for index in shebang where !characters[index].isNewline {
+            characters[index] = " "
+        }
+    }
+    let leadingMetadataStart = shebang?.upperBound ?? (hasBOM ? 1 : 0)
 
     if allowingFrontmatter {
-        let frontmatter = frontmatterRange(in: characters, startingAt: hasBOM ? 1 : 0)
+        let frontmatter = frontmatterRange(
+            in: characters, startingAt: leadingMetadataStart
+        )
         if frontmatter.started && frontmatter.range == nil {
-            let position = hasBOM ? 1 : 0
+            let position = leadingMetadataStart
             return SanitizedSource(
                 characters: characters,
                 locations: locations,
@@ -357,7 +368,8 @@ private func sanitizeInterpolationBodies(
             let bodyStart = cursor + 2
             let bodyEnd = closing - 1
             let sanitized = sanitizeSource(
-                String(characters[bodyStart..<bodyEnd]), allowingFrontmatter: false
+                String(characters[bodyStart..<bodyEnd]), allowingFrontmatter: false,
+                allowingShebang: false
             )
             if let error = sanitized.error { return error }
             for index in bodyStart..<bodyEnd {
@@ -369,6 +381,18 @@ private func sanitizeInterpolationBodies(
         cursor += 1
     }
     return nil
+}
+
+internal func shebangRange(in characters: [Character]) -> Range<Int>? {
+    let start = characters.first == "\u{FEFF}" ? 1 : 0
+    guard start + 1 < characters.count,
+          characters[start] == "#", characters[start + 1] == "!" else {
+        return nil
+    }
+    var end = start + 2
+    while end < characters.count, !characters[end].isNewline { end += 1 }
+    if end < characters.count { end += 1 }
+    return start..<end
 }
 
 private func frontmatterRange(

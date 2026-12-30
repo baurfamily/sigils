@@ -75,3 +75,15 @@ import Sigils
         return
     }
 }
+
+@Test func sourceCompletenessIgnoresShebangContents() {
+    for source in [
+        "#!/usr/bin/env sigils --args='['\n1",
+        "\u{FEFF}#!/usr/bin/env sigils --args='['\n1",
+    ] {
+        guard case .complete = SourceCompletenessChecker.classify(source) else {
+            Issue.record("Shebang contents should not affect completeness")
+            return
+        }
+    }
+}

@@ -13,7 +13,7 @@ public enum SourceCompletenessChecker {
         var pending: [(closer: Character, location: SourceLocation)] = []
         var pendingInvalid: LanguageError?
         let closers: [Character: Character] = ["{": "}", "[": "]", "(": ")"]
-        var cursor = 0
+        var cursor = shebangRange(in: characters)?.upperBound ?? 0
 
         while cursor < characters.count {
             if cursor + 1 < characters.count,

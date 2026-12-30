@@ -76,6 +76,18 @@ code: |
 output:
 stack: [3]
 ---
+name: shebang line may follow a byte order mark
+confidence: high
+code: "\uFEFF#!/usr/bin/env sigils\n2 3 +"
+output:
+stack: [5]
+---
+name: indented shebang is not lexical trivia
+confidence: high
+code: " #!/usr/bin/env sigils\n1"
+error: syntax-error
+stack:
+---
 name: unterminated block comment is a syntax error
 confidence: high
 code: |

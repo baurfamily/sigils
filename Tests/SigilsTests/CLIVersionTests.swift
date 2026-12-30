@@ -73,6 +73,8 @@ import Testing
     let expectedFile = "[\(fileArguments.map { "\"\($0)\"" }.joined(separator: ", "))]\nvisible\n"
     #expect(try run(fileArguments) == expectedFile)
     #expect(try run(["run"] + fileArguments) == expectedFile)
+    #expect(try run([fixture.path, "--", "--name", "Ada"]) == expectedFile)
+    #expect(try run(["run", fixture.path, "--", "--name", "Ada"]) == expectedFile)
 
     let stdinProgram = """
     &:process
@@ -82,4 +84,12 @@ import Testing
     #expect(try run([], stdin: stdinProgram) == "[\"-\"]\n")
     #expect(try run(["-", "--stdin"], stdin: stdinProgram) == "[\"-\", \"--stdin\"]\n")
     #expect(try run(["run", "-", "--stdin"], stdin: stdinProgram) == "[\"-\", \"--stdin\"]\n")
+    #expect(try run(["-", "--", "--stdin"], stdin: stdinProgram) == "[\"-\", \"--stdin\"]\n")
+    #expect(try run(["run", "-", "--", "--stdin"], stdin: stdinProgram) == "[\"-\", \"--stdin\"]\n")
+
+    let replOutput = try run(
+        ["repl", "--", "-f", "1", "--foo", "bar"],
+        stdin: "&:process\nprocess:argv !console:print\n"
+    )
+    #expect(replOutput.contains("[\"-f\", \"1\", \"--foo\", \"bar\"]\n"))
 }

@@ -193,6 +193,21 @@ code: |
 output:
 stack: ["known", "fallback"]
 ---
+name: no local gate match can fall through to an imported function
+confidence: low
+files:
+  routes.rune: |
+    {:route<1 "imported" }>1
+code: |
+  &routes
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  #(path: "/other") !route
+output:
+stack: ["imported"]
+---
 name: a conformance guard safely short-circuits field and regex criteria
 confidence: low
 commentary: |

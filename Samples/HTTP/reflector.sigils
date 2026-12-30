@@ -1,0 +1,30 @@
+&:console
+&:http
+
+!http:server:listen#(
+  host: "127.0.0.1",
+  port: 8080
+)%{<1
+  ->request
+  "method: {{request.method}}\n" ->body
+  body "target: {{request.target}}\n" + ->body
+  body "path: {{request.path}}\n" + ->body
+  body "query: {{request.query}}\n" + ->body
+  body "version: {{request.version}}\n" + ->body
+  body "remote: {{request.remote}}\n" + ->body
+  body "headers: {{request.headers}}\n" + ->body
+  body "body: {{request.body}}\n" + ->body
+  body "text: {{request.text !toString}}\n" + ->body
+  #(
+    status: 200,
+    headers: #(
+      "Content-Type": "text/plain; charset=utf-8"
+    ),
+    body: body
+  )
+}>1 ->server
+
+"Request reflector listening on http://{{server.local.address}}:{{server.local.port}}"
+  !console:print
+
+server !completion !

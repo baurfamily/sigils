@@ -12,6 +12,7 @@
 #   \r  carriage return
 #   \t  horizontal tab
 #   \0  null byte
+#   \e  escape control character (U+001B)
 #
 # Unknown escapes are syntax errors rather than guessing or preserving a
 # backslash. Literal interpolation braces continue to use the existing triple-
@@ -26,8 +27,9 @@ code: |
   "a\rb"
   "a\tb"
   "a\0b"
+  "a\eb"
 output:
-stack: ["a\\b", "a\"b", "a\nb", "a\rb", "a\tb", "a\u0000b"]
+stack: ["a\\b", "a\"b", "a\nb", "a\rb", "a\tb", "a\u0000b", "a\u001Bb"]
 ---
 name: CRLF can frame protocol text from source notation
 confidence: low

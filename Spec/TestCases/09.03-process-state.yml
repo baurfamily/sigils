@@ -47,3 +47,15 @@ code: |
 output:
 stack:
   - []
+---
+name: process reports whether stdout safely supports ANSI styling
+confidence: low
+commentary: |
+  The host decides this capability from terminal state and color environment
+  settings. Non-terminal execution defaults to false; the capability is
+  readonly process state, not ordinary process environment text.
+code: |
+  &:process
+  process:stdoutSupportsANSI
+output:
+stack: [false]

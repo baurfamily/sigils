@@ -1,0 +1,27 @@
+# Portable, self-hosted pretty-printing for console output.
+#
+# console:prettyPrint and console:pp render records structurally. When the host
+# reports that stdout supports ANSI styling, the Sigils rune adds semantic
+# color sequences itself. Redirected and embedded output remains ordinary text.
+# Capture/output expectations therefore do not depend on terminal state.
+---
+name: pretty printing remains plain when ANSI is unavailable
+confidence: low
+commentary: |
+  The spec host is non-terminal, so console:pp follows the portable path. The
+  same program emits styled tokens when process:stdoutSupportsANSI is true.
+code: |
+  &:console
+  #(name: "Ada", active: .true, count: 3, nested: #(state: .null))
+    !console:pp
+output: |
+  #(
+    name: Ada
+    active: true
+    count: 3
+    nested:
+      #(
+        state: null
+      )
+  )
+stack: []

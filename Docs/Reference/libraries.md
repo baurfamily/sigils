@@ -234,6 +234,41 @@ is intentionally separate from transport: 4xx and 5xx responses remain ordinary
 response values. Network failures, invalid UTF-8 responses, and timeouts fail the
 task through normal `%`/`$` handling.
 
+### HTTP server
+
+`http:server:listen` creates a self-hosted HTTP/1.1 listener and calls its
+attached callback once per completed request:
+
+```sigils
+&:http
+
+!http:server:listen#(host: "127.0.0.1", port: 8080)%{<1
+  ->request
+  #(status: 200, headers: #(), body: request.path)
+}>1
+```
+
+The exported `http:server:RequestShape` documents and validates the callback
+input. It contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `method` | string | request method |
+| `target` | string | original request target |
+| `path` | string | target portion before `?` |
+| `query` | string | target portion after `?`, without `?` |
+| `version` | string | `HTTP/1.0` or `HTTP/1.1` |
+| `headers` | any | lowercased header-name/value record |
+| `body` | any | raw request body bytes |
+| `text` | any | UTF-8 body text, `.null` for invalid UTF-8, or `""` for an empty body |
+| `remote` | any | record containing `address` and `port` |
+
+The `any` fields are deliberately unconstrained at the shape level. Callers
+can inspect the contract from the REPL with `/source
+http:server:RequestShape`, or test a record with
+`request ?#http:server:RequestShape`. Responses are ordinary records with
+`status`, `headers`, and `body`.
+
 ## `stack`
 
 | Export | Contract |

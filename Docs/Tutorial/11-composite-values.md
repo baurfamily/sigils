@@ -99,10 +99,50 @@ default. The resulting `Address` value does conform. Passing an ordinary
 matching record where an `Address` is required prepares a typed value of that
 struct without changing the source record.
 
+To publish a shape from a rune library, store it with the root export marker:
+
+```sigils
+#<(
+  method:string,
+  target:string,
+  path:string,
+  query:string,
+  version:string,
+  headers:,
+  body:,
+  text:,
+  remote:
+) ->:RequestShape
+```
+
+`->RequestShape` would create a private local binding. `->:RequestShape` at a
+rune's root additionally adds the shape to the module's export table. After
+the module is imported, callers can read the shape, use it for hydration, or
+test a record without knowing its implementation:
+
+```sigils
+&:http
+
+http:server:RequestShape
+candidate ?#http:server:RequestShape
+candidate !http:server:RequestShape
+```
+
+The first expression reads the contract as a value. `?#Shape` returns a
+boolean reporting whether the receiver conforms. `!Shape` hydrates an ordinary
+record: required fields are checked, defaults and converters run, undeclared
+fields are dropped, and an ordinary record is returned.
+
 Shape fields use `field:type` for required fields and `~field:type` for
 optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
+
+Shape field types use the same primitive type and named-struct references as
+other contracts. A shape itself is not a field type, so a nested record is
+declared `remote:` (for any value) unless it has a named struct contract.
+Resolve imported types before declaring a shape that references them; shape
+literals capture their type values when they are evaluated.
 
 **Gotcha: optional does not mean defaulted.** `~prefix:string` permits the input
 key to be omitted. It does not choose a value for the missing key. A record

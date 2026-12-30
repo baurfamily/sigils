@@ -345,6 +345,22 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(isDirectory.boolValue)
 }
 
+@Test func bundledHTTPServerExportsRequestShape() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("&:http")
+
+    let server = try #require(interpreter.moduleInfo(named: "http:server"))
+    let request = try #require(server.exports.first { $0.name == "RequestShape" })
+    #expect(request.kind == "shape")
+    #expect(request.summary.contains("method"))
+    #expect(request.summary.contains("text"))
+    #expect(request.summary.contains("remote"))
+    #expect(
+        interpreter.sourceDescription(named: "http:server:RequestShape")?
+            .hasPrefix("#<(") == true
+    )
+}
+
 @Test func scalarsAndPrint() throws {
     var interpreter = Interpreter()
     let output = try interpreter.execute("5\n12.2 -8 0.1 \"hello\" !print")
@@ -372,7 +388,7 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(interpreter.sourceDescription(named: "console:print")?.contains("{:print<1") == true)
     #expect(interpreter.sourceDescription(named: "Named")?.contains("{:show") == true)
     #expect(interpreter.sourceDescription(named: "Named:show")?.contains(".self.text") == true)
-    #expect(interpreter.sourceDescription(named: "Person") == "#(name: string)")
+    #expect(interpreter.sourceDescription(named: "Person") == "#<(name: string)")
 }
 
 @Test func additionConsumesOnlyTopTwoValues() throws {

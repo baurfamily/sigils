@@ -182,7 +182,7 @@ public extension Interpreter {
                 let type = field.type.description.isEmpty ? "any" : field.type.description
                 return "\(optional)\(field.name): \(type)"
             }
-            return "#(\(fields.joined(separator: ", ")))"
+            return "#<(\(fields.joined(separator: ", ")))"
         case .module(let module):
             return "Module \(module.name)\n" + module.table.keys.sorted().map {
                 "  \($0)  \(module.table[$0].map(introspectionKind) ?? "value")"

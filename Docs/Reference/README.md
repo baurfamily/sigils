@@ -134,17 +134,30 @@ present value. A bound shape can supply function options with
 `{#Record<FieldsShape ...}`. An attached `~#(...)` default overlay belongs to
 the declaration rather than the reusable shape.
 
+At the root of a rune, `#<(...) ->:ExportedShape` exports the shape through the
+module table. The unscoped form `->LocalShape` remains private. Exported shapes
+are ordinary values and can be selected with a qualified reference such as
+`http:server:RequestShape`.
+
 Shapes can also hydrate ordinary records with the same syntax used for structs:
 
 ```sigils
 #<(name:string, age:integer~21) ->PersonFields
 PersonFields#(name: "Ada")
 #(name: "Ada", age: "21") !PersonFields
+#(name: "Ada", age: 21) ?#PersonFields
 ```
 
 Shape hydration runs its field defaults and converters but does not execute a
 struct seed or attach methods. Undeclared source fields are dropped, and a
 prefix-optional omitted field remains absent. The result is an ordinary record.
+`value ?#Shape` only checks conformance and returns a boolean; `!Shape` performs
+hydration and can raise a type, initialization, or conversion error.
+
+Shape fields accept primitive types and named struct types. A shape is not
+itself a field type: use `field:` for an unconstrained record or other value.
+Type references are resolved when the shape literal is evaluated, so imports
+and struct declarations must appear before a shape that uses them.
 
 Structs declare named contracts with `string`, `integer`, and `boolean`
 fields. In `{#Mammal<#(sound:string, legs:integer~4); }`, `sound` is required
@@ -236,8 +249,16 @@ run only when needed and on an isolated empty stack.
 5 !collections:length
 ```
 
-Libraries execute once per canonical path in fresh scope. Only `{:exported}`
-bindings are visible. Folder imports create nested module tables.
+Libraries execute once per canonical path in a fresh scope. Definitions marked
+with `{:name`, structures marked with `{#:Name`, and root values stored with
+`->:name` are visible through the module table. Unmarked definitions and values
+stored with `->name` remain private. Folder imports create nested module tables.
+
+The interactive CLI can inspect module contracts without reading source:
+`/exports http:server` lists the module's public values, and
+`/source http:server:RequestShape` renders a shape declaration. Shapes and
+other exports retain the same qualified lookup syntax used by calls, for
+example `http:server:RequestShape`.
 
 ## Standard libraries
 

@@ -11,6 +11,18 @@ usage:
 &:numbers
 &:strings
 
+#<(
+  method:string,
+  target:string,
+  path:string,
+  query:string,
+  version:string,
+  headers:,
+  body:,
+  text:,
+  remote:
+) ->:RequestShape
+
 {responseBytes<1
   ->body
   body !bytes:bytes
@@ -84,7 +96,7 @@ usage:
         body: emptyBody,
         text: "",
         remote: request.remote
-      ) ->complete
+      ) !RequestShape ->complete
       complete handler stream !::dispatch
     )
     (? [contentLength > 0]
@@ -102,7 +114,7 @@ usage:
           body: body,
           text: text,
           remote: request.remote
-        ) ->complete
+        ) !RequestShape ->complete
         complete handler stream !::dispatch
       }>0
     )

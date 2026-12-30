@@ -1,0 +1,383 @@
+# Callable dispatch gates.
+#
+# A named callable may include a `#/ ... /` gate after its complete signature
+# and before its body. Criteria do not consume or reorder ordinary inputs,
+# attached options, callbacks, or the receiver.
+#
+# A gate contains comma-separated criteria. Supported criteria are:
+#
+#   ?@0: value                exact input equality
+#   ?@0.field: value          exact input-field equality
+#   ?@0: /regex/              whole-input regex match
+#   ?@0.field: /regex/        input-field regex match
+#   option: value             exact attached-option equality
+#   option: /regex/           attached-option regex match
+#   ?@1 ?#Shape               input shape/type conformance
+#   [boolean expression]      a boolean condition
+#
+# Direct `value ?# Shape` is already a conformance concept, but ordinary
+# bracketed expressions do not yet accept it as an operator. The gate parser
+# recognizes the direct conformance criterion above without changing the
+# general bracket-expression grammar.
+#
+# `?@` explicitly peeks an immutable snapshot of the callable's private input
+# frame. `@` remains a consuming selector and has no special meaning in gates.
+# `.self` is available while selecting a struct method, so a gate can inspect
+# receiver state. Bare identifier criteria resolve against prepared attached
+# options; they do not create an implicit record-input or option channel.
+#
+# Criteria are ANDed and evaluated left to right. A false criterion short-
+# circuits the remainder and disqualifies that candidate. A criterion that
+# raises a normal language error (missing field, non-record field access, wrong
+# regex source type, or invalid option access) propagates that error. Explicit
+# conformance or existence guards make such access safe.
+#
+# Gate expressions are restricted to value expressions and boolean operators.
+# Invocation-bearing expressions are syntax errors; they cannot print, mutate
+# captured state, create tasks, or invoke a converter as part of dispatch.
+#
+# Named regex captures are ordinary bindings for the selected callable body.
+# Numbered captures are not introduced as bindings. Capture names must not
+# collide with existing callable bindings, parameters, options, or captures;
+# a collision is an invocation argument error.
+#
+# Contract and gate matching are separate. Ordinary arity, option shape, and
+# runtime type selection first identify contract candidates. Gates then select
+# among them:
+#
+# Gates see raw supplied option values and literal declaration defaults.
+# Converters and computed defaults run only after a callable is selected, which
+# preserves select-before-convert behavior and avoids observable gate side
+# effects.
+#
+# - the candidate with the greatest number of criteria wins, including
+#   conformance and existence guards;
+# - equal highest specificity with more than one matching candidate is
+#   ambiguous-call;
+# - if no gated candidate matches, resolution may continue through the existing
+#   lexical/imported fallback;
+# - if no fallback resolves, dispatch fails with dispatch-match-error.
+#
+# Ungated callables have specificity zero. They therefore provide ordinary
+# default/fallback implementations behind more specific gated candidates.
+# This applies to named functions at rune scope and to struct methods, including
+# private methods.
+---
+name: a gate selects a root function by input value
+confidence: low
+commentary: |
+  Previously defining the same name again replaced the earlier lexical
+  function. Gated declarations with compatible signatures now form one
+  dispatch set.
+code: |
+  {classify<1
+    #/ ?@0: "ok" /
+    "success"
+  }>1
+  {classify<1
+    #/ ?@0: "error" /
+    "failure"
+  }>1
+  "ok" !classify
+  "error" !classify
+output:
+stack: ["success", "failure"]
+---
+name: a gate criterion can inspect a field of one input record
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.method:"GET", ?@0.path:"/profile" /
+    "profile"
+  }>1
+  {route<1
+    #/ ?@0.method:"POST", ?@0.path:"/profile" /
+    "updated"
+  }>1
+  #(method: "GET", path: "/profile") !route
+  #(method: "POST", path: "/profile") !route
+output:
+stack: ["profile", "updated"]
+---
+name: a regex criterion matches and binds only named captures
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:/^\/name\/(?<name>\w+)$/ /
+    name
+  }>1
+  #(path: "/name/Ada") !route
+output:
+stack: ["Ada"]
+---
+name: regex capture names become body bindings without changing inputs
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:/^\/users\/(?<id>\d+)$/ /
+    ->request
+    (request.path, id)
+  }>1
+  #(path: "/users/42") !route
+output:
+stack:
+  - tuple: ["/users/42", "42"]
+---
+name: a boolean criterion uses an immutable input snapshot
+confidence: low
+commentary: |
+  `?@0` may be used by the gate without removing the input from the body. The
+  body still receives and can consume the original values normally.
+code: |
+  {divide<2
+    #/ [?@0 <> 0] /
+    ->divisor ->dividend
+    dividend divisor /
+  }>1
+  12 3 !divide
+output:
+stack: [4]
+---
+name: shape conformance can be a gate criterion
+confidence: low
+code: |
+  #<(name:string, role:string, active:boolean) ->Employee
+  {respond<2
+    #/ ?@1 ?#Employee, [?@0 >= 200], [?@0 < 300] /
+    "employee"
+  }>1
+  #(name: "Ada", role: "engineer", active: .true) 200 !respond
+output:
+stack: ["employee"]
+---
+name: criteria count determines gate specificity
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:"/profile" /
+    "generic"
+  }>1
+  {route<1
+    #/ ?@0.method:"GET", ?@0.path:"/profile" /
+    "specific"
+  }>1
+  #(method: "GET", path: "/profile") !route
+output:
+stack: ["specific"]
+---
+name: equally specific matching gates are ambiguous
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.method:"GET" /
+    "method"
+  }>1
+  {route<1
+    #/ ?@0.path:"/profile" /
+    "path"
+  }>1
+  #(method: "GET", path: "/profile") !route
+error: ambiguous-call
+stack:
+  - record: {method: GET, path: /profile}
+---
+name: an ungated overload is the zero-specificity fallback
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  #(path: "/known") !route
+  #(path: "/other") !route
+output:
+stack: ["known", "fallback"]
+---
+name: a conformance guard safely short-circuits field and regex criteria
+confidence: low
+commentary: |
+  The first criterion is false for `42`, so the later field and regex criteria
+  are not evaluated. The gated candidate is skipped without raising an
+  undefined-field or type error.
+code: |
+  #<(path:string) ->Route
+  {route<1
+    #/ ?@0 ?#Route, ?@0.path:/^\/known$/ /
+    "known"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  42 !route
+output:
+stack: ["fallback"]
+---
+name: errors during gate processing propagate
+confidence: low
+commentary: |
+  Without a preceding false criterion, gate processing reaches strict field
+  access on the number. That error is real dispatch feedback, not a candidate
+  mismatch, so it is preserved.
+code: |
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  42 !route
+error: type-error
+stack: [42]
+---
+name: no gate or fallback raises dispatch match error
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  #(path: "/other") !route
+error: dispatch-match-error
+stack:
+  - record: {path: /other}
+---
+name: attached option values participate in gate dispatch
+confidence: low
+commentary: |
+  Bare criterion names resolve prepared attached options. `[state == ...]`
+  is the equivalent generic predicate form. This does not make the ordinary
+  options record another input channel.
+code: |
+  {route#(method:string)<1
+    #/ method:"GET" /
+    "read"
+  }>1
+  {route#(method:string)<1
+    #/ [method == "POST"] /
+    "write"
+  }>1
+  "request" !route#(method: "GET")
+  "request" !route#(method: "POST")
+output:
+stack: ["read", "write"]
+---
+name: regex criteria can gate attached options
+confidence: low
+code: |
+  {route#(path:string)<1
+    #/ path:/^\/users\/(?<id>\d+)$/ /
+    id
+  }>1
+  "request" !route#(path: "/users/42")
+output:
+stack: ["42"]
+---
+name: struct receiver state participates in gate dispatch
+confidence: low
+commentary: |
+  `.self` is available during method selection. It refers to the already
+  prepared receiver and is independent of the private ordinary-input frame.
+code: |
+  {#Router<#(mode:string);
+    {:handle<1
+      #/ .self.mode:"read" /
+      "read"
+    }>1
+    {:handle<1
+      #/ .self.mode:"write" /
+      "write"
+    }>1
+  }
+  "request" Router#(mode: "read") !handle
+  "request" Router#(mode: "write") !handle
+output:
+stack: ["read", "write"]
+---
+name: struct methods use the same gate dispatch
+confidence: low
+code: |
+  {#Router<#();
+    {:handle<1
+      #/ ?@0.method:"GET" /
+      "read"
+    }>1
+    {:handle<1
+      #/ ?@0.method:"POST" /
+      "write"
+    }>1
+  }
+  Router#() ->router
+  #(method: "GET") router !handle
+  #(method: "POST") router !handle
+output:
+stack: ["read", "write"]
+---
+name: private struct methods can serve as gated overloads
+confidence: low
+code: |
+  {#Router<#()
+    {response<1
+      #/ ?@0.status:200 /
+      "ok"
+    }>1
+    {response<1
+      "error"
+    }>1
+    {:handle<0 #(status: 200) !response }>1
+  }
+  Router#() !handle
+output:
+stack: ["ok"]
+---
+name: named capture collisions fail invocation preparation
+confidence: low
+code: |
+  "outer" ->name
+  {route<1
+    #/ ?@0.path:/^\/(?<name>\w+)$/ /
+    name
+  }>1
+  #(path: "/Ada") !route
+error: argument-error
+stack:
+  - record: {path: /Ada}
+---
+name: invocation-capable gate expressions are syntax errors
+confidence: low
+code: |
+  {route<1
+    #/ [?@0 !allowed] /
+    "yes"
+  }>1
+error: syntax-error
+stack: []
+---
+name: consuming stack selectors are rejected in gates
+confidence: low
+commentary: |
+  Gate dispatch is observational. `?@` is the explicit non-consuming selector;
+  `@`, `<-`, and other consuming stack operands remain invalid in a gate.
+code: |
+  {route<1
+    #/ [@0 > 0] /
+    "positive"
+  }>1
+error: syntax-error
+stack: []
+---
+name: gates do not consume inputs when no candidate matches
+confidence: low
+code: |
+  {route<1
+    #/ ?@0.path:"/known" /
+    "known"
+  }>1
+  #(path: "/other") !route $"no match"
+output:
+stack:
+  - record: {path: /other}
+  - "no match"

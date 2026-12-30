@@ -361,6 +361,27 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     )
 }
 
+@Test func consolePrettyPrintUsesSelfHostedANSIWhenEnabled() throws {
+    var interpreter = Interpreter()
+    interpreter.stdoutSupportsANSI = true
+    let output = try interpreter.execute("""
+    &:console
+    #(name: "Ada", active: .true, count: 3, state: .null) !console:pp
+    """)
+
+    #expect(output.contains("\u{1B}[2m#(\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[96mname\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[92mAda\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[93m.true\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[93m3\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[95mnull\u{1B}[0m"))
+
+    _ = try interpreter.execute("""
+    "warning" !console:paint#(code: 31)
+    """)
+    #expect(interpreter.stack.last == .string("\u{1B}[31mwarning\u{1B}[0m"))
+}
+
 @Test func scalarsAndPrint() throws {
     var interpreter = Interpreter()
     let output = try interpreter.execute("5\n12.2 -8 0.1 \"hello\" !print")

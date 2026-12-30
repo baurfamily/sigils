@@ -42,6 +42,7 @@ func runSource(
     interpreter.standardInput = standardInput
     interpreter.interactivePrelude = interactive
     interpreter.processArguments = processArguments
+    interpreter.stdoutSupportsANSI = REPLTerminal.standardOutputSupportsColor()
     if interactive {
         interpreter.standardInputReader = { readLine() }
         interpreter.standardOutputFlusher = writeOutput
@@ -129,6 +130,7 @@ func startREPL(
         }
     }
     interpreter.processArguments = processArguments
+    interpreter.stdoutSupportsANSI = REPLTerminal.standardOutputSupportsColor()
     if case .fresh = startup {
         for prelude in ["&:stack", "&:console"] {
             let loaded = interpreter.executeInteractive(prelude)

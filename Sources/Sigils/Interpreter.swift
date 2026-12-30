@@ -267,6 +267,8 @@ public struct Interpreter {
     public var standardInputCancellation: (() -> Bool)?
     public var processArguments: [String] = []
     public var processEnvironment = ProcessInfo.processInfo.environment
+    /// Host-provided capability for semantic ANSI styling on standard output.
+    public var stdoutSupportsANSI = false
     /// Host-provided interactive behavior. Non-interactive script hosts should
     /// disable it so console symbols require an explicit import.
     public var interactivePrelude = true
@@ -301,6 +303,7 @@ public struct Interpreter {
         context.interactivePrelude = interactivePrelude
         context.processArguments = processArguments
         context.processEnvironment = processEnvironment
+        context.stdoutSupportsANSI = stdoutSupportsANSI
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
@@ -4373,6 +4376,7 @@ fileprivate struct Parser: Sendable {
                             }
                         )
                     )),
+                    "stdoutSupportsANSI": .boolean(context.stdoutSupportsANSI),
                 ]
             ))
         }
@@ -9510,6 +9514,7 @@ fileprivate struct Parser: Sendable {
                 case "r": decoded = "\r"
                 case "t": decoded = "\t"
                 case "0": decoded = "\0"
+                case "e": decoded = "\u{1B}"
                 default:
                     let escape = "\\\(characters[position])"
                     throw LanguageError(

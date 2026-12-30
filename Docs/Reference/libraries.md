@@ -63,6 +63,7 @@ null. `stringify` rejects non-string record keys and values unsupported by JSON.
 | --- | --- |
 | `argv` | immutable string array; source name at index 0, then CLI arguments |
 | `env` | immutable record mapping environment-variable names to string values |
+| `stdoutSupportsANSI` | host capability indicating whether ANSI styling is safe |
 
 ```sigils
 &:process
@@ -97,6 +98,7 @@ rather than requiring a fixed identifier for each variable.
 | --- | --- |
 | `print` | converted top value → standard output with LF |
 | `prettyPrint`, `pp` | indented multiline rendering for records and nested records |
+| `paint` | input plus `code` option → ANSI SGR-styled text when supported |
 | `table` | array of records → inferred header and row-oriented text |
 | `prompt` | display value exactly, then read one line from standard input |
 
@@ -106,7 +108,14 @@ rather than requiring a fixed identifier for each variable.
 name !console:print
 | #(name: "Ada", role: "admin") #(name: "Grace", role: "researcher")
 |< !console:table
+"warning" !console:paint#(code: 31)
 ```
+
+`pp` and `prettyPrint` remain self-hosted Sigils renderers. When
+`process:stdoutSupportsANSI` is true, they color structural punctuation, keys,
+strings, numbers/booleans, and null values; otherwise they emit portable text
+without escape sequences. `paint` exposes the same capability check for
+caller-selected ANSI SGR codes.
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
 available directly as `stdio://in`, `stdio://out`, and `stdio://err`.

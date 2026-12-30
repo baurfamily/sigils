@@ -10,6 +10,7 @@ usage:
 ---
 
 &collections
+&:process
 &:strings
 
 {:print<1
@@ -24,29 +25,62 @@ usage:
   "  " depth !strings:repeat
 }>1
 
+{:paint#(code:integer)<1
+  ->text
+  (? process:stdoutSupportsANSI
+    "\e[" code !toString + "m" + text + "\e[0m" +
+  )
+  (? [process:stdoutSupportsANSI == .false]
+    text
+  )
+}>1
+
+{styledScalar<1
+  ->value
+  value !toString ->text
+  value ?#string ->isString
+  value ?#integer ->isInteger
+  value ?#boolean ->isBoolean
+  [value == .null] ->isNull
+  (? isString text !paint#(code: 92))
+  (? [isString == .false]
+    (? [isInteger || isBoolean] text !paint#(code: 93))
+    (? [isInteger == .false]
+      (? [isBoolean == .false]
+        (? isNull text !paint#(code: 95))
+        (? [isNull == .false] text)
+      )
+    )
+  )
+}>1
+
 {printAt<2
   ->value ->depth
   depth !indent ->prefix
   value ?##<() ->isRecord
   (? [isRecord]
-    prefix "#(" + !print
+    prefix "#(" + !paint#(code: 2) !print
     value^ (
       ->entry
       entry^@0 ->key
       entry^@1 ->item
       item ?##<() ->nested
       (? [nested]
-        prefix "  " + key !toString + ":" + !print
+        key !toString !paint#(code: 96) ->styledKey
+        prefix "  " + styledKey + ":" + !print
         depth 1 + item !::printAt
       )
       (? [nested == .false]
-        prefix "  " + key !toString + ": " + item !toString + !print
+        key !toString !paint#(code: 96) ->styledKey
+        item !styledScalar ->styledItem
+        prefix "  " + styledKey + ": " + styledItem + !print
       )
     )
-    prefix ")" + !print
+    prefix ")" + !paint#(code: 2) !print
   )
   (? [isRecord == .false]
-    prefix value !toString + !print
+    value !styledScalar ->styledValue
+    prefix styledValue + !print
   )
 }>0
 

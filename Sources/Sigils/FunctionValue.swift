@@ -222,6 +222,7 @@ internal struct FunctionContext: Sendable {
     var interactivePrelude = true
     var processArguments: [String] = []
     var processEnvironment: [String: String] = [:]
+    var stdoutSupportsANSI = false
     mutating func makeScope(
         bindings: [String: Value], parent: Int?, taskOwner: UUID? = nil
     ) -> Int {

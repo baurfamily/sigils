@@ -338,7 +338,6 @@ preconditions, including callbacks, validate.
 
 ## Deferred surfaces
 
-- ordinary string escapes
 - networking and asynchronous I/O
 - ordinary string escaping and raw/alternate string forms
 - struct factories, static methods, and method collision rules

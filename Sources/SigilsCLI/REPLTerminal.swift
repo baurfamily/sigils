@@ -155,6 +155,10 @@ final class REPLTerminal {
     }
 
     func supportsColor() -> Bool {
+        Self.standardOutputSupportsColor()
+    }
+
+    static func standardOutputSupportsColor() -> Bool {
         let environment = ProcessInfo.processInfo.environment
         guard environment["NO_COLOR"] == nil,
               environment["CLICOLOR"] != "0" else {

@@ -406,6 +406,16 @@ internal enum SessionSnapshotCodec {
                     "captured": try encodeBindings(shape.captured),
                     "parentScope": shape.parentScope,
                 ]
+            case .fenceTemplate(let template):
+                return [
+                    "type": "fenceTemplate",
+                    "id": template.identity.uuidString,
+                    "name": template.name,
+                    "constructor": try encodeFunctionReference(template.constructor),
+                    "shape": try encodeValue(.shape(template.shape)),
+                    "body": encodeBody(template.body),
+                    "captured": try encodeBindings(template.captured),
+                ]
             case .type(let type):
                 return ["type": "languageType", "value": try encodeLanguageType(type)]
             case .errorType(let definition):
@@ -444,6 +454,7 @@ internal enum SessionSnapshotCodec {
                 "id": function.identity.uuidString,
                 "name": function.name as Any? ?? NSNull(),
                 "exported": function.exported,
+                "isFenceConstructor": function.isFenceConstructor,
                 "inputs": encodeFunctionInputs(function.inputs),
                 "copiesInputs": function.copiesInputs,
                 "outputs": encodeFunctionOutputs(function.outputs),
@@ -724,6 +735,22 @@ internal enum SessionSnapshotCodec {
                     fields: try fields.map(decodeShapeField),
                     captured: captured, parentScope: parentScope
                 ))
+            case "fenceTemplate":
+                guard let idText = object["id"] as? String,
+                      let identity = UUID(uuidString: idText),
+                      let name = object["name"] as? String,
+                      let constructor = object["constructor"] as? [String: Any],
+                      case .function(let function) = try decodeValue(constructor),
+                      let encodedShape = object["shape"] as? [String: Any],
+                      case .shape(let shape) = try decodeValue(encodedShape),
+                      let body = object["body"] as? [String: Any],
+                      let captured = try? decodeBindings(object["captured"]) else {
+                    break
+                }
+                return .fenceTemplate(FenceTemplateValue(
+                    identity: identity, name: name, constructor: function,
+                    shape: shape, body: try decodeBody(body), captured: captured
+                ))
             case "languageType":
                 guard let type = object["value"] as? [String: Any] else { break }
                 return .type(try decodeLanguageType(type))
@@ -774,6 +801,7 @@ internal enum SessionSnapshotCodec {
             let function = FunctionValue(
                 identity: identity,
                 name: object["name"] as? String,
+                isFenceConstructor: object["isFenceConstructor"] as? Bool ?? false,
                 exported: exported,
                 inputs: try decodeFunctionInputs(object["inputs"]),
                 copiesInputs: copiesInputs,

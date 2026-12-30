@@ -95,6 +95,13 @@ public enum SigilsTokenization {
                 continue
             }
 
+            if startsWith(characters, at: cursor, text: "```") {
+                let start = cursor
+                cursor = consumeFence(in: characters, from: cursor)
+                add(.string, from: start, to: cursor)
+                continue
+            }
+
             if isURIStart(characters, at: cursor) {
                 cursor = consumeURI(
                     characters, from: cursor, utf16Offsets: utf16Offsets, tokens: &tokens
@@ -443,6 +450,27 @@ public enum SigilsTokenization {
         return cursor
     }
 
+    private static func consumeFence(in characters: [Character], from start: Int) -> Int {
+        var cursor = start + 3
+        while cursor < characters.count, !characters[cursor].isNewline { cursor += 1 }
+        guard cursor < characters.count else { return characters.count }
+        cursor += 1
+        while cursor < characters.count {
+            let lineStart = cursor
+            var lineEnd = cursor
+            while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+            let trimmed = characters[lineStart..<lineEnd].drop(
+                while: { $0 == " " || $0 == "\t" }
+            )
+            if trimmed.count == 3, trimmed.allSatisfy({ $0 == "`" }) {
+                return lineEnd
+            }
+            guard lineEnd < characters.count else { return characters.count }
+            cursor = lineEnd + 1
+        }
+        return characters.count
+    }
+
     private static func tokenizeExpression(
         _ characters: [Character],
         in range: Range<Int>,
@@ -489,6 +517,7 @@ public enum SigilsTokenization {
             ("@", .structuralOperator),
             ("^", .structuralOperator),
             ("#", .structuralOperator),
+            ("`", .structuralOperator),
             ("|", .structuralOperator),
             (";", .structuralOperator),
             ("+", .structuralOperator),

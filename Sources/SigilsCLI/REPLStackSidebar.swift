@@ -177,6 +177,7 @@ enum REPLStackDisplay {
         case .record: return "record"
         case .type: return "type"
         case .shape: return "shape"
+        case .fenceTemplate: return "template"
         case .errorType: return "error-type"
         case .structType: return "struct-type"
         case .structure(let structure): return structure.name

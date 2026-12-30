@@ -17,6 +17,7 @@ Result: `7`.
 - `5`, `12.2`, `-8` — finite `Double`-backed numbers
 - `"text"` — single-line string with `{{...}}` interpolation
 - `"""` text `"""` — indentation-normalized multiline string
+- Three-backtick `tag` fence — custom literal; `tag#Shape` creates a reusable template
 - `/pattern/flags` — compiled regular-expression value
 - `.true`, `.false`, `.null` — boolean/null values
 - `| 1 2 |<` — array

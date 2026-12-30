@@ -58,6 +58,28 @@ import Sigils
     #expect(restored.stack == [.number(7)])
 }
 
+@Test func sessionSnapshotRestoresFenceTemplates() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {`text
+      ->source
+      "[" source "]" + +
+    }
+    ```text#<(name:string)
+    hello, {{name}}
+    ```
+    ->template
+    """)
+    #expect(result.error == nil)
+
+    var restored = try Interpreter(
+        restoringSession: interpreter.sessionSnapshotData(name: "template")
+    )
+    let rendered = restored.evaluate(#"template#(name: "Ada")"#)
+    #expect(rendered.error == nil)
+    #expect(restored.stack.last?.description == "[hello, Ada]")
+}
+
 @Test func sessionSnapshotRestoresModulesStructsAndHandlers() throws {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("""

@@ -229,6 +229,16 @@ interoperability.
 - Support a leading `#!` shebang on file sources and imported rune files while
   preserving source line locations and rejecting shebangs elsewhere.
 
+### Fenced literals and templates
+
+- Add longer closing fences when embedded text may itself contain triple
+  backticks.
+- Build concrete `json`, `html`, and other fenced constructors as separate
+  libraries; choose native parsers only where correctness or performance needs
+  them.
+- Consider explicit raw/deferred helpers only if shape-attached templates do
+  not cover the use case.
+
 ## Runtime and tooling
 
 ### Execution frames

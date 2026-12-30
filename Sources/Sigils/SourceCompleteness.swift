@@ -16,6 +16,13 @@ public enum SourceCompletenessChecker {
         var cursor = shebangRange(in: characters)?.upperBound ?? 0
 
         while cursor < characters.count {
+            if startsFenceLiteral(in: characters, at: cursor) {
+                guard let end = fenceLiteralEnd(in: characters, from: cursor) else {
+                    return .incomplete(expected: "```")
+                }
+                cursor = end + 1
+                continue
+            }
             if cursor + 1 < characters.count,
                characters[cursor] == "/", characters[cursor + 1] == "*" {
                 cursor += 2

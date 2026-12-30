@@ -3,6 +3,7 @@ import Foundation
 public struct FunctionValue: Hashable, Sendable {
     internal let identity: UUID
     internal let name: String?
+    internal let isFenceConstructor: Bool
     /// Marked with the definition colon; meaningful at a library's root scope.
     internal let exported: Bool
     internal let inputs: FunctionInputs
@@ -102,6 +103,25 @@ internal struct FunctionBody: Hashable, Sendable {
     var base: URL? = nil
     /// File that supplied this body, for runtime diagnostics.
     var sourceURL: URL? = nil
+}
+
+public struct FenceTemplateValue: Hashable, Sendable {
+    internal let identity: UUID
+    internal let name: String
+    internal let constructor: FunctionValue
+    internal let shape: ShapeValue
+    internal let body: FunctionBody
+    internal let captured: [String: Value]
+
+    public static func == (lhs: FenceTemplateValue, rhs: FenceTemplateValue) -> Bool {
+        lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
+    }
+
+    public var description: String { "<\(name) template>" }
 }
 
 /// A library's opaque export table, bound under the library name or an alias.
@@ -208,6 +228,10 @@ internal struct FunctionContext: Sendable {
                     if reachable.insert(shape.parentScope).inserted {
                         scopeQueue.append(shape.parentScope)
                     }
+                case .fenceTemplate(let template):
+                    values.append(.function(template.constructor))
+                    values.append(.shape(template.shape))
+                    values.append(contentsOf: template.captured.values)
                 case .errorType:
                     break
                 case .error(let error):

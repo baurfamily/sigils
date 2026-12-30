@@ -49,6 +49,18 @@ internal func sanitizeSource(
     var cursor = 0
     var lexicalError: LanguageError?
     while cursor < characters.count {
+        if startsFenceLiteral(in: characters, at: cursor) {
+            if let end = fenceLiteralEnd(in: characters, from: cursor) {
+                if let error = sanitizeInterpolationBodies(in: &characters, range: cursor...end) {
+                    lexicalError = error
+                    break
+                }
+                cursor = end + 1
+            } else {
+                cursor = characters.count
+            }
+            continue
+        }
         if characterStartsWithQuote(characters[cursor]) {
             if let end = quotedLiteralEnd(in: characters, from: cursor) {
                 if let error = sanitizeInterpolationBodies(in: &characters, range: cursor...end) {
@@ -263,6 +275,39 @@ internal func startsWithTripleQuote(_ characters: [Character], at position: Int)
         && characters[position] == "\""
         && characters[position + 1] == "\""
         && characters[position + 2] == "\""
+}
+
+internal func startsFenceLiteral(in characters: [Character], at position: Int) -> Bool {
+    position + 2 < characters.count
+        && characters[position] == "`"
+        && characters[position + 1] == "`"
+        && characters[position + 2] == "`"
+}
+
+internal func fenceLiteralEnd(in characters: [Character], from start: Int) -> Int? {
+    guard startsFenceLiteral(in: characters, at: start) else { return nil }
+    var lineStart = start
+    while lineStart > 0, !characters[lineStart - 1].isNewline { lineStart -= 1 }
+    let indentation = start - lineStart
+    var cursor = start + 3
+    while cursor < characters.count, !characters[cursor].isNewline { cursor += 1 }
+    guard cursor < characters.count else { return nil }
+    cursor += 1
+
+    while cursor < characters.count {
+        let closingStart = cursor + indentation
+        var lineEnd = cursor
+        while lineEnd < characters.count, !characters[lineEnd].isNewline { lineEnd += 1 }
+        if closingStart + 3 <= lineEnd,
+           characters[cursor..<closingStart].allSatisfy({ $0 == " " }),
+           startsFenceLiteral(in: characters, at: closingStart),
+           characters[(closingStart + 3)..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) {
+            return closingStart + 2
+        }
+        guard lineEnd < characters.count else { return nil }
+        cursor = lineEnd + 1
+    }
+    return nil
 }
 
 internal func quotedLiteralEnd(in characters: [Character], from start: Int) -> Int? {

@@ -87,3 +87,19 @@ import Sigils
         }
     }
 }
+
+@Test func sourceCompletenessWaitsForFencedLiteralClosers() {
+    guard case .complete = SourceCompletenessChecker.classify(
+        "```text\n{\"key\":\"value\"}\n```"
+    ) else {
+        Issue.record("Closed fence should be complete")
+        return
+    }
+    guard case .incomplete(let expected) = SourceCompletenessChecker.classify(
+        "```text\n{\"key\":\"value\"}"
+    ) else {
+        Issue.record("Open fence should remain incomplete")
+        return
+    }
+    #expect(expected == "```")
+}

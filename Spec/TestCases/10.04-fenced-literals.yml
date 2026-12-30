@@ -6,10 +6,10 @@
 name: an eager fence calls its language-defined constructor
 confidence: high
 code: |2
-  {`quoted<1
+  {`quoted
     ->text
     "<" text ">" + +
-  }>1
+  }
   ```quoted
   hello
   ```

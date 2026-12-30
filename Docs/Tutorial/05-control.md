@@ -149,6 +149,35 @@ Because an unbraced gate runs all remaining instructions through the closing
 `)`, it is for this direct one-condition/one-body form. For then/else behavior,
 use braced callable branches as shown above.
 
+## Existence checks and `unless`
+
+Prefix a binding, scoped binding, or dot field with `?` to test whether it
+exists without reading it as a condition value:
+
+```sigils
+?optional
+?person.age
+?::globalSetting
+```
+
+The result is boolean. A present `.null` or `.false` value still exists.
+Missing bindings and fields return `.false`. Computed record keys use `^?`:
+
+```sigils
+person^?"age"
+person^?key
+```
+
+`(?! ...)` is the inverse selection form of `(? ...)`. The first branch runs
+when the condition is false:
+
+```sigils
+!(?! ?age { "some" } { age })
+```
+
+It supports the same closure, direct-gate, and conditional-chain forms as
+ordinary conditionals.
+
 ## `~` fills what is missing
 
 Programs often need a fallback when an operation yields `.null` or the current
@@ -163,7 +192,15 @@ Think of `~` as a soft fallback rather than a replacement for every false value:
 ```
 
 It replaces null or fills an empty current segment. It does **not** replace
-zero, `.false`, `""`, or an empty array.
+zero, `.false`, `""`, or an empty array. An undefined left-hand binding is also
+defaultable when `~` is attached:
+
+```sigils
+missing~"fallback"
+```
+
+Without an attached fallback, an ordinary missing reference remains an
+`undefined-variable` error.
 
 Fallbacks are lazy:
 
@@ -388,5 +425,7 @@ meant to run it.
 - [05.00 booleans](../../Spec/TestCases/05.00-booleans.yml)
 - [05.01 flow control](../../Spec/TestCases/05.01-flow-control.yml)
 - [05.02 defaults](../../Spec/TestCases/05.02-defaults.yml)
+- [05.04 existence checks](../../Spec/TestCases/05.04-existence-checks.yml)
+- [05.05 unless flow control](../../Spec/TestCases/05.05-unless-flow-control.yml)
 
 Next: [loops and transformations](06-loops.md).

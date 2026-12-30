@@ -18,6 +18,7 @@ internal indirect enum ParsedExpression: Sendable {
     case literal(Value, Int)
     case dot(String, Int)
     case reference(String, Int, Int)
+    case referenceExists(String, Int, [String], Int)
     case stack(IndexSelector, Bool, Int)
     case stackCount(Bool, Int)
     case taskState(Int)
@@ -28,6 +29,7 @@ internal indirect enum ParsedExpression: Sendable {
     case field(ParsedExpression, String, Int)
     case binary(BinaryOperation, ParsedExpression, ParsedExpression, Int)
     case boolean(ParsedExpression, Int)
+    case defaultValue(ParsedExpression, ParsedExpression, Int)
 }
 
 internal struct ParsedRecordField: Sendable {

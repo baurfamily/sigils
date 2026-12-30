@@ -1172,6 +1172,10 @@ fileprivate struct Parser: Sendable {
             } else if position + 1 < characters.count,
                       characters[position] == "-", characters[position + 1] == ">" {
                 try store(consuming: false)
+            } else if position < characters.count,
+                      isIdentifierStart(characters[position]) || characters[position] == ":" {
+                position -= 1
+                stack.append(try evaluateExpression(try existenceExpression()))
             } else {
                 throw error("Peek must modify attached storage or stack access: ?->x or ?@0")
             }
@@ -1340,7 +1344,12 @@ fileprivate struct Parser: Sendable {
             }
         case ":":
             let reference = try scopedName()
-            stack.append(try variable(named: reference.name, in: reference.scope))
+            do {
+                stack.append(try variable(named: reference.name, in: reference.scope))
+            } catch let failure where failure.code == .undefinedVariable
+                && position < characters.count && characters[position] == "~" {
+                stack.append(.null)
+            }
         case "%":
             if case .task = stack.last {
                 guard let callback = try callbackClause() else {
@@ -1375,7 +1384,14 @@ fileprivate struct Parser: Sendable {
                 }
             } else if isIdentifierStart(characters[position]) {
                 let start = position
-                let reference = try parseValueReference()
+                let reference: (value: Value, path: String)
+                do {
+                    reference = try parseValueReference()
+                } catch let failure where failure.code == .undefinedVariable
+                    && position < characters.count && characters[position] == "~" {
+                    stack.append(.null)
+                    return
+                }
                 let value = sameNamedTypeExport(
                     of: reference.value,
                     named: reference.path.split(separator: ":").last.map(String.init) ?? reference.path
@@ -3683,6 +3699,21 @@ fileprivate struct Parser: Sendable {
             stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
             pendingOutput += output
         }
+        if position < characters.count, characters[position] == "?",
+           let source = stack.last {
+            position += 1
+            guard let record = keyedFields(source) else {
+                throw error("Computed existence requires a record", code: .typeError)
+            }
+            guard position < characters.count, !characters[position].isWhitespace else {
+                throw error("Attach a key to ^?")
+            }
+            let expression = try expressionOperand(depth: 0, allowFields: false)
+            let key = try evaluateExpression(expression)
+            _ = stack.removeLast()
+            stack.append(.boolean(record.fields[key] != nil))
+            return
+        }
         if position < characters.count, characters[position] == "@",
            let source = stack.last, let record = keyedFields(source) {
             position += 1
@@ -5057,7 +5088,10 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         var expression: ParsedExpression
-        if characters[position] == "@" {
+        if characters[position] == "?", position + 1 < characters.count,
+           (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":") {
+            expression = try existenceExpression()
+        } else if characters[position] == "@" {
             let selector = try stackIndexSelector()
             guard case .scalar = selector else {
                 throw error("Stack value operands require a scalar index", code: .typeError)
@@ -5341,6 +5375,16 @@ fileprivate struct Parser: Sendable {
             position += 1
             return .boolean(left, start)
         }
+        if position < characters.count, characters[position] == "~" {
+            position += 1
+            let fallback = try expressionOperand(depth: depth + 1, allowStackPeek: true)
+            skipWhitespace()
+            guard position < characters.count, characters[position] == "]" else {
+                throw error("A bracketed default requires one fallback operand")
+            }
+            position += 1
+            return .defaultValue(left, fallback, start)
+        }
         let operationStart = position
         let operation = try binaryOperation()
         let right = try expressionOperand(depth: depth + 1, allowStackPeek: true)
@@ -5350,6 +5394,34 @@ fileprivate struct Parser: Sendable {
         }
         position += 1
         return .binary(operation, left, right, operationStart)
+    }
+
+    mutating func existenceExpression() throws(LanguageError) -> ParsedExpression {
+        guard position < characters.count, characters[position] == "?" else {
+            throw error("An existence query starts with ?")
+        }
+        let start = position
+        position += 1
+        var depth = 0
+        while position < characters.count, characters[position] == ":" {
+            depth += 1
+            position += 1
+        }
+        guard depth <= 2, position < characters.count,
+              isIdentifierStart(characters[position]) else {
+            throw error("Attach a binding reference to ?")
+        }
+        let name = identifier()
+        var fields: [String] = []
+        while position < characters.count, characters[position] == "." {
+            position += 1
+            guard position < characters.count,
+                  isIdentifierStart(characters[position]) else {
+                throw error("Attach a field name to ?object.")
+            }
+            fields.append(identifier())
+        }
+        return .referenceExists(name, depth, fields, start)
     }
 
     mutating func evaluateExpression(_ expression: ParsedExpression) throws(LanguageError) -> Value {
@@ -5390,6 +5462,38 @@ fileprivate struct Parser: Sendable {
                 scope = parent
             }
             return try variable(named: name, in: scope)
+        case .referenceExists(let name, let depth, let fields, let start):
+            instructionStart = start
+            let root: Value
+            do {
+                if depth == 0 {
+                    root = try unqualifiedValue(named: name)
+                } else {
+                    let scope: Int
+                    if depth == 2 {
+                        scope = lexicalRoot()
+                    } else {
+                        guard let parent = context.scopes[scopeID]?.parent else {
+                            return .boolean(false)
+                        }
+                        scope = parent
+                    }
+                    root = try variable(named: name, in: scope)
+                }
+            } catch let failure where failure.code == .undefinedVariable {
+                return .boolean(false)
+            }
+            var current = root
+            for field in fields {
+                guard let record = keyedFields(current) else {
+                    throw error("Dot existence requires a record-like value", code: .typeError)
+                }
+                guard let value = record.fields[.string(field)] else {
+                    return .boolean(false)
+                }
+                current = value
+            }
+            return .boolean(true)
         case .stack(let selector, let consuming, let start):
             instructionStart = start
             guard case .scalar(let index) = selector else {
@@ -5502,6 +5606,15 @@ fileprivate struct Parser: Sendable {
             let value = try evaluateExpression(operand, evaluation: &evaluation)
             instructionStart = start
             return try booleanValue(value)
+        case .defaultValue(let source, let fallback, let start):
+            instructionStart = start
+            do {
+                let value = try evaluateExpression(source, evaluation: &evaluation)
+                if value != .null { return value }
+            } catch let failure where failure.code == .undefinedVariable {
+                // Only an attached default makes a missing reference defaultable.
+            }
+            return try evaluateExpression(fallback, evaluation: &evaluation)
         }
     }
 
@@ -5542,7 +5655,10 @@ fileprivate struct Parser: Sendable {
         case .binary(_, let left, let right, _):
             collectStackOperandStyles(left, stack: &stack, pop: &pop)
             collectStackOperandStyles(right, stack: &stack, pop: &pop)
-        case .literal, .dot, .reference:
+        case .defaultValue(let source, let fallback, _):
+            collectStackOperandStyles(source, stack: &stack, pop: &pop)
+            collectStackOperandStyles(fallback, stack: &stack, pop: &pop)
+        case .literal, .dot, .reference, .referenceExists:
             break
         }
     }
@@ -5957,6 +6073,7 @@ fileprivate struct Parser: Sendable {
               characters[position + 1] == "?" else {
             throw error("A conditional must start with attached (?")
         }
+        let inverted = position + 2 < characters.count && characters[position + 2] == "!"
         guard controlDepth < 128 else { throw error("Conditional nesting exceeds 128 levels") }
         let end = try balancedEnd(from: position)
         let savedStart = instructionStart
@@ -5966,7 +6083,7 @@ fileprivate struct Parser: Sendable {
             instructionStart = savedStart
             position = end + 1
         }
-        position += 2
+        position += inverted ? 3 : 2
         let firstCondition = try expressionOperand(depth: 0)
         skipWhitespace()
         guard position < end else { throw error("A conditional requires a branch") }
@@ -5998,7 +6115,7 @@ fileprivate struct Parser: Sendable {
                     throw error("Conditional selection requires a boolean; use [value] to coerce",
                                 code: .typeError)
                 }
-                if !matches { continue }
+                if inverted ? matches : !matches { continue }
             }
             try executeBody(arm.body, output: &output)
             return true

@@ -1,0 +1,149 @@
+# Record and shape spread composition.
+#
+# `...binding` inside #(...) copies every field from a record or struct value.
+# Spreading a struct copies its stored fields into an ordinary record; the
+# struct's type identity and methods are not retained.
+#
+# `...binding` inside #<(...) copies every field contract from a shape. The
+# operand is a value reference, including a qualified module reference.
+#
+# Composition is left-to-right. A later spread or explicit entry replaces an
+# earlier field with the same key. This replacement rule applies after
+# evaluation, so duplicate fields introduced dynamically by spread are
+# overlays rather than syntax errors. Duplicate keys written directly in the
+# same literal remain syntax errors.
+#
+# A spread source is evaluated once, in its lexical position. Explicit field
+# expressions and spread references are evaluated in source order. Spread
+# composition is immutable: the source record or shape is not modified.
+#
+# Record spread accepts records and struct values. Shape spread accepts shapes.
+# All other source values raise type-error.
+---
+name: spread copies record fields
+confidence: medium
+code: |
+  #(first: "Ada", last: "Lovelace") ->person
+  #(...person, active: .true)
+output:
+stack:
+  - record:
+      first: Ada
+      last: Lovelace
+      active: true
+---
+name: explicit record fields override spread fields
+confidence: medium
+code: |
+  #(status: 404, body: "old") ->response
+  #(...response, status: 200)
+output:
+stack:
+  - record:
+      status: 200
+      body: old
+---
+name: later record spreads override earlier fields
+confidence: medium
+code: |
+  #(name: "Ada", role: "admin") ->base
+  #(name: "Grace", active: .true) ->update
+  #(...base, ...update)
+output:
+stack:
+  - record:
+      name: Grace
+      role: admin
+      active: true
+---
+name: shorthand fields compose with record spread
+confidence: medium
+code: |
+  #(method: "GET", path: "/old") ->request
+  "/new" ->path
+  #(...request, path)
+output:
+stack:
+  - record:
+      method: GET
+      path: /new
+---
+name: spread copies struct fields into an ordinary record
+confidence: medium
+code: |
+  {#:Person<#(name:string, active:boolean)}
+  Person#(name: "Ada", active: .true) ->person
+  #(...person, role: "admin")
+output:
+stack:
+  - record:
+      name: Ada
+      active: true
+      role: admin
+---
+name: record spread source must be a record or struct
+confidence: medium
+code: |
+  42 ->value
+  #(...value)
+error: type-error
+stack: []
+---
+name: spread copies shape fields
+confidence: medium
+code: |
+  #<(method:string, path:string) ->RouteFields
+  #<(...RouteFields, authenticated:boolean) ->AuthenticatedRouteFields
+  #(
+    method: "GET",
+    path: "/orders",
+    authenticated: .true
+  ) !AuthenticatedRouteFields
+output:
+stack:
+  - record:
+      method: GET
+      path: /orders
+      authenticated: true
+---
+name: later shape fields replace earlier spread fields
+confidence: medium
+code: |
+  #<(value:string, ~note:string) ->BaseFields
+  #<(...BaseFields, value:integer, note:string~"ready") ->UpdatedFields
+  #(value: 42) !UpdatedFields
+output:
+stack:
+  - record:
+      value: 42
+      note: ready
+---
+name: later shape spreads replace earlier fields
+confidence: medium
+code: |
+  #<(value:string, enabled:boolean) ->BaseFields
+  #<(value:integer, ~enabled:boolean) ->UpdateFields
+  #<(...BaseFields, ...UpdateFields) ->CombinedFields
+  #(value: 42) !CombinedFields
+output:
+stack:
+  - record:
+      value: 42
+---
+name: shape spread source must be a shape
+confidence: medium
+code: |
+  #(name: "Ada") ->value
+  #<(...value)
+error: type-error
+stack: []
+---
+name: qualified shape references can be spread
+confidence: medium
+commentary: |
+  Qualified values use the same syntax in spread position as elsewhere.
+code: |
+  &:http
+  #<(...http:server:RequestShape, traceId:string) ->TracedRequestFields
+output:
+stack: []

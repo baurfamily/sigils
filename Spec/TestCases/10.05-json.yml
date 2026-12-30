@@ -110,8 +110,8 @@ name: JSON stringify emits compact deterministic JSON
 confidence: high
 code: |
   &:json
-  #(z: 2, name: "Ada", active: .true, items: | 1 2 |<)
-    !json:stringify
+  | 1 2 |< ->items
+  #(z: 2, name: "Ada", active: .true, items: items) !json:stringify
 output:
 stack:
   - '{"active":true,"items":[1,2],"name":"Ada","z":2}'
@@ -129,8 +129,8 @@ name: JSON values round trip through stringify and parse
 confidence: high
 code: |
   &:json
-  #(nested: #(method: "POST"), tags: | "api" "v1" |<)
-    !json:stringify !json:parse
+  | "api" "v1" |< ->tags
+  #(nested: #(method: "POST"), tags: tags) !json:stringify !json:parse
 output:
 stack:
   - record:
@@ -144,3 +144,5 @@ code: |
   #(7: "numeric key") !json:stringify
 error: type-error
 stack:
+  - record:
+      7: numeric key

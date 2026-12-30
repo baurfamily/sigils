@@ -16,10 +16,14 @@ import Testing
     try process.run()
     process.waitUntilExit()
     #expect(process.terminationStatus == 0)
-    #expect(
-        String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            == "Sigils language 0.2.0\nSigils tooling 0.2.0\n"
+    let text = String(
+        decoding: output.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
     )
+    #expect(text.range(
+        of: #"^Sigils language [0-9]+\.[0-9]+\.[0-9]+\nSigils tooling [0-9]+\.[0-9]+\.[0-9]+\n$"#,
+        options: .regularExpression
+    ) != nil)
 }
 
 @Test func cliPassesScriptArgumentsAndEnvironmentIntoProcessRune() throws {

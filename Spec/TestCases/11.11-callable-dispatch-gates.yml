@@ -324,7 +324,7 @@ code: |
     {response<1
       "error"
     }>1
-    {:handle<0 #(status: 200) !response }>1
+    {:handle<0 #(status: 200) !!response }>1
   }
   Router#() !handle
 output:

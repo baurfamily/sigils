@@ -1,12 +1,12 @@
 # HTTP client
 
-This sample uses a deterministic local server so it never depends on an
-external website.
+This sample uses a deterministic Sigils local server so it never depends on an
+external website or another runtime.
 
 Start the fixture:
 
 ```sh
-python3 Samples/HTTP/server.py
+bin/sigils Samples/HTTP/server.sigils
 ```
 
 Then run the client in another terminal:
@@ -32,13 +32,13 @@ Expected output resembles:
 #(
   status: 200
   headers: #(...)
-  body: {"name": "Ada", "role": "engineer", "active": true}
+  body: {"active":true,"name":"Ada","role":"engineer"}
   finalURL: http://127.0.0.1:8765/profile
 )
 #(
   status: 201
   headers: #(...)
-  body: {"method": "POST", "body": "Hello from Sigils", "contentType": "text/plain", "requestId": "sigils-demo"}
+  body: {"body":"Hello from Sigils","contentType":"text\/plain","method":"POST","requestId":"sigils-demo"}
   finalURL: http://127.0.0.1:8765/echo
 )
 Second send status=201
@@ -46,7 +46,7 @@ Cancelled slow request
 HTTP sample complete
 ```
 
-The JSON key order emitted by Python is stable for this fixture.
+The JSON keys are emitted deterministically by `json:stringify`.
 
 ## Request reflector server
 

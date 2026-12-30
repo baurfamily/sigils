@@ -30,6 +30,23 @@ code: |2
 output:
 stack: ["<hello, Ada>"]
 ---
+name: fenced literals remain opaque while finding an enclosing function body
+confidence: high
+code: |2
+  {`text
+    ->text
+    text
+  }
+  {greet<1
+    ->name
+    ```text
+    hello, {{name}}
+    ```
+  }>1
+  "Ada" !greet
+output:
+stack: ["hello, Ada"]
+---
 name: fenced literals remove the opener indentation baseline
 confidence: high
 code: |2

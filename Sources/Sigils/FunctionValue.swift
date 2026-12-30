@@ -154,6 +154,8 @@ internal struct FunctionContext: Sendable {
     var taskScopeOwner: [Int: UUID] = [:]
     var taskCaptureScopes: Set<Int> = []
     var interactivePrelude = true
+    var processArguments: [String] = []
+    var processEnvironment: [String: String] = [:]
     mutating func makeScope(
         bindings: [String: Value], parent: Int?, taskOwner: UUID? = nil
     ) -> Int {

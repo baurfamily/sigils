@@ -259,6 +259,8 @@ public struct Interpreter {
     public var standardOutputFlusher: ((String) -> Void)?
     public var standardErrorFlusher: ((String) -> Void)?
     public var standardInputCancellation: (() -> Bool)?
+    public var processArguments: [String] = []
+    public var processEnvironment = ProcessInfo.processInfo.environment
     /// Host-provided interactive behavior. Non-interactive script hosts should
     /// disable it so console symbols require an explicit import.
     public var interactivePrelude = true
@@ -291,6 +293,8 @@ public struct Interpreter {
         context.standardIO.flushError = standardErrorFlusher
         context.standardIO.isInputCancelled = standardInputCancellation
         context.interactivePrelude = interactivePrelude
+        context.processArguments = processArguments
+        context.processEnvironment = processEnvironment
         var session = ExecutionSession(
             source: source, stack: stack, context: context, importRoot: importRoot,
             sourceURL: sourceURL, allowsFrontmatter: allowsFrontmatter
@@ -4037,6 +4041,22 @@ fileprivate struct Parser: Sendable {
     }
 
     mutating func loadSystemLibrary(named name: String) throws(LanguageError) -> Value {
+        if name == "process" {
+            return Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "argv": .array(context.processArguments.map(Value.string)),
+                    "env": .record(RecordValue(
+                        Dictionary(
+                            uniqueKeysWithValues: context.processEnvironment.map {
+                                (Value.string($0.key), Value.string($0.value))
+                            }
+                        )
+                    )),
+                ]
+            ))
+        }
         if name == "regex" {
             let key = "native:regex"
             if let cached = context.loadedModules[key] { return cached }

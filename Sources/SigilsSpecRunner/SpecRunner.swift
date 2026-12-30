@@ -284,6 +284,8 @@ public enum SpecRunner {
                 }
                 interpreter.importRoot = root
                 interpreter.standardInput = spec.stdin
+                interpreter.processArguments = spec.argv
+                interpreter.processEnvironment = spec.environment
                 let deadline = Date().addingTimeInterval(spec.timeout)
                 var timedOut = false
                 interpreter.standardInputCancellation = {

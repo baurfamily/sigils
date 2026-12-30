@@ -10,12 +10,32 @@ System libraries are imported from the bundled Grimoire:
 &:strings
 &:regex
 &:time
+&:process
 &:http
 ```
 
 Collection and string behavior is implemented in `.rune` source. `numbers`,
-`regex`, and `time` are native modules, while stream-backed `console` operations use
-explicitly supported interpreter primitives.
+`regex`, `time`, and `process` are native modules, while stream-backed `console`
+operations use explicitly supported interpreter primitives.
+
+## `process`
+
+| Export | Contract |
+| --- | --- |
+| `argv` | immutable string array; source name at index 0, then CLI arguments |
+| `env` | immutable record mapping environment-variable names to string values |
+
+```sigils
+&:process
+
+process:argv
+process:env^@"HOME"
+```
+
+Standard-input execution uses `-` as `argv[0]`; embedded interpreters and the
+interactive REPL expose an empty array unless the host supplies arguments.
+Environment names are dynamic record keys, so lookup uses `^@` with a string
+rather than requiring a fixed identifier for each variable.
 
 ## `numbers`
 

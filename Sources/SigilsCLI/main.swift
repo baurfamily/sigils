@@ -25,7 +25,8 @@ func writeOutput(_ message: String) {
 func runSource(
     _ source: String, importRoot: URL? = nil, sourceURL: URL? = nil,
     allowsFrontmatter: Bool = false,
-    standardInput: String = "", interactive: Bool = false
+    standardInput: String = "", interactive: Bool = false,
+    processArguments: [String] = []
 ) throws {
     if allowsFrontmatter {
         do {
@@ -40,6 +41,7 @@ func runSource(
     interpreter.allowsFrontmatter = allowsFrontmatter
     interpreter.standardInput = standardInput
     interpreter.interactivePrelude = interactive
+    interpreter.processArguments = processArguments
     if interactive {
         interpreter.standardInputReader = { readLine() }
         interpreter.standardOutputFlusher = writeOutput
@@ -560,9 +562,9 @@ Usage:
   sigils repl --session NAME   Open or create a named session
   sigils session list          List named sessions
   sigils session delete NAME   Delete a named session
-  sigils run <file|->           Execute a UTF-8 file or STDIN
-  sigils <file>                 Execute a UTF-8 file
-  sigils -                     Execute STDIN
+  sigils run <file|-> [args ...] Execute a UTF-8 file or STDIN
+  sigils <file> [args ...]      Execute a UTF-8 file
+  sigils - [args ...]           Execute STDIN
   sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
   sigils runes [paths ...]      List runes below the current directory and Grimoire
   sigils --version             Print the Sigils version
@@ -577,7 +579,7 @@ func main() throws -> Bool {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard let command = arguments.first else {
         if standardInputIsTerminal() { runREPL() }
-        else { try runSource(readStandardInput()) }
+        else { try runSource(readStandardInput(), processArguments: ["-"]) }
         return true
     }
     switch command {
@@ -629,11 +631,13 @@ func main() throws -> Bool {
     case "runes":
         try listRunes(extraPaths: Array(arguments.dropFirst()))
     case "run":
-        guard arguments.count == 2 else { throw CLIError(description: usage) }
-        try runFile(arguments[1])
+        guard arguments.count >= 2 else { throw CLIError(description: usage) }
+        try runFile(
+            arguments[1],
+            processArguments: [arguments[1]] + Array(arguments.dropFirst(2))
+        )
     default:
-        guard arguments.count == 1 else { throw CLIError(description: usage) }
-        try runFile(command)
+        try runFile(command, processArguments: arguments)
     }
     return true
 }
@@ -678,8 +682,10 @@ func listRunes(extraPaths: [String]) throws {
     }
 }
 
-func runFile(_ path: String) throws {
-    if path == "-" { try runSource(readStandardInput()) }
+func runFile(_ path: String, processArguments: [String]) throws {
+    if path == "-" {
+        try runSource(readStandardInput(), processArguments: processArguments)
+    }
     else {
         let file = URL(fileURLWithPath: path)
         try runSource(
@@ -688,7 +694,8 @@ func runFile(_ path: String) throws {
             sourceURL: file.standardizedFileURL,
             allowsFrontmatter: file.pathExtension.lowercased() == "rune",
             standardInput: standardInputIsTerminal() ? "" : readStandardInput(),
-            interactive: standardInputIsTerminal()
+            interactive: standardInputIsTerminal(),
+            processArguments: processArguments
         )
     }
 }

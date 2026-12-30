@@ -222,8 +222,6 @@ interoperability.
   making their handles use the same task-producing model as network reads.
 - Add a structured logging rune with request/error-oriented fields and output
   destinations suitable for application servers.
-- Add explicit environment-variable inspection and lookup without making the
-  process environment part of ordinary lexical scope.
 - Let Studio's debug console follow environment-controlled verbosity rather
   than unconditional diagnostic output.
 - Define in-language reflection that exposes useful `/runes`, `/exports`,

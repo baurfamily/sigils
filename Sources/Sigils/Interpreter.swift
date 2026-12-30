@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 public struct RecordValue: Hashable, Sendable {
     public let fields: [Value: Value]
@@ -26,6 +31,7 @@ public struct RecordValue: Hashable, Sendable {
 public enum Value: Hashable, Sendable, CustomStringConvertible {
     case number(Double)
     case string(String)
+    case bytes(BytesValue)
     case regex(RegexValue)
     case null
     case error(LanguageError)
@@ -45,6 +51,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case stdioHandle(StandardStream)
     case task(TaskValue)
     case timer(TimerValue)
+    case tcpListener(TCPListenerValue)
+    case tcpStream(TCPStreamValue)
     case taskState(TaskState)
     case httpRequest(HTTPRequestValue)
     // Structural stack entry; ordinary reads observe null, never this marker.
@@ -57,6 +65,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
         case .string(let string):
             return string
+        case .bytes(let bytes):
+            return bytes.description
         case .regex(let regex):
             return regex.description
         case .null:
@@ -121,6 +131,10 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return "<task \(task.state)>"
         case .timer(let timer):
             return "<timer \(timer.status)>"
+        case .tcpListener(let listener):
+            return "<tcp-listener \(listener.localEndpoint.address):\(listener.localEndpoint.port) \(listener.status)>"
+        case .tcpStream(let stream):
+            return "<tcp-stream \(stream.remoteEndpoint.address):\(stream.remoteEndpoint.port)>"
         case .taskState(let state):
             return "." + state.rawValue
         case .httpRequest(let request):
@@ -326,14 +340,16 @@ public struct Interpreter {
     }
 
     public var hasPendingAsyncObservers: Bool {
-        context.pendingTasks.contains {
-            $0.isExternalPending && $0.hasAsyncObservers
-        }
+        let pending = context.pendingTasks.contains {
+            ($0.isExternalPending || $0.isCompleted) && $0.hasAsyncObservers
+        } || context.pendingTCPListeners.contains { $0.hasAsyncObservers }
+        return pending
     }
 
     public func cancelTransientWork() {
         context.pendingTasks.forEach { $0.cancel() }
         context.pendingTimers.forEach { $0.stop() }
+        context.pendingTCPListeners.forEach { $0.stop() }
     }
 
     public mutating func renderConsoleTable(
@@ -927,6 +943,30 @@ fileprivate struct Parser: Sendable {
     private static let randomIntIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C005"
     )!
+    private static let bytesFromArrayIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C040"
+    )!
+    private static let bytesToArrayIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C041"
+    )!
+    private static let bytesEncodeUTF8Identity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C042"
+    )!
+    private static let bytesDecodeUTF8Identity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C043"
+    )!
+    private static let coerceBytesIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C044"
+    )!
+    private static let collectionTuplesIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C070"
+    )!
+    private static let collectionZipIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C071"
+    )!
+    private static let lowercaseStringIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C072"
+    )!
     private static let delayIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C020"
     )!
@@ -938,6 +978,12 @@ fileprivate struct Parser: Sendable {
     )!
     private static let httpRequestIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C031"
+    )!
+    private static let tcpListenIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C050"
+    )!
+    private static let tcpConnectIdentity = UUID(
+        uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C051"
     )!
     private static let compileRegexIdentity = UUID(
         uuidString: "1E9D70F1-B1A5-4C20-84E3-A5D3D8D7C010"
@@ -1091,9 +1137,14 @@ fileprivate struct Parser: Sendable {
                     stack.append(.taskState(TaskState(rawValue: task.state)!))
                 } else if case .timer(let timer) = value {
                     stack.append(.taskState(TaskState(rawValue: timer.status)!))
+                } else if case .tcpListener(let listener) = value {
+                    stack.append(.taskState(TaskState(rawValue: listener.status)!))
                 } else {
                     stack.append(value)
-                    throw error("Task state inspection requires a task or timer", code: .typeError)
+                    throw error(
+                        "Task state inspection requires a task, timer, or TCP listener",
+                        code: .typeError
+                    )
                 }
             } else if position < characters.count, characters[position] == "|" {
                 position += 1
@@ -1276,7 +1327,7 @@ fileprivate struct Parser: Sendable {
                 guard case .task(let task) = stack.last else {
                     preconditionFailure("Task receiver changed")
                 }
-                _ = task.attachSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
+                task.attachDeferredSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
                     function: prepared,
                     capturedScopes: taskCapturedScopes(from: prepared.parentScope)
                 )))
@@ -1449,9 +1500,13 @@ fileprivate struct Parser: Sendable {
             }
             if case .task(let task) = receiver { task.cancel() }
             else if case .timer(let timer) = receiver { timer.stop() }
+            else if case .tcpListener(let listener) = receiver { listener.stop() }
             else {
                 stack.append(receiver)
-                throw error("Cancellation requires a task or timer", code: .typeError)
+                throw error(
+                    "Cancellation requires a task, timer, or TCP listener",
+                    code: .typeError
+                )
             }
             return .fixed(0)
         }
@@ -1479,6 +1534,9 @@ fileprivate struct Parser: Sendable {
         if let outputs = try timerMethodCall(segmentInput: segmentInput, output: &output) {
             return outputs
         }
+        if let outputs = try tcpMethodCall(segmentInput: segmentInput, output: &output) {
+            return outputs
+        }
         if try taskConstructorCall(segmentInput: segmentInput) {
             return .fixed(1)
         }
@@ -1492,12 +1550,16 @@ fileprivate struct Parser: Sendable {
             if case .called(let outputs) = prepared { return outputs }
             return .shared
         }
+        try resolveFunctionInputs(
+            prepared.function, segmentInput: segmentInput, output: &output
+        )
         if try invokeNativeIfNeeded(
             prepared.function, callback: prepared.callback, segmentInput: segmentInput,
             output: &output
         ) {
             return prepared.function.outputs
         }
+
         let registeredRecovery = !advanceToRecoveryClause()
         try invoke(
             prepared.function, callback: prepared.callback,
@@ -1506,6 +1568,28 @@ fileprivate struct Parser: Sendable {
             registeredRecovery: registeredRecovery
         )
         return prepared.function.outputs
+    }
+
+    mutating func resolveFunctionInputs(
+        _ function: FunctionValue, segmentInput: Bool, output: inout String
+    ) throws(LanguageError) {
+        guard !segmentInput else { return }
+        switch function.inputs {
+        case .fixed(let count):
+            guard count <= stack.segmentCount else { return }
+            let start = stack.count - count
+            for index in start..<stack.count {
+                if case .task(let task) = stack[index] {
+                    stack[index] = try concreteTaskValue(task, output: &output)
+                }
+            }
+        case .bounded:
+            if case .task(let task) = stack.last {
+                stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
+            }
+        case .shared:
+            break
+        }
     }
 
     @inline(never)
@@ -1554,7 +1638,10 @@ fileprivate struct Parser: Sendable {
         advanceToCallbackClause()
         let suppliedCallback = try callbackClause()
         let callbackNative = nativeFunction(for: preparedFunction.identity)
-            .map { $0 == .delay || $0 == .interval || $0 == .httpGet } ?? false
+            .map {
+                $0 == .delay || $0 == .interval || $0 == .httpGet
+                    || $0 == .tcpConnect
+            } ?? false
         if preparedFunction.callback == nil, suppliedCallback != nil, !callbackNative {
             throw error("Function \(preparedFunction.name ?? "value") does not accept a callback", code: .typeError)
         }
@@ -1844,11 +1931,9 @@ fileprivate struct Parser: Sendable {
         case .external:
             while task.isExternalPending {
                 try drainTimerCallbacks(output: &output)
+                try drainPendingTasks(output: &output)
                 if task.isExternalPending {
-                    RunLoop.current.run(
-                        mode: .default,
-                        before: Date().addingTimeInterval(0.001)
-                    )
+                    Thread.sleep(forTimeInterval: 0.001)
                 }
             }
             try drainTimerCallbacks(output: &output)
@@ -1914,7 +1999,24 @@ fileprivate struct Parser: Sendable {
             if !callbacks.isEmpty { timer.callbackFinished() }
         }
         context.pendingTimers.removeAll { $0.status != "running" }
-        for task in context.pendingTasks where task.isCompleted {
+        for listener in context.pendingTCPListeners {
+            for (callback, value) in listener.consumeCallbacks() {
+                do {
+                    _ = try executeIsolated(
+                        callback.plan, inputs: [value], taskOwner: listener.identity,
+                        output: &output
+                    )
+                } catch let failure {
+                    listener.fail(failure)
+                    context.handledErrors.append(failure)
+                    return
+                }
+            }
+        }
+        context.pendingTCPListeners.removeAll { $0.status != "running" }
+        while let task = context.pendingTasks.first(where: {
+            $0.isCompleted && $0.hasAsyncObservers
+        }) {
             try runReadyTaskCallbacks(task, output: &output)
         }
         for task in context.pendingTasks where task.state == "failed" {
@@ -1939,7 +2041,9 @@ fileprivate struct Parser: Sendable {
                 context.handledErrors.append(failure)
             }
         }
-        context.pendingTasks.removeAll { $0.isCompleted && $0.state == "completed" }
+        context.pendingTasks.removeAll {
+            $0.isCompleted && $0.state == "completed" && !$0.hasAsyncObservers
+        }
     }
 
     mutating func drainPendingTasks(output: inout String) throws(LanguageError) {
@@ -2262,6 +2366,180 @@ fileprivate struct Parser: Sendable {
     }
 
     @discardableResult
+    mutating func tcpMethodCall(
+        segmentInput: Bool, output: inout String
+    ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]),
+              let receiver = stack.last else { return nil }
+        var end = position + 1
+        while end < characters.count,
+              isIdentifierStart(characters[end]) || isDigit(characters[end]) {
+            end += 1
+        }
+        let method = String(characters[(position + 1)..<end])
+        let listener: TCPListenerValue?
+        let stream: TCPStreamValue?
+        if case .tcpListener(let value) = receiver {
+            listener = value
+            stream = nil
+        } else if case .tcpStream(let value) = receiver {
+            listener = nil
+            stream = value
+        } else {
+            return nil
+        }
+        let listenerMethods = [
+            "accept", "each", "completion", "state",
+        ]
+        let streamMethods = [
+            "read", "readLine", "readBytes", "readExactlyBytes", "write", "close", "state",
+        ]
+        guard listener.map({ _ in listenerMethods.contains(method) }) == true
+                || stream.map({ _ in streamMethods.contains(method) }) == true else {
+            return nil
+        }
+        position = end
+        guard !segmentInput else {
+            throw error("\(method) does not accept segment input", code: .typeError)
+        }
+        if let listener {
+            switch method {
+            case "accept":
+                _ = stack.popLast()
+                let task = listener.accept()
+                context.pendingTasks.append(task)
+                stack.append(.task(task))
+                return .fixed(1)
+            case "each":
+                _ = stack.popLast()
+                advanceToCallbackClause()
+                guard let supplied = try callbackClause() else {
+                    throw error("each requires an attached callback", code: .typeError)
+                }
+                let callback = try adapting(
+                    supplied, inputs: .fixed(1), outputs: .fixed(0),
+                    role: "TCP listener callback"
+                )
+                listener.attach(TaskCallback(plan: TaskExecutionPlan(
+                    function: callback,
+                    capturedScopes: taskCapturedScopes(from: callback.parentScope)
+                )))
+                return .fixed(0)
+            case "completion":
+                _ = stack.popLast()
+                stack.append(.task(listener.completion))
+                return .fixed(1)
+            case "state":
+                _ = stack.popLast()
+                stack.append(.string(listener.status))
+                return .fixed(1)
+            default:
+                preconditionFailure("Validated TCP listener method changed")
+            }
+        }
+        guard let stream else { preconditionFailure("Validated TCP receiver changed") }
+        switch method {
+        case "readLine":
+            _ = stack.popLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            let parser = self
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    let line = try stream.readLine()
+                    _ = task.completeExternally(line.map(Value.string) ?? .null)
+                } catch {
+                    _ = task.failExternally(parser.tcpError(error))
+                }
+            }
+            stack.append(.task(task))
+            return .fixed(1)
+        case "read":
+            _ = stack.popLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            let parser = self
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    let data = try stream.readAll()
+                    guard let text = String(data: data, encoding: .utf8) else {
+                        throw TCPError.invalidUTF8
+                    }
+                    _ = task.completeExternally(.string(text))
+                } catch {
+                    _ = task.failExternally(parser.tcpError(error))
+                }
+            }
+            stack.append(.task(task))
+            return .fixed(1)
+        case "readBytes":
+            let maximum = try readByteLimit(named: "max")
+            _ = stack.popLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            let parser = self
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    let bytes = try maximum.map { try stream.read(maximum: $0) }
+                        ?? BytesValue(stream.readAll())
+                    _ = task.completeExternally(.bytes(bytes))
+                } catch {
+                    _ = task.failExternally(parser.tcpError(error))
+                }
+            }
+            stack.append(.task(task))
+            return .fixed(1)
+        case "readExactlyBytes":
+            guard let count = try readByteLimit(named: "count", required: true) else {
+                preconditionFailure("Required TCP byte count returned nil")
+            }
+            _ = stack.popLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            let parser = self
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    let bytes = try stream.readExactly(count: count)
+                    _ = task.completeExternally(.bytes(bytes))
+                } catch {
+                    _ = task.failExternally(parser.tcpError(error))
+                }
+            }
+            stack.append(.task(task))
+            return .fixed(1)
+        case "write":
+            guard stack.segmentCount >= 2 else {
+                throw error("write requires a value beneath its handle",
+                            code: .stackUnderflow)
+            }
+            let value = stack[stack.count - 2]
+            let bytes: BytesValue
+            switch value {
+            case .string(let text): bytes = BytesValue(Data(text.utf8))
+            case .bytes(let value): bytes = value
+            default:
+                throw error("TCP write requires a string or bytes", code: .typeError)
+            }
+            do { try stream.write(bytes) }
+            catch { throw tcpError(error) }
+            stack.removeLast(2)
+            return .fixed(0)
+        case "close":
+            do { try stream.close() }
+            catch { throw tcpError(error) }
+            _ = stack.popLast()
+            return .fixed(0)
+        case "state":
+            _ = stack.popLast()
+            stack.append(.string(stream.closed ? "stopped" : "running"))
+            return .fixed(1)
+        default:
+            preconditionFailure("Validated TCP stream method changed")
+        }
+    }
+
+    @discardableResult
     mutating func ioCall(
         segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
@@ -2285,6 +2563,8 @@ fileprivate struct Parser: Sendable {
         case ("send", .httpRequest):
             break
         case ("read", .fileHandle),
+             ("readBytes", .fileHandle),
+             ("readExactlyBytes", .fileHandle),
              ("readLine", .fileHandle),
              ("readLines", .fileHandle),
              ("write", .fileHandle),
@@ -2292,6 +2572,8 @@ fileprivate struct Parser: Sendable {
              ("close", .fileHandle):
             break
         case ("read", .stdioHandle(.input)),
+             ("readBytes", .stdioHandle(.input)),
+             ("readExactlyBytes", .stdioHandle(.input)),
              ("read", .stdioHandle(.output)),
              ("read", .stdioHandle(.error)),
              ("readLine", .stdioHandle(.input)),
@@ -2438,6 +2720,29 @@ fileprivate struct Parser: Sendable {
                 throw error("File handle \(handle.location.uri) is closed", code: .invalidContext)
             }
             switch method {
+            case "readBytes":
+                let maximum = try readByteLimit(named: "max")
+                guard !segmentInput else {
+                    throw error("readBytes does not accept segment input", code: .typeError)
+                }
+                let bytes: BytesValue
+                do { bytes = try handle.readBytes(maximum: maximum) }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.bytes(bytes))
+                return .fixed(1)
+            case "readExactlyBytes":
+                let count = try readByteLimit(named: "count", required: true)
+                guard !segmentInput else {
+                    throw error("readExactlyBytes does not accept segment input",
+                                code: .typeError)
+                }
+                let bytes: BytesValue
+                do { bytes = try handle.readExactlyBytes(count: count!) }
+                catch { throw fileIOError(error, handle: handle) }
+                _ = stack.removeLast()
+                stack.append(.bytes(bytes))
+                return .fixed(1)
             case "read":
                 guard !segmentInput else {
                     throw error("read does not accept segment input", code: .typeError)
@@ -2476,11 +2781,16 @@ fileprivate struct Parser: Sendable {
                     throw error("write requires a value beneath its handle", code: .stackUnderflow)
                 }
                 let value = stack[stack.count - 2]
-                guard case .string(let text) = value else {
-                    throw error("write requires a string", code: .typeError)
+                switch value {
+                case .string(let text):
+                    do { try handle.write(text) }
+                    catch { throw fileIOError(error, handle: handle) }
+                case .bytes(let bytes):
+                    do { try handle.write(bytes) }
+                    catch { throw fileIOError(error, handle: handle) }
+                default:
+                    throw error("write requires a string or bytes", code: .typeError)
                 }
-                do { try handle.write(text) }
-                catch { throw fileIOError(error, handle: handle) }
                 stack.removeLast(2)
                 return .fixed(0)
             case "writeLines":
@@ -2520,20 +2830,67 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    mutating func readByteLimit(
+        named name: String, required: Bool = false
+    ) throws(LanguageError) -> Int? {
+        guard position < characters.count, characters[position] == "#" else {
+            if required {
+                throw error("\(name) is required", code: .argumentError)
+            }
+            return nil
+        }
+        let options = try structInputExpression(depth: 0)
+        guard case .record(let record) = try evaluateExpression(options),
+              record.fields.count == 1,
+              let value = record.fields[.string(name)],
+              case .number(let number) = value,
+              let parsed = Int(exactly: number), parsed > 0 else {
+            throw error("\(name) requires a positive integer", code: .argumentError)
+        }
+        return parsed
+    }
+
     mutating func standardIOCall(
         _ stream: StandardStream, method: String, segmentInput: Bool, output: inout String
     ) throws(LanguageError) -> FunctionValue.FunctionOutputs? {
         switch method {
+            case "readBytes":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                let maximum = try readByteLimit(named: "max")
+                let bytes = standardInputBytes(maximum: maximum)
+                _ = stack.removeLast()
+                stack.append(.bytes(BytesValue(bytes)))
+                return .fixed(1)
+            case "readExactlyBytes":
+                guard stream == .input, !segmentInput else {
+                    throw error("This standard stream cannot be read", code: .invalidContext)
+                }
+                guard let count = try readByteLimit(named: "count", required: true) else {
+                    preconditionFailure("Required byte count returned nil")
+                }
+                let remaining = Data(context.standardIO.input.utf8).dropFirst(
+                    context.standardIO.inputOffset
+                )
+                guard remaining.count >= count else {
+                    throw error("Standard input reached EOF before the requested byte count",
+                                code: .invalidContext)
+                }
+                let bytes = Data(remaining.prefix(count))
+                context.standardIO.inputOffset += count
+                _ = stack.removeLast()
+                stack.append(.bytes(BytesValue(bytes)))
+                return .fixed(1)
             case "read":
                 guard stream == .input, !segmentInput else {
                     throw error("This standard stream cannot be read", code: .invalidContext)
                 }
-                let start = context.standardIO.input.index(
-                    context.standardIO.input.startIndex,
-                    offsetBy: context.standardIO.inputOffset
-                )
-                let text = String(context.standardIO.input[start...])
-                context.standardIO.inputOffset = context.standardIO.input.count
+
+                let bytes = standardInputBytes()
+                guard let text = String(data: bytes, encoding: .utf8) else {
+                    throw error("Standard input is not valid UTF-8", code: .typeError)
+                }
                 _ = stack.removeLast()
                 stack.append(.string(text))
                 return .fixed(1)
@@ -2562,10 +2919,18 @@ fileprivate struct Parser: Sendable {
                     throw error("write requires a value beneath its handle", code: .stackUnderflow)
                 }
                 let value = stack[stack.count - 2]
-                guard case .string(let text) = value else {
-                    throw error("write requires a string", code: .typeError)
+                switch value {
+                case .string(let text):
+                    writeStandard(stream, text: text, output: &output)
+                case .bytes(let bytes):
+                    guard let text = String(data: bytes.data, encoding: .utf8) else {
+                        throw error("Standard byte output is not valid UTF-8",
+                                    code: .typeError)
+                    }
+                    writeStandard(stream, text: text, output: &output)
+                default:
+                    throw error("write requires a string or bytes", code: .typeError)
                 }
-                writeStandard(stream, text: text, output: &output)
                 stack.removeLast(2)
                 return .fixed(0)
             case "writeLines":
@@ -2593,8 +2958,17 @@ fileprivate struct Parser: Sendable {
         }
     }
 
+    func standardInputBytes(maximum: Int? = nil) -> Data {
+        let bytes = Data(context.standardIO.input.utf8)
+        guard context.standardIO.inputOffset <= bytes.count else { return Data() }
+        let remaining = bytes.dropFirst(context.standardIO.inputOffset)
+        let count = maximum.map { min($0, remaining.count) } ?? remaining.count
+        context.standardIO.inputOffset += count
+        return Data(remaining.prefix(count))
+    }
+
     mutating func nextStandardInputLine(output: inout String) throws(LanguageError) -> String? {
-        let input = Array(context.standardIO.input)
+        let input = Array(context.standardIO.input.utf8)
         guard context.standardIO.inputOffset < input.count else {
             if context.standardIO.isInputCancelled?() == true {
                 throw error("Execution cancelled", code: .invalidContext)
@@ -2616,11 +2990,14 @@ fileprivate struct Parser: Sendable {
         }
         let start = context.standardIO.inputOffset
         var next = start
-        while next < input.count, input[next] != "\n" { next += 1 }
+        while next < input.count, input[next] != 0x0A { next += 1 }
         var end = next
-        if end > start, input[end - 1] == "\r" { end -= 1 }
+        if end > start, input[end - 1] == 0x0D { end -= 1 }
         context.standardIO.inputOffset = next < input.count ? next + 1 : next
-        return String(input[start..<end])
+        guard let text = String(bytes: input[start..<end], encoding: .utf8) else {
+            throw error("Standard input is not valid UTF-8", code: .typeError)
+        }
+        return text
     }
 
     mutating func writeStandard(
@@ -2648,6 +3025,9 @@ fileprivate struct Parser: Sendable {
         switch failure {
         case FileIOError.invalidUTF8:
             return error("File \(handle.location.uri) is not valid UTF-8", code: .typeError)
+        case FileIOError.unexpectedEndOfFile:
+            return error("File \(handle.location.uri) reached EOF before the requested byte count",
+                         code: .invalidContext)
         case FileIOError.invalidState:
             return error("File handle \(handle.location.uri) is unavailable for this operation",
                          code: .invalidContext)
@@ -2656,6 +3036,27 @@ fileprivate struct Parser: Sendable {
                          code: .invalidContext)
         default:
             return error("I/O failed for \(handle.location.uri)", code: .invalidContext)
+        }
+    }
+
+    func tcpError(_ failure: Error) -> LanguageError {
+        switch failure {
+        case TCPError.invalidAddress:
+            return error("TCP address could not be resolved", code: .nameLookupError)
+        case TCPError.invalidUTF8:
+            return error("TCP stream is not valid UTF-8", code: .typeError)
+        case TCPError.unexpectedEndOfFile:
+            return error("TCP stream closed before the requested byte count",
+                         code: .invalidContext)
+        case TCPError.closed:
+            return error("TCP stream is closed", code: .invalidContext)
+        case TCPError.system(let code):
+            return error(
+                "TCP I/O failed: \(String(cString: strerror(code)))",
+                code: code == ETIMEDOUT ? .timeout : .invalidContext
+            )
+        default:
+            return error("TCP operation failed", code: .invalidContext)
         }
     }
 
@@ -3160,9 +3561,10 @@ fileprivate struct Parser: Sendable {
         case .structure(let structure): return structure.fields.fields.count
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
+        case .bytes(let bytes): return bytes.data.count
         case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .errorType,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
-             .httpRequest:
+             .httpRequest, .tcpListener, .tcpStream:
             throw error("Count requires a string or composite value", code: .typeError)
         }
     }
@@ -3716,6 +4118,33 @@ fileprivate struct Parser: Sendable {
             context.loadedModules[key] = module
             return module
         }
+        if name == "bytes" {
+            let key = "native:bytes"
+            if let cached = context.loadedModules[key] { return cached }
+            let module = Value.module(ModuleValue(
+                identity: UUID(),
+                name: name,
+                table: [
+                    "fromArray": .function(nativeFunction(
+                        named: "fromArray", kind: .bytesFromArray, outputs: .fixed(1)
+                    )),
+                    "toArray": .function(nativeFunction(
+                        named: "toArray", kind: .bytesToArray, outputs: .fixed(1)
+                    )),
+                    "encodeUTF8": .function(nativeFunction(
+                        named: "encodeUTF8", kind: .bytesEncodeUTF8, outputs: .fixed(1)
+                    )),
+                    "decodeUTF8": .function(nativeFunction(
+                        named: "decodeUTF8", kind: .bytesDecodeUTF8, outputs: .fixed(1)
+                    )),
+                    "bytes": .function(nativeFunction(
+                        named: "bytes", kind: .coerceBytes, outputs: .fixed(1)
+                    )),
+                ]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         if name == "numbers" {
             let key = "native:numbers"
             if let cached = context.loadedModules[key] { return cached }
@@ -3775,13 +4204,64 @@ fileprivate struct Parser: Sendable {
             context.loadedModules[key] = module
             return module
         }
+        if name == "net" {
+            let key = "native:net"
+            if let cached = context.loadedModules[key] { return cached }
+            let tcp = Value.module(ModuleValue(
+                identity: UUID(),
+                name: "tcp",
+                table: [
+                    "listen": .function(nativeFunction(
+                        named: "listen", kind: .tcpListen, outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "host", typeName: "string", type: .string,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .string("127.0.0.1"),
+                                converter: nil, recovery: nil
+                            ),
+                            StructOption(
+                                name: "port", typeName: "integer", type: .integer,
+                                optional: false, defaultValue: nil, literalDefault: nil,
+                                converter: nil, recovery: nil
+                            ),
+                        ],
+                        inputs: .fixed(0)
+                    )),
+                    "connect": .function(nativeFunction(
+                        named: "connect", kind: .tcpConnect, outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "host", typeName: "string", type: .string,
+                                optional: false, defaultValue: nil, literalDefault: nil,
+                                converter: nil, recovery: nil
+                            ),
+                            StructOption(
+                                name: "port", typeName: "integer", type: .integer,
+                                optional: false, defaultValue: nil, literalDefault: nil,
+                                converter: nil, recovery: nil
+                            ),
+                            StructOption(
+                                name: "timeoutMilliseconds", typeName: "integer",
+                                type: .integer, optional: true, defaultValue: nil,
+                                literalDefault: .number(30_000),
+                                converter: nil, recovery: nil
+                            ),
+                        ],
+                        inputs: .fixed(0)
+                    )),
+                ]
+            ))
+            let module = Value.module(ModuleValue(
+                identity: UUID(), name: name, table: ["tcp": tcp]
+            ))
+            context.loadedModules[key] = module
+            return module
+        }
         if name == "http" {
             let key = "native:http"
             if let cached = context.loadedModules[key] { return cached }
-            let module = Value.module(ModuleValue(
-                identity: UUID(),
-                name: name,
-                table: [
+            var table: [String: Value] = [
                     "get": .function(nativeFunction(
                         named: "get", kind: .httpGet, outputs: .fixed(1),
                         options: [
@@ -3830,6 +4310,22 @@ fileprivate struct Parser: Sendable {
                         inputs: .shared
                     )),
                 ]
+            var roots: [URL] = []
+            if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
+                roots.append(URL(fileURLWithPath: override))
+            }
+            roots.append(importBaseURL.appendingPathComponent("Grimoire"))
+            if let bundled = StandardLibrary.grimoireURL { roots.append(bundled) }
+            for root in roots {
+                if let server = try loadLibrary(
+                    at: root.appendingPathComponent("http/server")
+                ), case .module = server {
+                    table["server"] = server
+                    break
+                }
+            }
+            let module = Value.module(ModuleValue(
+                identity: UUID(), name: name, table: table
             ))
             context.loadedModules[key] = module
             return module
@@ -3844,6 +4340,37 @@ fileprivate struct Parser: Sendable {
         }
         for root in roots {
             if let module = try loadLibrary(at: root.appendingPathComponent(name)) {
+                if name == "collections", case .module(let loaded) = module {
+                    var table = loaded.table
+                    table["tuples"] = .function(nativeFunction(
+                        named: "tuples", kind: .collectionTuples,
+                        outputs: .fixed(1),
+                        options: [
+                            StructOption(
+                                name: "size", typeName: "integer", type: .integer,
+                                optional: true, defaultValue: nil,
+                                literalDefault: .number(2), converter: nil,
+                                recovery: nil
+                            )
+                        ]
+                    ))
+                    table["zip"] = .function(nativeFunction(
+                        named: "zip", kind: .collectionZip, outputs: .fixed(1)
+                    ))
+                    return .module(ModuleValue(
+                        identity: loaded.identity, name: loaded.name, table: table
+                    ))
+                }
+                if name == "strings", case .module(let loaded) = module {
+                    var table = loaded.table
+                    table["lowercase"] = .function(nativeFunction(
+                        named: "lowercase", kind: .lowercaseString,
+                        outputs: .fixed(1)
+                    ))
+                    return .module(ModuleValue(
+                        identity: loaded.identity, name: loaded.name, table: table
+                    ))
+                }
                 return module
             }
         }
@@ -3859,11 +4386,21 @@ fileprivate struct Parser: Sendable {
         case .parseNumber: Self.parseNumberIdentity
         case .tryParseNumber: Self.tryParseNumberIdentity
         case .toString: Self.toStringIdentity
+        case .bytesFromArray: Self.bytesFromArrayIdentity
+        case .bytesToArray: Self.bytesToArrayIdentity
+        case .bytesEncodeUTF8: Self.bytesEncodeUTF8Identity
+        case .bytesDecodeUTF8: Self.bytesDecodeUTF8Identity
+        case .coerceBytes: Self.coerceBytesIdentity
         case .randomInt: Self.randomIntIdentity
         case .delay: Self.delayIdentity
         case .interval: Self.intervalIdentity
         case .httpGet: Self.httpGetIdentity
         case .httpRequest: Self.httpRequestIdentity
+        case .tcpListen: Self.tcpListenIdentity
+        case .tcpConnect: Self.tcpConnectIdentity
+        case .collectionTuples: Self.collectionTuplesIdentity
+        case .collectionZip: Self.collectionZipIdentity
+        case .lowercaseString: Self.lowercaseStringIdentity
         case .compileRegex: Self.compileRegexIdentity
         case .regexIsMatch: Self.regexIsMatchIdentity
         case .regexFirstMatch: Self.regexFirstMatchIdentity
@@ -4066,8 +4603,24 @@ fileprivate struct Parser: Sendable {
         switch source {
         case .record(let record): return record
         case .structure(let instance): return instance.fields
+        case .tcpListener(let listener):
+            return RecordValue([
+                .string("local"): .record(endpointRecord(listener.localEndpoint)),
+            ])
+        case .tcpStream(let stream):
+            return RecordValue([
+                .string("local"): .record(endpointRecord(stream.localEndpoint)),
+                .string("remote"): .record(endpointRecord(stream.remoteEndpoint)),
+            ])
         default: return nil
         }
+    }
+
+    func endpointRecord(_ endpoint: NetworkEndpoint) -> RecordValue {
+        RecordValue([
+            .string("address"): .string(endpoint.address),
+            .string("port"): .number(Double(endpoint.port)),
+        ])
     }
 
     func isStructTarget(_ value: Value) -> Bool {
@@ -4279,9 +4832,12 @@ fileprivate struct Parser: Sendable {
                 return .boolean(operation == .equal)
             case (.null, _), (_, .null):
                 return .boolean(operation == .notEqual)
+            case (.bytes, .string), (.string, .bytes):
+                return .boolean(operation == .notEqual)
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
-            case (.number, .number), (.string, .string), (.boolean, .boolean),
+            case (.number, .number), (.string, .string), (.bytes, .bytes),
+                 (.boolean, .boolean),
                  (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle),
                  (.taskState, .taskState):
                 return .boolean(operation == .equal ? left == right : left != right)
@@ -4322,11 +4878,12 @@ fileprivate struct Parser: Sendable {
         case .boolean: return value
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
+        case .bytes(let bytes): return .boolean(!bytes.data.isEmpty)
         case .null: return .boolean(false)
         case .function, .error, .array, .tuple, .record, .regex, .type, .shape,
              .errorType, .structType, .structure, .boundary, .module,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
-             .httpRequest:
+             .httpRequest, .tcpListener, .tcpStream:
             return .boolean(true)
         }
     }
@@ -6858,7 +7415,48 @@ fileprivate struct Parser: Sendable {
         guard !segmentInput else {
             throw error("Function needs one input value", code: .stackUnderflow)
         }
+        if function.inputs != .fixed(0), case .task(let task) = stack.last {
+            var pending = pendingOutput
+            pendingOutput = ""
+            stack[stack.count - 1] = try concreteTaskValue(task, output: &pending)
+            pendingOutput += pending
+        }
         switch native {
+        case .tcpListen:
+            guard case .string(let host) = function.captured["host"],
+                  case .number(let portValue) = function.captured["port"],
+                  let port = Int(exactly: portValue), (0...65_535).contains(port) else {
+                throw error("net:tcp:listen requires a host and valid port",
+                            code: .argumentError)
+            }
+            let listener: TCPListenerValue
+            do { listener = try TCP.listen(host: host, port: port) }
+            catch { throw tcpError(error) }
+            context.pendingTCPListeners.append(listener)
+            stack.append(.tcpListener(listener))
+        case .tcpConnect:
+            guard case .string(let host) = function.captured["host"],
+                  case .number(let portValue) = function.captured["port"],
+                  let port = Int(exactly: portValue), (1...65_535).contains(port),
+                  case .number(let timeoutValue) =
+                    function.captured["timeoutMilliseconds"],
+                  let timeout = Int(exactly: timeoutValue), timeout > 0 else {
+                throw error("net:tcp:connect requires a host, positive port, and timeout",
+                            code: .argumentError)
+            }
+            let task = TaskValue(external: true)
+            if let callback { _ = task.attachSuccessCallback(TaskCallback(
+                plan: TaskExecutionPlan(
+                    function: callback,
+                    capturedScopes: taskCapturedScopes(from: callback.parentScope)
+                )
+            )) }
+            context.pendingTasks.append(task)
+            TCP.connect(
+                host: host, port: port, timeoutMilliseconds: timeout,
+                task: task, sourceURL: sourceURL
+            )
+            stack.append(.task(task))
         case .httpRequest:
             let optionURL: String? = function.captured["url"].flatMap {
                 if case .resource(let resource) = $0 { return resource.uri }
@@ -7054,6 +7652,126 @@ fileprivate struct Parser: Sendable {
                 break
             }
             stack.append(.string(input.description))
+        case .bytesFromArray:
+            guard let input = stack.last else {
+                throw error("bytes:fromArray requires an array", code: .stackUnderflow)
+            }
+            guard case .array(let values) = input else {
+                throw error("bytes:fromArray requires an array", code: .typeError)
+            }
+            var octets: [UInt8] = []
+            for value in values {
+                guard case .number(let number) = value else {
+                    throw error("Byte array values must be numbers", code: .typeError)
+                }
+                guard number.rounded(.towardZero) == number else {
+                    throw error("Byte array values must be integers", code: .typeError)
+                }
+                guard let octet = Int(exactly: number), (0...255).contains(octet) else {
+                    throw error("Byte values must be integers from 0 through 255",
+                                code: .argumentError)
+                }
+                octets.append(UInt8(octet))
+            }
+            _ = stack.popLast()
+            stack.append(.bytes(BytesValue(octets)))
+        case .bytesToArray:
+            guard let input = stack.last else {
+                throw error("bytes:toArray requires bytes", code: .stackUnderflow)
+            }
+            guard case .bytes(let bytes) = input else {
+                throw error("bytes:toArray requires bytes", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.array(bytes.octets.map { .number(Double($0)) }))
+        case .bytesEncodeUTF8:
+            guard let input = stack.last else {
+                throw error("bytes:encodeUTF8 requires a string", code: .stackUnderflow)
+            }
+            guard case .string(let text) = input else {
+                throw error("bytes:encodeUTF8 requires a string", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.bytes(BytesValue(Data(text.utf8))))
+        case .bytesDecodeUTF8:
+            guard let input = stack.last else {
+                throw error("bytes:decodeUTF8 requires bytes", code: .stackUnderflow)
+            }
+            guard case .bytes(let bytes) = input else {
+                throw error("bytes:decodeUTF8 requires bytes", code: .typeError)
+            }
+            guard let text = String(data: bytes.data, encoding: .utf8) else {
+                throw error("Bytes are not valid UTF-8", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.string(text))
+        case .coerceBytes:
+            guard let input = stack.last else {
+                throw error("bytes:bytes requires a string or bytes",
+                            code: .stackUnderflow)
+            }
+            switch input {
+            case .bytes:
+                break
+            case .string(let text):
+                _ = stack.popLast()
+                stack.append(.bytes(BytesValue(Data(text.utf8))))
+            default:
+                throw error("bytes:bytes requires a string or bytes", code: .typeError)
+            }
+        case .collectionTuples:
+            guard let input = stack.last, case .array(let values) = input else {
+                throw error("collections:tuples requires an array", code: .typeError)
+            }
+            guard case .number(let sizeValue) = function.captured["size"],
+                  let size = Int(exactly: sizeValue), size > 0 else {
+                throw error(
+                    "collections:tuples requires a positive integer size",
+                    code: .argumentError
+                )
+            }
+            guard values.count % size == 0 else {
+                throw error(
+                    "collections:tuples requires an array length divisible by size",
+                    code: .argumentError
+                )
+            }
+            var tuples: [Value] = []
+            for start in stride(from: 0, to: values.count, by: size) {
+                tuples.append(.tuple(Array(values[start..<(start + size)])))
+            }
+            _ = stack.popLast()
+            stack.append(.array(tuples))
+        case .collectionZip:
+            guard let input = stack.last, case .array(let entries) = input else {
+                throw error("collections:zip requires an array", code: .typeError)
+            }
+            var fields: [Value: Value] = [:]
+            var ordered: [(key: Value, value: Value)] = []
+            for entry in entries {
+                guard case .tuple(let pair) = entry, pair.count == 2 else {
+                    throw error(
+                        "collections:zip requires two-element tuple entries",
+                        code: .typeError
+                    )
+                }
+                guard fields[pair[0]] == nil else {
+                    throw error(
+                        "collections:zip received duplicate key \(pair[0].description)",
+                        code: .argumentError
+                    )
+                }
+                fields[pair[0]] = pair[1]
+                ordered.append((pair[0], pair[1]))
+            }
+            _ = stack.popLast()
+            stack.append(.record(RecordValue(fields: fields, entries: ordered)))
+        case .lowercaseString:
+            guard let input = stack.last, case .string(let text) = input else {
+                throw error("strings:lowercase requires a string", code: .typeError)
+            }
+            _ = stack.popLast()
+            stack.append(.string(text.lowercased()))
         case .regexIsMatch:
             let (source, regex) = try regexOperands()
             let expression = try compiledRegex(regex)
@@ -7437,11 +8155,21 @@ fileprivate struct Parser: Sendable {
         if identity == Self.parseNumberIdentity { return .parseNumber }
         if identity == Self.tryParseNumberIdentity { return .tryParseNumber }
         if identity == Self.toStringIdentity { return .toString }
+        if identity == Self.bytesFromArrayIdentity { return .bytesFromArray }
+        if identity == Self.bytesToArrayIdentity { return .bytesToArray }
+        if identity == Self.bytesEncodeUTF8Identity { return .bytesEncodeUTF8 }
+        if identity == Self.bytesDecodeUTF8Identity { return .bytesDecodeUTF8 }
+        if identity == Self.coerceBytesIdentity { return .coerceBytes }
+        if identity == Self.collectionTuplesIdentity { return .collectionTuples }
+        if identity == Self.collectionZipIdentity { return .collectionZip }
+        if identity == Self.lowercaseStringIdentity { return .lowercaseString }
         if identity == Self.randomIntIdentity { return .randomInt }
         if identity == Self.delayIdentity { return .delay }
         if identity == Self.intervalIdentity { return .interval }
         if identity == Self.httpGetIdentity { return .httpGet }
         if identity == Self.httpRequestIdentity { return .httpRequest }
+        if identity == Self.tcpListenIdentity { return .tcpListen }
+        if identity == Self.tcpConnectIdentity { return .tcpConnect }
         if identity == Self.compileRegexIdentity { return .compileRegex }
         if identity == Self.regexIsMatchIdentity { return .regexIsMatch }
         if identity == Self.regexFirstMatchIdentity { return .regexFirstMatch }
@@ -7737,6 +8465,40 @@ fileprivate struct Parser: Sendable {
     mutating func interpolatedText(quoted: Bool, allowNewlines: Bool) throws(LanguageError) -> String {
         var text = ""
         while position < characters.count {
+            if characters[position] == "\\" {
+                let escapeLocation = locations[position]
+                position += 1
+                guard position < characters.count else {
+                    throw LanguageError(
+                        code: .syntaxError, line: escapeLocation.line,
+                        column: escapeLocation.column,
+                        message: "Unsupported string escape at end of string",
+                        sourceURL: sourceURL, customIdentifier: "bad-escape",
+                        recoverable: false
+                    )
+                }
+                let decoded: Character
+                switch characters[position] {
+                case "\\": decoded = "\\"
+                case "\"": decoded = "\""
+                case "n": decoded = "\n"
+                case "r": decoded = "\r"
+                case "t": decoded = "\t"
+                case "0": decoded = "\0"
+                default:
+                    let escape = "\\\(characters[position])"
+                    throw LanguageError(
+                        code: .syntaxError, line: escapeLocation.line,
+                        column: escapeLocation.column,
+                        message: "Unsupported string escape \(escape)",
+                        sourceURL: sourceURL, customIdentifier: "bad-escape",
+                        recoverable: false
+                    )
+                }
+                text.append(decoded)
+                position += 1
+                continue
+            }
             if quoted, characters[position] == "\"" {
                 position += 1
                 return text
@@ -7857,7 +8619,8 @@ fileprivate struct Parser: Sendable {
         switch value {
         case .string(let text): return text
         case .number, .boolean, .array, .tuple, .record, .shape, .structure,
-             .resource, .stdioHandle, .taskState, .httpRequest: return value.description
+             .bytes, .resource, .stdioHandle, .taskState, .httpRequest,
+             .tcpListener, .tcpStream: return value.description
         case .null: return ""
         case .function, .module, .type, .errorType, .structType, .error, .boundary, .fileHandle,
              .regex, .task, .timer:

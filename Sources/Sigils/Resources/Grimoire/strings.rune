@@ -7,6 +7,7 @@ usage:
 ---
 
 &collections
+&:regex
 
 {joinParts<2
   ->separator ->parts
@@ -169,7 +170,7 @@ usage:
   result
 }>1
 
-{:split<2
+{:split#(max:integer~-1)<2
   ->separator ->source
   source "" + ->text
   separator "" + ->separator
@@ -178,25 +179,66 @@ usage:
   separator !length ->separatorLength
   (? [separatorLength == 0] sourceParts)
   (? [separatorLength > 0]
+    max -1 <> ->bounded
+    max 0 <= ->nonPositive
+    (? bounded
+      (? nonPositive
+        !$argument-error#(message: "split max must be positive")
+      )
+    )
     sourceParts !collections:length ->sourceLength
     | |>fields
     "" ->field
     0 ->start
+    1 ->fieldCount
     (*
       ?[start < sourceLength]
       sourceParts separatorParts start !matchesAt ->matched
       (? matched
-        fields field !collections:append ->fields
-        "" ->field
-        start separatorLength + ->start
+        fieldCount max < ->underMax
+        (? [bounded == .false]
+          .true ->underMax
+        )
+        (? underMax
+          fields field !collections:append ->fields
+          "" ->field
+          fieldCount 1 + ->fieldCount
+          start separatorLength + ->start
+        )
+        (? [underMax == .false]
+          (? [max == 1]
+            fields field !collections:append ->fields
+            "" ->field
+            sourceLength ->start
+          )
+          (? [max <> 1]
+            field sourceParts^@start + ->field
+            start 1 + ->start
+          )
+        )
       )
       (? [matched == .false]
         field sourceParts^@start + ->field
         start 1 + ->start
       )
     )
-    fields field !collections:append
+    max 1 == ->singleField
+    fields !collections:isEmpty ->emptyFields
+    (? singleField
+      (? emptyFields
+        fields field !collections:append ->fields
+      )
+    )
+    (? [singleField == .false]
+      fields field !collections:append ->fields
+    )
+    fields
   )
+}>1
+
+{:trim<1
+  ->value
+  value /^\s+|\s+$/ "" !regex:replaceAll
 }>1
 
 {:slice<3

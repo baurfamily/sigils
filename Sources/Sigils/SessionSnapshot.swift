@@ -185,7 +185,8 @@ internal enum SessionSnapshotCodec {
             structs: inout Set<UUID>, errors: inout Set<UUID>
         ) -> Bool {
             switch value {
-            case .resource, .fileHandle, .stdioHandle, .task, .timer:
+            case .resource, .fileHandle, .stdioHandle, .task, .timer,
+                 .tcpListener, .tcpStream:
                 return false
             case .array(let values), .tuple(let values):
                 return values.allSatisfy {
@@ -369,6 +370,8 @@ internal enum SessionSnapshotCodec {
             switch value {
             case .number(let number): return ["type": "number", "value": number]
             case .string(let text): return ["type": "string", "value": text]
+            case .bytes(let bytes):
+                return ["type": "bytes", "value": bytes.data.base64EncodedString()]
             case .boolean(let boolean): return ["type": "boolean", "value": boolean]
             case .null: return ["type": "null"]
             case .taskState(let state): return ["type": "taskState", "value": state.rawValue]
@@ -422,7 +425,8 @@ internal enum SessionSnapshotCodec {
                 ]
             case .error(let error):
                 return ["type": "error", "error": try encodeError(error)]
-            case .resource, .fileHandle, .stdioHandle, .task, .timer:
+            case .resource, .fileHandle, .stdioHandle, .task, .timer,
+                 .tcpListener, .tcpStream:
                 throw SessionSnapshotError.unsupportedValue(
                     "Session state contains a non-serializable resource, task, or I/O handle"
                 )
@@ -659,6 +663,10 @@ internal enum SessionSnapshotCodec {
             case "string":
                 guard let value = object["value"] as? String else { break }
                 return .string(value)
+            case "bytes":
+                guard let encoded = object["value"] as? String,
+                      let data = Data(base64Encoded: encoded) else { break }
+                return .bytes(BytesValue(data))
             case "boolean":
                 guard let value = object["value"] as? Bool else { break }
                 return .boolean(value)

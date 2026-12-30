@@ -1,0 +1,343 @@
+# Proposed raw TCP client, listener, and stream behavior.
+#
+# &:net is the pure network rune. It exports transport sub-runes so each
+# transport retains an explicit namespace and matching handle contract.
+# !net:tcp:connect starts a connection and immediately returns an ordinary
+# lazy task. Forcing the task produces one connected TCP stream handle.
+# !net:tcp:listen binds a local endpoint immediately and returns a listener.
+#
+#   !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+#   listener.local
+#   listener !accept ->accepted
+#   !net:tcp:connect#(
+#     host: "127.0.0.1", port: listener.local.port
+#   ) ->client
+#
+# A listener's !accept is the primitive acceptance operation. Each call returns
+# one task for the next connection; pending accepts preserve ordinary task
+# alias, cancellation, callback, recovery, and forcing behavior. !each is a
+# convenience event adapter layered on repeated accepts. It starts an isolated
+# callback for every accepted stream, and callbacks may overlap according to
+# the parallel task policy. Delivery order is not completion order.
+#
+# Endpoint metadata uses ordinary immutable records:
+#
+#   #(address: "127.0.0.1", port: 54321)
+#
+# A listener has local metadata. A connected stream has local and remote
+# metadata. Port zero is accepted for listen and asks the operating system to
+# choose an available port. A connect port must be positive.
+#
+# Streams implement the binary/text I/O contract from 12.00-bytes.yml:
+#
+# - read consumes text through peer EOF and decodes strict UTF-8;
+# - readBytes and readBytes#(max:) return raw octets, with short reads allowed;
+# - readExactlyBytes#(count:) returns the exact count or fails at EOF;
+# - write accepts string or bytes and completes only after the whole value is
+#   written or an error occurs;
+# - close ends the local stream and shared aliases observe the closed state.
+#
+# Network tasks perform socket work without blocking the language execution
+# thread. Transport, address, timeout, and premature-close failures settle
+# through ordinary task recovery. Stopping a listener is idempotent, cancels
+# pending accepts, and settles its completion task. Active accepted streams are
+# independent of listener lifetime.
+#
+# This first slice specifies TCP/IPv4 and TCP/IPv6 when the host selects a
+# resolvable address. TLS, TLS certificate policy, UDP, Unix-domain sockets,
+# multicast, and socket option configuration are separate future features.
+---
+name: listener returns an ordinary handle with selected local endpoint
+confidence: low
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener.local.address
+  listener.local.port 0 >
+  listener !-
+output:
+stack: ["127.0.0.1", true]
+---
+name: listen rejects an invalid port before binding
+confidence: low
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: -1)
+output:
+error: argument-error
+stack:
+---
+name: listener aliases share identity and lifecycle
+confidence: low
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener ->alias
+  listener !-
+  alias ?!
+  .stopped ==
+output:
+stack: [true]
+---
+name: connect is lazy but starts immediately
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  ) ->client
+  client ?!
+  .pending ==
+  client ! ->stream
+  accepted ! ->peer
+  stream.local.port 0 >
+  stream.remote.port listener.local.port ==
+  listener !-
+  stream !close
+  peer !close
+output:
+stack: [true, true, true]
+---
+name: connect accepts a host name
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "localhost", port: listener.local.port
+  ) ->connecting
+  connecting ! ->client
+  accepted ! ->server
+  client.remote.port listener.local.port ==
+  listener !-
+  client !close
+  server !close
+output:
+stack: [true]
+---
+name: connect requires a positive destination port
+confidence: low
+code: |
+  &:net
+  !net:tcp:connect#(host: "127.0.0.1", port: 0)
+output:
+error: argument-error
+stack:
+---
+name: connection refusal is a recoverable task failure
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: 1, timeoutMilliseconds: 100
+  ) ->connecting
+  connecting $"refused"
+  connecting !
+output:
+stack: ["refused"]
+---
+name: connect timeout is explicit milliseconds
+confidence: low
+commentary: |
+  The local test verifies option validation and task failure shape. A real
+  connect may fail immediately rather than reaching the timeout.
+code: |
+  &:net
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: 1, timeoutMilliseconds: 0
+  )
+output:
+error: argument-error
+stack:
+---
+name: accept consumes the next connection
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->first
+  listener !accept ->second
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->clientOne
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->clientTwo
+  first ! ->serverOne
+  second ! ->serverTwo
+  serverOne.remote.port clientOne.local.port ==
+  serverTwo.remote.port clientTwo.local.port ==
+  listener !-
+  clientOne !close
+  clientTwo !close
+  serverOne !close
+  serverTwo !close
+output:
+stack: [true, true]
+---
+name: cancelling an accept does not stop the listener
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->cancelled
+  cancelled !-
+  listener ?!
+  .running ==
+  listener !accept ->next
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->client
+  next ! ->server
+  listener !-
+  client !close
+  server !close
+output:
+stack: [true]
+---
+name: stopping a listener cancels pending accepts
+confidence: low
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->pending
+  pending $"cancelled"
+  listener !-
+  pending !
+output:
+stack: ["cancelled"]
+---
+name: listener completion settles when stopped
+confidence: low
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !completion ->finished
+  listener !-
+  finished !
+  .stopped ==
+output:
+stack: [true]
+---
+name: each accepts isolated callbacks for concurrent streams
+confidence: low
+timeout: 2
+code: |
+  &:net
+  &:time
+  0 ->accepted
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !each%{<1
+    ->stream
+    "connected" !print
+    stream !close
+  }>0
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->first
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->second
+  !time:delay#(milliseconds: 50) ->later
+  later ! <-
+  listener !-
+  first !close
+  second !close
+output: |
+  connected
+  connected
+stack:
+---
+name: stream bytes round-trip through a loopback connection
+confidence: low
+timeout: 2
+code: |
+  &:bytes
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->client
+  accepted ! ->server
+  | 0 1 127 128 255 |< !bytes:fromArray client !write
+  server !readBytes#(max: 8) ->received
+  received !bytes:toArray
+  listener !-
+  client !close
+  server !close
+output:
+stack: [[0, 1, 127, 128, 255]]
+---
+name: text write and exact byte read use UTF-8 octets
+confidence: low
+timeout: 2
+code: |
+  &:bytes
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->client
+  accepted ! ->server
+  "hé😀" client !write
+  server !readExactlyBytes#(count: 7) !bytes:decodeUTF8
+  listener !-
+  client !close
+  server !close
+output:
+stack: ["hé😀"]
+---
+name: read decodes through peer EOF
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->client
+  accepted ! ->server
+  "hello" client !write
+  client !close
+  server !read !
+  listener !-
+  server !close
+output:
+stack: ["hello"]
+---
+name: stream aliases share closed state
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(
+    host: "127.0.0.1", port: listener.local.port
+  )
+    ! ->client
+  client ->alias
+  accepted ! ->server
+  client !close
+  "late" alias !write
+output:
+error: invalid-context

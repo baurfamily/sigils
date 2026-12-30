@@ -165,6 +165,7 @@ enum REPLStackDisplay {
         switch value {
         case .number: return "number"
         case .string: return "string"
+        case .bytes: return "bytes"
         case .regex: return "regex"
         case .null: return "null"
         case .error: return "error"
@@ -186,6 +187,8 @@ enum REPLStackDisplay {
         case .taskState: return "task-state"
         case .httpRequest: return "http-request"
         case .timer: return "timer"
+        case .tcpListener: return "tcp-listener"
+        case .tcpStream: return "tcp-stream"
         case .boundary: return "boundary"
         }
     }

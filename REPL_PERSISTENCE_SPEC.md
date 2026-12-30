@@ -92,7 +92,7 @@ saved. The REPL remains usable in memory.
 
 A snapshot includes:
 
-- snapshot format version and language compatibility version (`0.2.0`); the
+- snapshot format version and language compatibility version (`0.3.0`); the
   tooling version is reported separately and does not affect language state;
 - working directory and import root;
 - current stack, including structural boundaries;

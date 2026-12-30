@@ -1,0 +1,291 @@
+# Proposed immutable byte values and explicit UTF-8 conversion.
+#
+# A bytes value is an immutable, ordered sequence of octets. It is distinct
+# from string and array values. &:bytes provides a narrow construction and
+# conversion surface:
+#
+#   | 72 105 |< !bytes:fromArray ->raw
+#   raw !bytes:toArray
+#   "hello" !bytes:encodeUTF8
+#   raw !bytes:decodeUTF8
+#
+# String conversion is strict UTF-8. Encoding a string always succeeds;
+# decoding rejects malformed UTF-8 rather than replacing it. fromArray requires
+# integer numbers in the inclusive range 0...255. Bytes preserve identity and
+# value semantics when copied, stored, captured, or passed to a function.
+#
+# Bytes have their own runtime type and display directly without conversion.
+# Value descriptions and REPL stack rows use lowercase hexadecimal octets:
+#
+#   <bytes 4: 00 7f 80 ff>
+#
+# Long values use a bounded preview followed by an ellipsis and length, so
+# printing or inspecting a network body cannot flood the console. toArray is
+# an explicit structural conversion, not the normal display path.
+#
+# Binary-capable handles expose readBytes and readExactlyBytes in addition to
+# read. read remains text-oriented and decodes the same strict UTF-8
+# representation as decodeUTF8. Unbounded readBytes consumes through EOF.
+# readBytes#(max: n) returns at most n bytes and permits short reads at stream
+# boundaries. readExactlyBytes#(count: n) continues until it has n bytes or
+# reaches EOF, in which case it fails rather than returning a short value.
+# max and count must be positive integers. These methods consume raw octets and
+# therefore require no text decoding.
+#
+# write accepts either strings or bytes. Text writes encode UTF-8; byte writes
+# copy octets exactly. write guarantees that the whole supplied value is sent
+# or an error is raised, so ordinary callers never observe partial writes.
+#
+# These cases define the value and handle contracts independently of literal
+# syntax, binary file fixtures, and the eventual TCP implementation.
+---
+name: bytes display directly as a lowercase hexadecimal value
+confidence: low
+code: |
+  &:bytes
+  | 0 127 128 255 |< !bytes:fromArray !toString
+output:
+stack: ["<bytes 4: 00 7f 80 ff>"]
+---
+name: an array of octets constructs an immutable bytes value
+confidence: low
+code: |
+  &:bytes
+  | 0 127 128 255 |< !bytes:fromArray ->raw
+  raw !bytes:toArray
+output:
+stack: [[0, 127, 128, 255]]
+---
+name: an empty array constructs empty bytes
+confidence: low
+code: |
+  &:bytes
+  | |< !bytes:fromArray ->raw
+  raw !bytes:toArray
+output:
+stack: [[]]
+---
+name: bytes construction rejects non-integers
+confidence: low
+code: |
+  &:bytes
+  | 1 2.5 |< !bytes:fromArray
+output:
+error: type-error
+stack:
+  - [1, 2.5]
+---
+name: bytes construction rejects values below zero
+confidence: low
+code: |
+  &:bytes
+  | 0 -1 2 |< !bytes:fromArray
+output:
+error: argument-error
+stack:
+  - [0, -1, 2]
+---
+name: bytes construction rejects values above 255
+confidence: low
+code: |
+  &:bytes
+  | 0 256 |< !bytes:fromArray
+output:
+error: argument-error
+stack:
+  - [0, 256]
+---
+name: bytes encode UTF-8 text losslessly
+confidence: low
+code: |
+  &:bytes
+  "hé😀" !bytes:encodeUTF8 ->encoded
+  encoded !bytes:toArray
+output:
+stack: [[104, 195, 169, 240, 159, 152, 128]]
+---
+name: valid UTF-8 bytes decode to text
+confidence: low
+code: |
+  &:bytes
+  | 104 195 169 240 159 152 128 |<
+    !bytes:fromArray
+    !bytes:decodeUTF8
+output:
+stack: ["hé😀"]
+---
+name: malformed UTF-8 bytes fail strict decoding
+confidence: low
+commentary: |
+  Decoding never substitutes replacement characters. The original bytes remain
+  on the failed instruction's stack for normal recovery.
+code: |
+  &:bytes
+  | 195 40 |< !bytes:fromArray ->raw
+  raw !bytes:decodeUTF8
+output:
+error: type-error
+---
+name: copied bytes preserve immutable value semantics
+confidence: low
+code: |
+  &:bytes
+  | 1 2 3 |< !bytes:fromArray ->first
+  first ->second
+  first second ==
+output:
+stack: [true]
+---
+name: UTF-8 bytes and their source string remain equal only by conversion
+confidence: low
+code: |
+  &:bytes
+  "hi" !bytes:encodeUTF8 ->encoded
+  encoded "hi" ==
+  encoded "hi" !bytes:encodeUTF8 ==
+output:
+stack: [false, true]
+---
+name: file readBytes returns the raw remaining octets
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes !bytes:toArray
+output:
+stack: [[104, 101, 108, 108, 111]]
+---
+name: file readBytes accepts a maximum byte count
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes#(max: 2) !bytes:toArray ->first
+  input !readBytes#(max: 2) !bytes:toArray ->second
+  first second
+output:
+stack: [[104, 101], [108, 108]]
+---
+name: bounded readBytes may return fewer than its maximum at EOF
+confidence: low
+files:
+  input.txt: "x"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes#(max: 4) !bytes:toArray
+output:
+stack: [[120]]
+---
+name: readBytes returns empty bytes at EOF
+confidence: low
+files:
+  input.txt: "x"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes ->ignored
+  input !readBytes#(max: 4) !bytes:toArray
+output:
+stack: [[]]
+---
+name: readExactlyBytes reads an exact framing unit across successive reads
+confidence: low
+files:
+  input.txt: "abcdef"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readExactlyBytes#(count: 4) !bytes:toArray ->first
+  input !readExactlyBytes#(count: 2) !bytes:toArray ->second
+  first second
+output:
+stack: [[97, 98, 99, 100], [101, 102]]
+---
+name: readExactlyBytes fails when EOF makes the count impossible
+confidence: low
+files:
+  input.txt: "ab"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readExactlyBytes#(count: 4)
+output:
+error: invalid-context
+stack:
+  - file-handle:
+      location: file://input.txt
+      mode: read
+      closed: false
+---
+name: bounded byte read sizes must be positive integers
+confidence: low
+files:
+  input.txt: "hello"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes#(max: 0)
+output:
+error: argument-error
+stack:
+  - file-handle:
+      location: file://input.txt
+      mode: read
+      closed: false
+---
+name: file read remains strict UTF-8 text
+confidence: low
+files:
+  input.txt: "hé😀"
+code: |
+  file://input.txt !open#(mode: "read") ->input
+  input !read
+output:
+stack: ["hé😀"]
+---
+name: file text and byte reads share one handle position
+confidence: low
+files:
+  input.txt: "abc"
+code: |
+  &:bytes
+  file://input.txt !open#(mode: "read") ->input
+  input !readBytes ->raw
+  input !read ->text
+  raw !bytes:toArray text
+output:
+stack: [[97, 98, 99], ""]
+---
+name: file write accepts bytes and copies octets exactly
+confidence: low
+code: |
+  &:bytes
+  | 97 98 99 |< !bytes:fromArray ->raw
+  file://output.txt !open#(mode: "write") ->output
+  raw output !write
+  output !close
+  file://output.txt !open#(mode: "read") !read
+output:
+stack: ["abc"]
+---
+name: stdin readBytes returns injected UTF-8 octets
+confidence: low
+stdin: "hello"
+code: |
+  &:bytes
+  stdio://in !readBytes !bytes:toArray
+output:
+stack: [[104, 101, 108, 108, 111]]
+---
+name: stdout write accepts exact bytes
+confidence: low
+code: |
+  &:bytes
+  | 104 101 108 108 111 |< !bytes:fromArray stdio://out !write
+output: hello
+stack:

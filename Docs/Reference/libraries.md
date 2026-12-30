@@ -86,6 +86,58 @@ one-shot task that settles when the interval stops, and `!-` is idempotent.
 A callback attached directly to either `delay` or `interval` is convenience
 syntax for attaching a task continuation or interval `each` callback.
 
+## `bytes`
+
+| Export | Contract |
+| --- | --- |
+| `fromArray` | array of integer octets (0...255) → immutable bytes |
+| `toArray` | bytes → array of integer octets |
+| `encodeUTF8` | string → UTF-8 bytes |
+| `decodeUTF8` | strict UTF-8 bytes → string |
+| `bytes` | string or bytes → bytes, preserving existing byte values |
+
+```sigils
+&:bytes
+
+"hé😀" !bytes:encodeUTF8 ->encoded
+encoded !bytes:decodeUTF8
+```
+
+Bytes are a distinct runtime value and display as bounded lowercase hexadecimal:
+
+```text
+<bytes 7: 68 c3 a9 f0 9f 98 80>
+```
+
+## `net`
+
+The `net` rune groups transport-specific sub-runes. The first supported
+sub-rune is `tcp`.
+
+| Export | Contract |
+| --- | --- |
+| `tcp:connect` | host and port options → lazy task producing a connected stream |
+| `tcp:listen` | host and port options → TCP listener handle |
+| listener `accept` | listener → lazy task producing the next connected stream |
+| listener `each` | listener + callback → callback for every accepted stream |
+
+```sigils
+&:net
+
+!net:tcp:listen#(host: "127.0.0.1", port: 8080) ->listener
+listener !accept ->accepted
+accepted ! ->stream
+
+stream !readBytes#(max: 4096)
+stream !close
+listener !-
+```
+
+Streams and listeners expose nested `local` and `remote` endpoint records where
+applicable. Stream reads (`read`, `readLine`, `readBytes`, and
+`readExactlyBytes`) return ordinary cancelable tasks; concrete use resolves
+them. `write` accepts either a string or bytes and completes synchronously.
+
 ## `http`
 
 | Export | Contract |
@@ -166,6 +218,8 @@ inspection and shared-stack repetition.
 | `min` | numeric collection → number or null when empty |
 | `max` | numeric collection → number or null when empty |
 | `range` | start, end → half-open numeric array |
+| `tuples` | array → fixed-width tuple array; `size` defaults to 2 |
+| `zip` | array of two-element `(key, value)` tuples → record |
 | `map%transform<1>1` | collection → transformed collection |
 | `filter%predicate<1>1` | collection → matching collection |
 | `first%predicate<1>1` | collection → first matching value, or null |
@@ -174,6 +228,9 @@ inspection and shared-stack repetition.
 
 ```sigils
 | 1 2 3 4 |< !collections:map%{<1 2 * }>1
+| "name" "Ada" "role" "admin" |<
+  !collections:tuples
+  !collections:zip
 ```
 
 ## `math`
@@ -217,7 +274,9 @@ All indexing and length behavior is grapheme-aware.
 | `lastIndex` | source, needle → last index or null |
 | `indexes` | source, needle → array of all overlapping starts |
 | `repeat` | source, whole nonnegative count → string |
-| `split` | source, separator → string array |
+| `split` | source, separator, optional positive `max` → string array |
+| `trim` | string → string without surrounding Unicode whitespace |
+| `lowercase` | string → Unicode-lowercased string |
 | `slice` | source, start, signed width → string |
 
 ```sigils

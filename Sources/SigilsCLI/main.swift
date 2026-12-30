@@ -226,6 +226,9 @@ func runTerminalREPL(
             redrawREPLLine(editor, sidebar: sidebar, interpreter: interpreter)
         case .submitted(let source):
             if pendingLines.isEmpty, let parsed = REPLMetaCommand.parse(source) {
+                editor.recordSubmission(source)
+                do { try persistence.saveHistory(editor.history) }
+                catch { writeError("Unable to save REPL history: \(error)\n") }
                 switch parsed {
                 case .success(.help):
                     writeOutput("\r\u{1B}[2K> \(source)\n\(REPLMetaCommand.helpText)\n")
@@ -448,7 +451,7 @@ func formatModuleListings(
     interpreter: inout Interpreter
 ) -> String {
     let selected = listings.filter { scope == nil || $0.origin == scope }
-    guard !selected.isEmpty else { return "(no modules)" }
+    guard !selected.isEmpty else { return "(no runes)" }
     return renderConsoleTable(
         headers: ["origin", "name"], rows: selected.map { [$0.origin, $0.name] },
         interpreter: &interpreter
@@ -459,15 +462,16 @@ func inspectModule(
     _ name: String, interpreter: inout Interpreter, exports: Bool
 ) -> String {
     if interpreter.moduleInfo(named: name) == nil {
-        let available = interpreter.availableModules().filter { $0.name == name }
+        let rootName = name.split(separator: ":").first.map(String.init) ?? name
+        let available = interpreter.availableModules().filter { $0.name == rootName }
         let listing = available.first { $0.origin == "system" } ?? available.first
-        guard let listing else { return "Module \(name) is not available." }
-        let command = listing.origin == "system" ? "&:\(name)" : "&\(name)"
+        guard let listing else { return "Rune \(name) is not available." }
+        let command = listing.origin == "system" ? "&:\(rootName)" : "&\(rootName)"
         let result = interpreter.evaluate(command)
         if let error = result.error { return error.description }
     }
     guard let info = interpreter.moduleInfo(named: name) else {
-        return "Module \(name) is unavailable."
+        return "Rune \(name) is unavailable."
     }
     if !exports {
         return [

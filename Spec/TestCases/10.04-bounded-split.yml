@@ -1,0 +1,87 @@
+# Proposed bounded string split.
+#
+# strings:split preserves its existing unlimited behavior unless max is
+# supplied. max is the maximum number of fields returned:
+#
+#   "foo:bar:baz" ":" !strings:split#(max: 1) => ["foo"]
+#   "foo:bar:baz" ":" !strings:split#(max: 2) => ["foo", "bar:baz"]
+#   "foo:bar:baz" ":" !strings:split#(max: 4) => ["foo", "bar", "baz"]
+#
+# The final returned field contains the unsplit remainder. Splits preserve
+# leading, internal, and trailing empty fields subject to max. max must be a
+# positive integer. The implementation remains in the Sigils strings rune.
+---
+name: bounded split can retain the first field only
+confidence: low
+code: |
+  &:strings
+  "foo:bar:baz" ":" !strings:split#(max: 1)
+output:
+stack: [["foo"]]
+---
+name: bounded split retains the unsplit remainder
+confidence: low
+code: |
+  &:strings
+  "foo:bar:baz" ":" !strings:split#(max: 2)
+output:
+stack: [["foo", "bar:baz"]]
+---
+name: bounded split above the available count preserves normal behavior
+confidence: low
+code: |
+  &:strings
+  "foo:bar:baz" ":" !strings:split#(max: 4)
+output:
+stack: [["foo", "bar", "baz"]]
+---
+name: bounded split preserves a trailing empty field when available
+confidence: low
+code: |
+  &:strings
+  "foo:" ":" !strings:split#(max: 3)
+output:
+stack: [["foo", ""]]
+---
+name: bounded split preserves a leading empty field
+confidence: low
+code: |
+  &:strings
+  ":foo:bar" ":" !strings:split#(max: 2)
+output:
+stack: [["", "foo:bar"]]
+---
+name: unbounded split retains existing behavior
+confidence: low
+code: |
+  &:strings
+  "foo:bar:baz" ":" !strings:split
+output:
+stack: [["foo", "bar", "baz"]]
+---
+name: split max must be positive
+confidence: low
+code: |
+  &:strings
+  "foo:bar" ":" !strings:split#(max: 0)
+output:
+error: argument-error
+stack:
+---
+name: split max must be an integer
+confidence: low
+code: |
+  &:strings
+  "foo:bar" ":" !strings:split#(max: 1.5)
+output:
+error: argument-error
+stack: ["foo:bar", ":"]
+---
+name: bounded split requires no separator coercion
+confidence: low
+code: |
+  &:strings
+  "foo:bar" 1 !strings:split#(max: 2)
+output:
+error: type-error
+stack:

@@ -267,6 +267,10 @@ internal func quotedLiteralEnd(in characters: [Character], from start: Int) -> I
 
     var cursor = start + 1
     while cursor < characters.count {
+        if characters[cursor] == "\\" {
+            cursor += min(2, characters.count - cursor)
+            continue
+        }
         if cursor + 2 < characters.count,
            characters[cursor] == "{", characters[cursor + 1] == "{",
            characters[cursor + 2] != "{" {

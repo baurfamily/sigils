@@ -47,3 +47,30 @@ HTTP sample complete
 ```
 
 The JSON key order emitted by Python is stable for this fixture.
+
+## Request reflector server
+
+Run the self-hosted Sigils server:
+
+```sh
+bin/sigils Samples/HTTP/reflector.sigils
+```
+
+Then make requests from another terminal:
+
+```sh
+curl 'http://127.0.0.1:8080/search?q=sigils'
+
+curl -X POST \
+  -H 'Content-Type: text/plain' \
+  -H 'X-Example: reflected' \
+  --data 'hello from the client' \
+  'http://127.0.0.1:8080/echo'
+```
+
+The response reports the method, raw target, path, query, HTTP version, remote
+endpoint, headers, body bytes, and decoded text. Invalid UTF-8 body data remains
+visible through the byte display while the `text` field reports `null`.
+
+This sample uses the manually handled `http:server:listen` layer directly. It
+does not add routing or a framework.

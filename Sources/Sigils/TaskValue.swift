@@ -241,6 +241,17 @@ public final class TaskValue: Hashable, @unchecked Sendable {
         }
     }
 
+    internal func attachDeferredSuccessCallback(_ callback: TaskCallback) {
+        lock.withLock {
+            switch pendingExecution {
+            case .completed, .pending, .external:
+                successCallbacks.append(callback)
+            case .failed, .cancelled:
+                break
+            }
+        }
+    }
+
     internal func attachFailureRecovery(_ recovery: TaskRecovery) {
         lock.withLock {
             failureRecoveries.append(recovery)

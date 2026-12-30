@@ -1,0 +1,457 @@
+# Proposed self-hosted HTTP/1.1 application server.
+#
+# &:http exports a server sub-rune implemented as Sigils code over &:net's
+# net:tcp transport. The native Swift HTTP client remains independent. Native
+# code continues to provide the TCP transport, but request parsing, dispatch,
+# and response serialization belong to the server rune.
+#
+# A server is an event-source handle:
+#
+#   !http:server:listen#(
+#     host: "127.0.0.1",
+#     port: 8080
+#   )%{<1>1
+#     ->request
+#     #(
+#       status: 200,
+#       headers: #("Content-Type": "text/plain"),
+#       body: "hello"
+#     )
+#   }>0 ->server
+#
+# The handler receives one immutable request record and returns one immutable
+# response record. Request callbacks run as isolated frames and may overlap.
+# The server owns HTTP framing; application code does not read or write the
+# socket directly.
+#
+# Request shape:
+#
+#   #(
+#     method: "GET",
+#     target: "/search?q=sigils",
+#     path: "/search",
+#     query: "q=sigils",
+#     version: "HTTP/1.1",
+#     headers: #("content-type": "text/plain"),
+#     body: <bytes ...>,
+#     text: "optional UTF-8 body text",
+#     remote: #(address: "...", port: ...)
+#   )
+#
+# `body` is always bytes. `text` is the strict UTF-8 decoding of body, or null
+# when body bytes are not UTF-8. Header names are lowercase ASCII. `target` is
+# the raw request-target. `path` is target before its first `?`; `query` is raw
+# text after that marker, or "" when absent. No URL, percent, or form decoding
+# occurs in the server layer.
+#
+# Response shape:
+#
+#   #(
+#     status: 200,
+#     headers: #("Content-Type": "text/plain"),
+#     body: "hello"
+#   )
+#
+# `body` may be string or bytes. Omitted status and headers use 200 and an empty
+# header record. A supplied Content-Length is ignored and recomputed from body
+# bytes. The server adds Connection: close and serializes one HTTP/1.1 response
+# per TCP connection. No keep-alive, pipelining, chunked transfer encoding,
+# compression, HTTP/2, or TLS is implied by this slice.
+#
+# Malformed requests that reach the parser receive 400 without invoking the
+# handler. Unsupported transfer framing receives 501. An unhandled callback
+# failure receives 500, fails that connection only, and leaves the server
+# running. Bind, listener, and server infrastructure failures fail the server
+# completion task.
+#
+# Stopping a server is idempotent. It stops future acceptance and cancels
+# pending accepts. Already-dispatched handlers finish and are allowed to send
+# their responses. server !completion settles with .stopped after normal stop,
+# or preserves an infrastructure failure.
+---
+name: server starts on an ephemeral loopback port
+confidence: low
+timeout: 2
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 204, headers: #(), body: "")
+  }>1 ->server
+  server.local.address
+  server.local.port 0 >
+  server !-
+output:
+stack: ["127.0.0.1", true]
+---
+name: server exposes running and stopped lifecycle values
+confidence: low
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1 ->request #(status: 204) }>1 ->server
+  server ?!
+  .running ==
+  server !-
+  server ?!
+  .stopped ==
+output:
+stack: [true, true]
+---
+name: server completion settles after stop
+confidence: low
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1 ->request #(status: 204) }>1 ->server
+  server !completion ->finished
+  server !-
+  finished !
+  .stopped ==
+output:
+stack: [true]
+---
+name: manual handler receives structured request line fields
+confidence: low
+timeout: 3
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(
+      status: 200,
+      headers: #("Content-Type": "text/plain"),
+      body: "{{request.method}} {{request.path}} {{request.query}}"
+    )
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/search?q=sigils" !get ->response
+  response.status
+  response.body
+  server !-
+output:
+stack: [200, "GET /search q=sigils"]
+---
+name: request headers are exposed with lowercase names
+confidence: low
+timeout: 3
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    request.headers^@"x-trace" ->trace
+    #(
+      status: 200,
+      body: trace
+    )
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/"
+    !http:request#(
+      method: "GET", headers: #("X-Trace": "42")
+    )
+    !send ->response
+  response.body
+  server !-
+output:
+stack: ["42"]
+---
+name: request target remains raw while path and query are separated
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 200, body: "{{request.target}}|{{request.path}}|{{request.query}}")
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/a%20b?x=1%202" !get ->response
+  response.body
+  server !-
+output:
+stack: ["/a%20b?x=1%202|/a%20b|x=1%202"]
+---
+name: content length frames a UTF-8 request body
+confidence: low
+timeout: 3
+code: |
+  &:bytes
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 200, body: "{{request.text}}:{{request.body !bytes:toArray}}")
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/"
+    !http:request#(method: "POST", body: "hé")
+    !send ->response
+  response.body
+  server !-
+output:
+stack: ["hé:[104, 195, 169]"]
+---
+name: invalid UTF-8 request bytes preserve body and null text
+confidence: low
+timeout: 3
+code: |
+  &:bytes
+  &:http
+  &:net
+  &:strings
+  | 195 40 |< !bytes:fromArray ->raw
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 200, body: "{{[request.text == .null]}}")
+  }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\n\r\n"
+    client !write
+  raw client !write
+  client !read ! ->rawResponse
+  rawResponse "\r\n\r\n" !strings:split ->parts
+  parts^@1 ->responseBody
+  responseBody
+  server !-
+output:
+stack: [".true"]
+---
+name: omitted response fields default to 200 and empty body
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1 ->request #() }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/" !get ->response
+  response.status
+  response.body
+  server !-
+output:
+stack: [200, ""]
+---
+name: string response body is framed using UTF-8 byte length
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 200, body: "hé😀")
+  }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
+  client !read ! ->raw
+  raw "Content-Length: 7" !strings:contains
+  server !-
+output:
+stack: [true]
+---
+name: bytes response body is transported without UTF-8 conversion
+confidence: low
+timeout: 3
+code: |
+  &:bytes
+  &:http
+  &:net
+  | 0 1 127 128 255 |< !bytes:fromArray ->rawBody
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1 ->request #(status: 200, body: rawBody) }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
+  client !readBytes ! ->wire
+  wire !bytes:decodeUTF8 $"invalid UTF-8"
+  server !-
+output:
+stack: ["invalid UTF-8"]
+---
+name: connection closes after one response
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1 ->request #(status: 200, body: "done") }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
+  client !read ! ->raw
+  raw "Connection: close" !strings:contains
+  server !-
+output:
+stack: [true]
+---
+name: server accepts repeated sequential connections
+confidence: low
+timeout: 4
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    #(status: 200, body: request.path)
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/first" !get ->first
+  first.body
+  "http://127.0.0.1:{{port}}/second" !get ->second
+  second.body
+  "http://127.0.0.1:{{port}}/third" !get ->third
+  third.body
+  server !-
+output:
+stack: ["/first", "/second", "/third"]
+---
+name: malformed request returns 400 without invoking handler
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    "handler ran" !print
+    #(status: 200)
+  }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "not-http\r\n\r\n" client !write
+  client !read ! ->raw
+  raw "\r\n" !strings:split^@0 ->statusLine
+  statusLine "400" !strings:contains
+  server !-
+output:
+stack: [true]
+---
+name: unsupported transfer encoding returns 501 without invoking handler
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:net
+  &:strings
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    "handler ran" !print
+    #(status: 200)
+  }>1 ->server
+  server.local.port ->port
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "POST / HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\n\r\n"
+    client !write
+  client !read ! ->raw
+  raw 0 12 !strings:slice "HTTP/1.1 501" ==
+  server !-
+output:
+stack: [true]
+---
+name: handler failure returns 500 and leaves server running
+confidence: low
+timeout: 3
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    !missingOperation
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/" !get ->response
+  response.status
+  server ?!
+  .running ==
+  server !-
+output:
+stack: [500, true]
+---
+name: concurrent requests may complete out of arrival order
+confidence: low
+timeout: 4
+code: |
+  &:http
+  &:time
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    (? [request.path == "/slow"]
+      !time:delay#(milliseconds: 100) ->later
+      later !
+    )
+    #(status: 200, body: request.path)
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/slow" !get ->slow
+  "http://127.0.0.1:{{port}}/fast" !get ->fast
+  fast ! ->fastResponse
+  slow ! ->slowResponse
+  fastResponse.body
+  slowResponse.body
+  server !-
+output:
+stack: ["/fast", "/slow"]
+---
+name: stop permits active handlers to finish
+confidence: low
+timeout: 3
+code: |
+  &:http
+  &:time
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    !time:delay#(milliseconds: 50) ->later
+    later !
+    #(status: 200, body: "finished")
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/" !get ->response
+  !time:delay#(milliseconds: 10) ->accepted
+  accepted ! <-
+  server !-
+  response.body
+output:
+stack: ["finished"]

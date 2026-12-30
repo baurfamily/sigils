@@ -45,6 +45,11 @@ public struct FunctionValue: Hashable, Sendable {
         case parseNumber
         case tryParseNumber
         case toString
+        case bytesFromArray
+        case bytesToArray
+        case bytesEncodeUTF8
+        case bytesDecodeUTF8
+        case coerceBytes
         case randomInt
         case compileRegex
         case regexIsMatch
@@ -57,6 +62,11 @@ public struct FunctionValue: Hashable, Sendable {
         case interval
         case httpGet
         case httpRequest
+        case tcpListen
+        case tcpConnect
+        case collectionTuples
+        case collectionZip
+        case lowercaseString
     }
 
     public var signature: String {
@@ -140,6 +150,7 @@ internal struct FunctionContext: Sendable {
     var standardIO = StandardIOState()
     var pendingTasks: [TaskValue] = []
     var pendingTimers: [TimerValue] = []
+    var pendingTCPListeners: [TCPListenerValue] = []
     var taskScopeOwner: [Int: UUID] = [:]
     var taskCaptureScopes: Set<Int> = []
     var interactivePrelude = true
@@ -159,9 +170,11 @@ internal struct FunctionContext: Sendable {
         var scopeQueue = [0]
         var values = stack + Array(loadedModules.values)
             + pendingTasks.map(Value.task) + pendingTimers.map(Value.timer)
+            + pendingTCPListeners.map(Value.tcpListener)
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
         var tasks: Set<UUID> = []
+        var listeners: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
@@ -215,6 +228,8 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: task.references())
                 case .timer(let timer):
                     values.append(contentsOf: timer.references())
+                case .tcpListener(let listener) where listeners.insert(listener.identity).inserted:
+                    values.append(contentsOf: listener.references())
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)
                     if reachable.insert(function.parentScope).inserted {

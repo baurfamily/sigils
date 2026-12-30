@@ -1,0 +1,64 @@
+# Proposed quoted-string escapes.
+#
+# Escapes are decoded by the interpreter while reading a source string. They are
+# source notation, not runtime string operations. Escaping is available in
+# ordinary quoted and multiline strings, including interpolated strings.
+#
+# The initial set is:
+#
+#   \\  backslash
+#   \"  double quote
+#   \n  line feed
+#   \r  carriage return
+#   \t  horizontal tab
+#   \0  null byte
+#
+# Unknown escapes are syntax errors rather than guessing or preserving a
+# backslash. Literal interpolation braces continue to use the existing triple-
+# brace spelling; backslash does not escape interpolation.
+---
+name: standard quoted string escapes decode
+confidence: low
+code: |
+  "a\\b"
+  "a\"b"
+  "a\nb"
+  "a\rb"
+  "a\tb"
+  "a\0b"
+output:
+stack: ["a\\b", "a\"b", "a\nb", "a\rb", "a\tb", "a\u0000b"]
+---
+name: CRLF can frame protocol text from source notation
+confidence: low
+code: |
+  "GET / HTTP/1.1\r\nHost: local\r\n\r\n"
+output:
+stack: ["GET / HTTP/1.1\r\nHost: local\r\n\r\n"]
+---
+name: escapes decode before interpolation
+confidence: low
+code: |
+  "Ada" ->name
+  "hello\t{{name}}\n"
+output:
+stack: ["hello\tAda\n"]
+---
+name: unknown source escapes use the bad-escape error
+confidence: low
+code: |
+  "bad\q"
+output:
+error:
+  type: bad-escape
+  message: "Unsupported string escape \\q"
+stack:
+---
+name: multiline strings support the same escapes
+confidence: low
+code: |
+  """
+  first\tsecond
+  """
+output:
+stack: ["first\tsecond"]

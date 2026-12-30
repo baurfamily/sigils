@@ -1,0 +1,88 @@
+# Proposed asynchronous TCP reads.
+#
+# TCP connect and accept already produce tasks. Stream reads become externally
+# scheduled tasks as well, so a callback waiting for request framing does not
+# block other accepted connections. Existing task forcing and concrete field
+# use remain the normal way to wait.
+#
+# read returns a task producing UTF-8 text through peer EOF. readLine returns a
+# task producing one line or null at EOF. readBytes returns a task producing
+# bytes; bounded reads may return fewer than max. readExactlyBytes returns a task
+# producing exactly count bytes or failing at EOF.
+#
+# Cancellation requests interruption of the pending socket operation. Closing
+# a stream cancels no already-completed tasks but wakes pending reads, which
+# fail through ordinary task recovery.
+---
+name: readLine immediately returns a pending task
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(host: "127.0.0.1", port: listener.local.port) ! ->client
+  accepted ! ->server
+  server !readLine ->reading
+  reading ?!
+  .pending ==
+  "hello\n" client !write
+  reading !
+  listener !-
+output:
+stack: [true, "hello"]
+---
+name: bounded read is a task and may return a short read
+confidence: low
+timeout: 2
+code: |
+  &:bytes
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(host: "127.0.0.1", port: listener.local.port) ! ->client
+  accepted ! ->server
+  server !readBytes#(max: 8) ->reading
+  "abc" client !write
+  client !close
+  reading ! !bytes:toArray
+  listener !-
+output:
+stack: [[97, 98, 99]]
+---
+name: exact read remains pending across partial writes
+confidence: low
+timeout: 2
+code: |
+  &:bytes
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(host: "127.0.0.1", port: listener.local.port) ! ->client
+  accepted ! ->server
+  server !readExactlyBytes#(count: 4) ->reading
+  "ab" client !write
+  reading ?!
+  .pending ==
+  "cd" client !write
+  reading ! !bytes:decodeUTF8
+  listener !-
+output:
+stack: [true, "abcd"]
+---
+name: cancelling a pending read is recoverable
+confidence: low
+timeout: 2
+code: |
+  &:net
+  !net:tcp:listen#(host: "127.0.0.1", port: 0) ->listener
+  listener !accept ->accepted
+  !net:tcp:connect#(host: "127.0.0.1", port: listener.local.port) ! ->client
+  accepted ! ->server
+  server !readLine ->reading
+  reading !-
+  reading $"cancelled"
+  reading !
+  listener !-
+output:
+stack: ["cancelled"]

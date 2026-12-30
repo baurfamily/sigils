@@ -203,13 +203,14 @@ enum REPLMetaCommand: Equatable {
         case "/tasks":
             return argument.isEmpty ? .success(.tasks)
                 : .failure("/tasks accepts no argument")
-        case "/modules":
+        case "/runes":
+            let command = name
             guard argument.isEmpty || argument == "system" || argument == "local" else {
-                return .failure("/modules accepts system or local")
+                return .failure("\(command) accepts system or local")
             }
             return .success(.modules(argument.isEmpty ? nil : argument))
-        case "/module":
-            return argument.isEmpty ? .failure("/module requires a module name")
+        case "/rune":
+            return argument.isEmpty ? .failure("\(name) requires a rune name")
                 : .success(.module(argument))
         case "/exports":
             return argument.isEmpty ? .failure("/exports requires a module name")
@@ -238,9 +239,9 @@ enum REPLMetaCommand: Equatable {
       /help             Show this command list
       /bindings         List active bindings
       /tasks            List task and timer handles
-      /modules [scope]  List available modules (system, local, or all)
-      /module <name>    Describe an available module
-      /exports <name>   List a module's exported bindings
+      /runes [scope]    List available runes (system, local, or all)
+      /rune <name>      Describe an available rune
+      /exports <name>   List a rune's exported bindings
       /source <name>    Show source for a function, method, struct, or shape
       /save <name>      Save the current state as a named session
       /sessions         List named sessions

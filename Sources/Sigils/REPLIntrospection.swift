@@ -21,10 +21,10 @@ public struct REPLModuleInfo: Hashable, Sendable {
 
 public extension Interpreter {
     func availableModules() -> [REPLModuleListing] {
-        var listings: [REPLModuleListing] = [
-            REPLModuleListing(name: "regex", origin: "system", location: "native")
-        ]
-        var seen: Set<String> = ["regex"]
+        var listings = ["bytes", "http", "net", "numbers", "regex", "time"].map {
+            REPLModuleListing(name: $0, origin: "system", location: "native")
+        }
+        var seen = Set(listings.map(\.name))
         for root in systemModuleRoots() {
             for name in moduleNames(in: root) where seen.insert(name).inserted {
                 listings.append(REPLModuleListing(
@@ -46,9 +46,15 @@ public extension Interpreter {
     }
 
     func moduleInfo(named name: String) -> REPLModuleInfo? {
-        guard let module = variables[name].flatMap(moduleValue) else { return nil }
+        let segments = name.split(separator: ":").map(String.init)
+        guard let rootName = segments.first,
+              var module = variables[rootName].flatMap(moduleValue) else { return nil }
+        for segment in segments.dropFirst() {
+            guard let child = module.table[segment].flatMap(moduleValue) else { return nil }
+            module = child
+        }
         let listing = availableModules().first {
-            $0.name == name && $0.name == module.name
+            $0.name == rootName
         }
         return REPLModuleInfo(
             name: name,

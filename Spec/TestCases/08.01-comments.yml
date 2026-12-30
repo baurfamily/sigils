@@ -68,6 +68,14 @@ code: |
 output:
 stack: [4]
 ---
+name: shebang line is ignored at the start of a script
+confidence: high
+code: |
+  #!/usr/bin/env sigils
+  1 2 +
+output:
+stack: [3]
+---
 name: unterminated block comment is a syntax error
 confidence: high
 code: |

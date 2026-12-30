@@ -32,6 +32,21 @@ files:
     ---
     {:double<1 2 * }>1
 ---
+name: rune frontmatter may follow a shebang line
+confidence: high
+code: |
+  &mathy
+  7 !mathy:double
+output:
+stack: [14]
+files:
+  mathy.rune: |
+    #!/usr/bin/env sigils
+    ---
+    description: Doubles a number
+    ---
+    {:double<1 2 * }>1
+---
 name: line and block comments are ignored inside runes
 confidence: high
 code: |

@@ -1,0 +1,49 @@
+# &:process exposes per-execution process state without adding entries to
+# ordinary lexical scope. argv includes the script name at index 0. env is a
+# record because environment keys are dynamic strings rather than identifiers.
+# Spec fixtures provide complete argv and env snapshots.
+---
+name: process argv preserves the script name and ordering
+confidence: high
+argv: [greet.rune, --name, Ada]
+code: |
+  &:process
+  process:argv
+output:
+stack:
+  - [greet.rune, --name, Ada]
+---
+name: process env is an exact string record snapshot
+confidence: high
+env:
+  HOME: /tmp/example
+  SIGILS_MODE: test
+code: |
+  &:process
+  process:env
+output:
+stack:
+  - record:
+      HOME: /tmp/example
+      SIGILS_MODE: test
+---
+name: process env supports dynamic string-key lookup
+confidence: high
+env:
+  HOME: /tmp/example
+code: |
+  &:process
+  "HOME" ->key
+  process:env^@key
+output:
+stack:
+  - /tmp/example
+---
+name: process argv is empty when a host supplies no source name
+confidence: high
+code: |
+  &:process
+  process:argv
+output:
+stack:
+  - []

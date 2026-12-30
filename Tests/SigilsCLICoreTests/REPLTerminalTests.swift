@@ -138,12 +138,16 @@ import Testing
     /exports console
     /exports net
     /exports net:tcp
+    /rune json
+    /exports json
     /source console:print
     \u{4}
     """.replacingOccurrences(of: "\n", with: "\r").utf8))
     #expect(introspection.contains("system"))
     #expect(introspection.contains("bytes"))
     #expect(introspection.contains("http"))
+    #expect(introspection.contains("json"))
+    #expect(introspection.contains("process"))
     #expect(introspection.contains("net"))
     #expect(introspection.contains("numbers"))
     #expect(introspection.contains("regex"))
@@ -154,6 +158,8 @@ import Testing
     #expect(introspection.contains("function"))
     #expect(introspection.contains("tcp"))
     #expect(introspection.contains("connect"))
+    #expect(introspection.contains("stringify"))
+    #expect(introspection.contains("fence"))
     #expect(introspection.contains("{:print<1"))
 }
 

@@ -42,8 +42,9 @@ Redirected input without arguments is executed as one program.
 
 Import `&:process` to inspect the invocation. `process:argv` contains the source
 name at index 0 followed by its arguments. For standard input, index 0 is `-`.
-For `repl`, the separator is not included and there is no synthetic index-0
-source name. `process:env` is a record containing the process environment.
+For `repl`, the separator is retained at index 0 as a source-name sentinel, so
+argument counts and indexing match script execution. `process:env` is a record
+containing the process environment.
 
 Use `--` before script arguments to reserve future Sigils command-line options.
 For Unix shebang compatibility, script arguments are also accepted when `--` is

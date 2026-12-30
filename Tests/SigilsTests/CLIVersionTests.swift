@@ -91,5 +91,5 @@ import Testing
         ["repl", "--", "-f", "1", "--foo", "bar"],
         stdin: "&:process\nprocess:argv !console:print\n"
     )
-    #expect(replOutput.contains("[\"-f\", \"1\", \"--foo\", \"bar\"]\n"))
+    #expect(replOutput.contains("[\"--\", \"-f\", \"1\", \"--foo\", \"bar\"]\n"))
 }

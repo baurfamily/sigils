@@ -596,7 +596,7 @@ func main() throws -> Bool {
     case "repl":
         let separator = arguments.firstIndex(of: "--")
         let replOptions = separator.map { Array(arguments[..<$0]) } ?? arguments
-        let processArguments = separator.map { Array(arguments[($0 + 1)...]) } ?? []
+        let processArguments = separator.map { ["--"] + Array(arguments[($0 + 1)...]) } ?? []
         switch replOptions.count {
         case 1:
             startREPL(.fresh, processArguments: processArguments)

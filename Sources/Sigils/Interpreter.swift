@@ -340,9 +340,10 @@ public struct Interpreter {
     }
 
     public var hasPendingAsyncObservers: Bool {
-        context.pendingTasks.contains {
-            $0.isExternalPending && $0.hasAsyncObservers
+        let pending = context.pendingTasks.contains {
+            ($0.isExternalPending || $0.isCompleted) && $0.hasAsyncObservers
         } || context.pendingTCPListeners.contains { $0.hasAsyncObservers }
+        return pending
     }
 
     public func cancelTransientWork() {
@@ -1326,7 +1327,7 @@ fileprivate struct Parser: Sendable {
                 guard case .task(let task) = stack.last else {
                     preconditionFailure("Task receiver changed")
                 }
-                _ = task.attachSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
+                task.attachDeferredSuccessCallback(TaskCallback(plan: TaskExecutionPlan(
                     function: prepared,
                     capturedScopes: taskCapturedScopes(from: prepared.parentScope)
                 )))
@@ -1549,12 +1550,16 @@ fileprivate struct Parser: Sendable {
             if case .called(let outputs) = prepared { return outputs }
             return .shared
         }
+        try resolveFunctionInputs(
+            prepared.function, segmentInput: segmentInput, output: &output
+        )
         if try invokeNativeIfNeeded(
             prepared.function, callback: prepared.callback, segmentInput: segmentInput,
             output: &output
         ) {
             return prepared.function.outputs
         }
+
         let registeredRecovery = !advanceToRecoveryClause()
         try invoke(
             prepared.function, callback: prepared.callback,
@@ -1563,6 +1568,28 @@ fileprivate struct Parser: Sendable {
             registeredRecovery: registeredRecovery
         )
         return prepared.function.outputs
+    }
+
+    mutating func resolveFunctionInputs(
+        _ function: FunctionValue, segmentInput: Bool, output: inout String
+    ) throws(LanguageError) {
+        guard !segmentInput else { return }
+        switch function.inputs {
+        case .fixed(let count):
+            guard count <= stack.segmentCount else { return }
+            let start = stack.count - count
+            for index in start..<stack.count {
+                if case .task(let task) = stack[index] {
+                    stack[index] = try concreteTaskValue(task, output: &output)
+                }
+            }
+        case .bounded:
+            if case .task(let task) = stack.last {
+                stack[stack.count - 1] = try concreteTaskValue(task, output: &output)
+            }
+        case .shared:
+            break
+        }
     }
 
     @inline(never)
@@ -1906,10 +1933,7 @@ fileprivate struct Parser: Sendable {
                 try drainTimerCallbacks(output: &output)
                 try drainPendingTasks(output: &output)
                 if task.isExternalPending {
-                    RunLoop.current.run(
-                        mode: .default,
-                        before: Date().addingTimeInterval(0.001)
-                    )
+                    Thread.sleep(forTimeInterval: 0.001)
                 }
             }
             try drainTimerCallbacks(output: &output)
@@ -1990,7 +2014,9 @@ fileprivate struct Parser: Sendable {
             }
         }
         context.pendingTCPListeners.removeAll { $0.status != "running" }
-        for task in context.pendingTasks where task.isCompleted {
+        while let task = context.pendingTasks.first(where: {
+            $0.isCompleted && $0.hasAsyncObservers
+        }) {
             try runReadyTaskCallbacks(task, output: &output)
         }
         for task in context.pendingTasks where task.state == "failed" {
@@ -2015,7 +2041,9 @@ fileprivate struct Parser: Sendable {
                 context.handledErrors.append(failure)
             }
         }
-        context.pendingTasks.removeAll { $0.isCompleted && $0.state == "completed" }
+        context.pendingTasks.removeAll {
+            $0.isCompleted && $0.state == "completed" && !$0.hasAsyncObservers
+        }
     }
 
     mutating func drainPendingTasks(output: inout String) throws(LanguageError) {
@@ -4233,10 +4261,7 @@ fileprivate struct Parser: Sendable {
         if name == "http" {
             let key = "native:http"
             if let cached = context.loadedModules[key] { return cached }
-            let module = Value.module(ModuleValue(
-                identity: UUID(),
-                name: name,
-                table: [
+            var table: [String: Value] = [
                     "get": .function(nativeFunction(
                         named: "get", kind: .httpGet, outputs: .fixed(1),
                         options: [
@@ -4285,6 +4310,22 @@ fileprivate struct Parser: Sendable {
                         inputs: .shared
                     )),
                 ]
+            var roots: [URL] = []
+            if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
+                roots.append(URL(fileURLWithPath: override))
+            }
+            roots.append(importBaseURL.appendingPathComponent("Grimoire"))
+            if let bundled = StandardLibrary.grimoireURL { roots.append(bundled) }
+            for root in roots {
+                if let server = try loadLibrary(
+                    at: root.appendingPathComponent("http/server")
+                ), case .module = server {
+                    table["server"] = server
+                    break
+                }
+            }
+            let module = Value.module(ModuleValue(
+                identity: UUID(), name: name, table: table
             ))
             context.loadedModules[key] = module
             return module

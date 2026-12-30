@@ -1,0 +1,210 @@
+---
+author: Sigils
+description: Self-hosted HTTP/1.1 server over net:tcp.
+usage:
+  - '!http:server:listen#(host: "127.0.0.1", port: 8080)%handler'
+---
+
+&:bytes
+&:collections
+&:net
+&:numbers
+&:strings
+
+{responseBytes<1
+  ->body
+  body !bytes:bytes
+}>1
+
+{reason<1
+  ->status
+  "Response" ->text
+  (? [status == 200] "OK" ->text)
+  (? [status == 204] "No Content" ->text)
+  (? [status == 400] "Bad Request" ->text)
+  (? [status == 404] "Not Found" ->text)
+  (? [status == 500] "Internal Server Error" ->text)
+  (? [status == 501] "Not Implemented" ->text)
+  text
+}>1
+
+{writeResponse<2
+  ->stream ->response
+  response^@"status" ~200 ->status
+  response^@"headers" ~#() ->headers
+  response^@"body" ~"" ->body
+  body !responseBytes ->bodyBytes
+  #bodyBytes ->length
+  headers^ (
+    ->entry
+    entry^@0 !toString ->headerName
+    headerName !strings:lowercase ->name
+    (? [name <> "content-length"]
+      (? [name <> "connection"]
+        entry^@1 !toString ->headerValue
+        headerName ": " + headerValue + "\r\n" +
+      )
+    )
+  )>| ->headerLines
+  headerLines "" !strings:join ->headerText
+  status !reason ->reasonText
+  status !toString ->statusText
+  length !toString ->lengthText
+  "HTTP/1.1 " statusText + ->head
+  head " " + reasonText + "\r\n" + ->head
+  head headerText + ->head
+  head "Content-Length: " + lengthText + "\r\n" + ->head
+  head "Connection: close\r\n\r\n" + ->head
+  head stream !write
+  bodyBytes stream !write
+}>0
+
+{failConnection<3
+  ->message ->status ->stream
+  #(status: status, headers: #(), body: message) stream !writeResponse
+  stream !close
+}>0
+
+{:finishRequest<4
+  ->handler ->headers ->request ->stream
+  headers^@"content-length" ~"0" !numbers:parse ->contentLength
+  (? [contentLength < 0]
+    400 "Invalid Content-Length" stream !failConnection
+  )
+  (? [contentLength >= 0]
+    (? [contentLength == 0]
+      | |< !bytes:fromArray ->emptyBody
+      #(
+        method: request.method,
+        target: request.target,
+        path: request.path,
+        query: request.query,
+        version: request.version,
+        headers: headers,
+        body: emptyBody,
+        text: "",
+        remote: request.remote
+      ) ->complete
+      complete handler stream !::dispatch
+    )
+    (? [contentLength > 0]
+      stream !readExactlyBytes#(count: contentLength) ->reading
+      reading %{<1
+        ->body
+        body !bytes:decodeUTF8 $.null ->text
+        #(
+          method: request.method,
+          target: request.target,
+          path: request.path,
+          query: request.query,
+          version: request.version,
+          headers: headers,
+          body: body,
+          text: text,
+          remote: request.remote
+        ) ->complete
+        complete handler stream !::dispatch
+      }>0
+    )
+  )
+}>0
+
+{:dispatch<3
+  ->stream ->handler ->request
+  request !handler${<1
+    ->failure
+    #(status: 500, headers: #(), body: failure.message)
+  }>1 ->response
+  response stream !writeResponse
+  stream !close
+}>0
+
+{:readHeaders<4
+  ->handler ->request ->entries ->stream
+  stream !readLine ->reading
+  reading %{<1
+    ->line
+    (? [line == ""]
+      entries !collections:any%{<1
+        ->entry
+        entry^@0 "transfer-encoding" ==
+      }>1 ->unsupported
+      entries !collections:zip ->headers
+      (? unsupported
+        stream 501 "Transfer-Encoding is not supported" !failConnection
+      )
+      (? [unsupported == .false]
+        stream request headers handler !::finishRequest
+      )
+    )
+    (? [line <> ""]
+      line ":" !strings:split#(max: 2) ->headerParts
+      headerParts !collections:length ->partCount
+      (? [partCount <> 2]
+        stream 400 "Malformed HTTP header" !failConnection
+      )
+      (? [partCount == 2]
+        headerParts^@0 !strings:trim !strings:lowercase ->name
+        headerParts^@1 !strings:trim ->value
+        entries (name, value) !collections:append ->next
+        stream next request handler !::readHeaders
+      )
+    )
+  }>0
+}>0
+
+{:parseRequest<2
+  ->handler ->stream
+  stream !readLine ->reading
+  reading %{<1
+    ->requestLine
+    requestLine " " !strings:split ->parts
+    parts !collections:length ->partCount
+    (? [partCount <> 3]
+      stream 400 "Malformed HTTP request line" !failConnection
+    )
+    (? [partCount == 3]
+      parts^@0 ->method
+      parts^@1 ->target
+      parts^@2 ->version
+      (? [version <> "HTTP/1.0"]
+        (? [version <> "HTTP/1.1"]
+          stream 400 "Unsupported HTTP version" !failConnection
+        )
+      )
+      target "?" !strings:index ->question
+      (? [question == .null]
+        target ->path
+        "" ->query
+      )
+      (? [question <> .null]
+        target 0 question !strings:slice ->path
+        target !strings:length question - 1 - ->queryLength
+        question 1 + ->queryStart
+        target queryStart queryLength !strings:slice ->query
+      )
+      #(
+        method: method,
+        target: target,
+        path: path,
+        query: query,
+        version: version,
+        remote: #(
+          address: stream.remote.address,
+          port: stream.remote.port
+        )
+      ) ->request
+      | |< ->entries
+      stream entries request handler !::readHeaders
+    )
+  }>0
+}>0
+
+{:listen#(host:string~"127.0.0.1", port:integer)<0 %handler<1>1
+  !net:tcp:listen#(host: host, port: port) ->listener
+  listener !each%{<1
+    ->stream
+    stream handler !parseRequest
+  }>0
+  listener
+}>1

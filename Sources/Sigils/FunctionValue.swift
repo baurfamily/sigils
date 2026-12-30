@@ -174,6 +174,7 @@ internal struct FunctionContext: Sendable {
         var functions: Set<UUID> = []
         var modules: Set<UUID> = []
         var tasks: Set<UUID> = []
+        var listeners: Set<UUID> = []
         while !scopeQueue.isEmpty || !values.isEmpty {
             if let scope = scopeQueue.popLast(), let environment = scopes[scope] {
                 values.append(contentsOf: environment.bindings.values)
@@ -227,7 +228,7 @@ internal struct FunctionContext: Sendable {
                     values.append(contentsOf: task.references())
                 case .timer(let timer):
                     values.append(contentsOf: timer.references())
-                case .tcpListener(let listener):
+                case .tcpListener(let listener) where listeners.insert(listener.identity).inserted:
                     values.append(contentsOf: listener.references())
                 case .function(let function) where functions.insert(function.identity).inserted:
                     values.append(contentsOf: function.captured.values)

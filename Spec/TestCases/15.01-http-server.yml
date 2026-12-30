@@ -136,7 +136,7 @@ code: |
   response.body
   server !-
 output:
-stack: [200, "GET /search sigils"]
+stack: [200, "GET /search q=sigils"]
 ---
 name: request headers are exposed with lowercase names
 confidence: low
@@ -147,9 +147,10 @@ code: |
     host: "127.0.0.1", port: 0
   )%{<1
     ->request
+    request.headers^@"x-trace" ->trace
     #(
       status: 200,
-      body: request.headers^@"x-trace"
+      body: trace
     )
   }>1 ->server
   server.local.port ->port
@@ -168,6 +169,8 @@ confidence: low
 timeout: 3
 code: |
   &:http
+  &:net
+  &:strings
   !http:server:listen#(
     host: "127.0.0.1", port: 0
   )%{<1
@@ -217,20 +220,20 @@ code: |
     host: "127.0.0.1", port: 0
   )%{<1
     ->request
-    #(status: 200, body: "{{request.text == .null}}")
+    #(status: 200, body: "{{[request.text == .null]}}")
   }>1 ->server
   server.local.port ->port
   !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
   "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\n\r\n"
     client !write
   raw client !write
-  client !read ->rawResponse
+  client !read ! ->rawResponse
   rawResponse "\r\n\r\n" !strings:split ->parts
   parts^@1 ->responseBody
   responseBody
   server !-
 output:
-stack: ["true"]
+stack: [".true"]
 ---
 name: omitted response fields default to 200 and empty body
 confidence: low
@@ -266,10 +269,8 @@ code: |
   server.local.port ->port
   !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
   "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
-  client !read ->raw
-  "\r\n\r\n" raw !strings:index ->headerEnd
-  raw^(0, headerEnd) ->headers
-  "content-length: 7" headers !strings:contains
+  client !read ! ->raw
+  raw "Content-Length: 7" !strings:contains
   server !-
 output:
 stack: [true]
@@ -288,33 +289,38 @@ code: |
   server.local.port ->port
   !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
   "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
-  client !readBytes ->wire
-  wire !bytes:decodeUTF8
+  client !readBytes ! ->wire
+  wire !bytes:decodeUTF8 $"invalid UTF-8"
   server !-
 output:
-error: type-error
-stack:
+stack: ["invalid UTF-8"]
 ---
 name: connection closes after one response
 confidence: low
 timeout: 3
 code: |
   &:http
+  &:net
+  &:strings
   !http:server:listen#(
     host: "127.0.0.1", port: 0
   )%{<1 ->request #(status: 200, body: "done") }>1 ->server
   server.local.port ->port
-  "http://127.0.0.1:{{port}}/" !get ->response
-  response.headers^@"connection"
+  !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
+  "GET / HTTP/1.1\r\nHost: local\r\n\r\n" client !write
+  client !read ! ->raw
+  raw "Connection: close" !strings:contains
   server !-
 output:
-stack: ["close"]
+stack: [true]
 ---
 name: server accepts repeated sequential connections
 confidence: low
 timeout: 4
 code: |
   &:http
+  &:net
+  &:strings
   !http:server:listen#(
     host: "127.0.0.1", port: 0
   )%{<1
@@ -349,7 +355,8 @@ code: |
   server.local.port ->port
   !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
   "not-http\r\n\r\n" client !write
-  client !read "\r\n" !strings:split^@0 ->statusLine
+  client !read ! ->raw
+  raw "\r\n" !strings:split^@0 ->statusLine
   statusLine "400" !strings:contains
   server !-
 output:
@@ -361,6 +368,7 @@ timeout: 3
 code: |
   &:http
   &:net
+  &:strings
   !http:server:listen#(
     host: "127.0.0.1", port: 0
   )%{<1
@@ -372,8 +380,8 @@ code: |
   !net:tcp:connect#(host: "127.0.0.1", port: port) ! ->client
   "POST / HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\n\r\n"
     client !write
-  client !read ->raw
-  raw^@(0, 12) "HTTP/1.1 501" ==
+  client !read ! ->raw
+  raw 0 12 !strings:slice "HTTP/1.1 501" ==
   server !-
 output:
 stack: [true]
@@ -441,7 +449,9 @@ code: |
   }>1 ->server
   server.local.port ->port
   "http://127.0.0.1:{{port}}/" !get ->response
+  !time:delay#(milliseconds: 10) ->accepted
+  accepted ! <-
   server !-
-  response ! .body
+  response.body
 output:
 stack: ["finished"]

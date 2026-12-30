@@ -32,6 +32,7 @@ public final class TCPStreamValue: Hashable, @unchecked Sendable {
     private let lock = NSLock()
     private var socket: Int32
     private var closedState = false
+    private var readBuffer = Data()
 
     internal init(
         socket: Int32, localEndpoint: NetworkEndpoint, remoteEndpoint: NetworkEndpoint
@@ -47,6 +48,12 @@ public final class TCPStreamValue: Hashable, @unchecked Sendable {
         try lock.withLock {
             try requireOpen()
             let capacity = maximum ?? 65_536
+            if !readBuffer.isEmpty {
+                let count = min(capacity, readBuffer.count)
+                let result = Data(readBuffer.prefix(count))
+                readBuffer.removeFirst(count)
+                return BytesValue(result)
+            }
             var buffer = [UInt8](repeating: 0, count: capacity)
             let count = DarwinRead(socket, &buffer, capacity)
             if count == 0 { return BytesValue(Data()) }
@@ -65,24 +72,32 @@ public final class TCPStreamValue: Hashable, @unchecked Sendable {
     }
 
     internal func readLine() throws -> String? {
-        var result = Data()
-        while true {
-            let chunk = try read(maximum: 1)
-            if chunk.data.isEmpty {
-                guard !result.isEmpty else { return nil }
-                guard let text = String(data: result, encoding: .utf8) else {
-                    throw TCPError.invalidUTF8
+        try lock.withLock {
+            try requireOpen()
+            while true {
+                if let newline = readBuffer.firstIndex(of: 0x0A) {
+                    var lineData = Data(readBuffer[..<newline])
+                    readBuffer.removeSubrange(...newline)
+                    if lineData.last == 0x0D { lineData.removeLast() }
+                    guard let line = String(data: lineData, encoding: .utf8) else {
+                        throw TCPError.invalidUTF8
+                    }
+                    return line
                 }
-                return text
-            }
-            if chunk.data[0] == 0x0A {
-                if result.last == 0x0D { result.removeLast() }
-                guard let line = String(data: result, encoding: .utf8) else {
-                    throw TCPError.invalidUTF8
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                let count = DarwinRead(socket, &buffer, buffer.count)
+                if count == 0 {
+                    guard !readBuffer.isEmpty else { return nil }
+                    let lineData = readBuffer
+                    readBuffer.removeAll()
+                    guard let line = String(data: lineData, encoding: .utf8) else {
+                        throw TCPError.invalidUTF8
+                    }
+                    return line
                 }
-                return line
+                guard count > 0 else { throw TCPError.system(errno) }
+                readBuffer.append(contentsOf: buffer[..<count])
             }
-            result.append(chunk.data[0])
         }
     }
 

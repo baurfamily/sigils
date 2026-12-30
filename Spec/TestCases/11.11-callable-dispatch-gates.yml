@@ -162,6 +162,21 @@ code: |
 output:
 stack: ["specific"]
 ---
+name: incompatible input arity is excluded before gate evaluation
+confidence: low
+code: |
+  {route<2
+    #/ ?@0:"x" /
+    "two"
+  }>1
+  {route<1
+    #/ ?@0:"x" /
+    "one"
+  }>1
+  "x" !route
+output:
+stack: ["one"]
+---
 name: equally specific matching gates are ambiguous
 confidence: low
 code: |
@@ -334,6 +349,20 @@ code: |
   "request" Router#(mode: "write") !handle
 output:
 stack: ["read", "write"]
+---
+name: a self method gate miss reports dispatch match error
+confidence: low
+code: |
+  {#Router<#(mode:string);
+    {:handle<0
+      #/ .self.mode:"read" /
+      "read"
+    }>1
+  }
+  Router#(mode: "write") !handle
+error: dispatch-match-error
+stack:
+  - "struct:Router": {mode: write}
 ---
 name: struct methods use the same gate dispatch
 confidence: low

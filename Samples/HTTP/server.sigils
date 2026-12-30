@@ -1,0 +1,49 @@
+#!/usr/bin/env sigils
+&:console
+&:http
+&:json
+&:time
+
+{response<2
+  ->status ->body
+  body !json:stringify ->encoded
+  #(
+    status: status,
+    headers: #("Content-Type": "application/json"),
+    body: encoded
+  )
+}>1
+
+!http:server:listen#(
+  host: "127.0.0.1",
+  port: 8765
+)%{<1
+  ->request
+  !(?
+    [[request.method == "GET"] && [request.path == "/profile"]] {
+      #(name: "Ada", role: "engineer", active: .true) 200 !response
+    }
+    [[request.method == "POST"] && [request.path == "/echo"]] {
+      request.headers^@"content-type" ->contentType
+      request.headers^@"x-request-id" ->requestId
+      #(
+        method: request.method,
+        body: request.text,
+        contentType: contentType,
+        requestId: requestId
+      ) 201 !response
+    }
+    [[request.method == "GET"] && [request.path == "/slow"]] {
+      !time:delay#(milliseconds: 200) !
+      #(ready: .true) 200 !response
+    }
+    {
+      #(error: "not found") 404 !response
+    }
+  )
+}>1 ->server
+
+"HTTP fixture listening on http://{{server.local.address}}:{{server.local.port}}"
+  !console:print
+
+server !completion !

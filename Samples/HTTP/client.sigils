@@ -1,4 +1,4 @@
-// Start the local fixture with: python3 Samples/HTTP/server.py
+// Start the local fixture with: bin/sigils Samples/HTTP/server.sigils
 &:http
 &:console
 

@@ -459,6 +459,78 @@ import Testing
     #expect(output.contains("(empty)"))
 }
 
+@Test func replStackCommandsToggleVisibilityAndWidth() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = scriptArguments(
+        command: "stty rows 12 cols 140; \(executable) repl --hide-stack --stack-width small"
+    )
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("""
+    1
+    /stack-width
+    /stack-width large
+    /show-stack off
+    2
+    \u{4}
+    """.replacingOccurrences(of: "\n", with: "\r").utf8))
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("Stack width 24."))
+    #expect(output.contains("Stack width 48; sidebar on."))
+    #expect(output.contains("Stack sidebar off."))
+    #expect(output.contains("stack: [1]"))
+    #expect(output.contains("stack: [1, 2]"))
+}
+
+@Test func terminalREPLWaitsForMultilineStringNewline() throws {
+    let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = scriptArguments(
+        command: "stty rows 12 cols 120; \(executable) repl --hide-stack"
+    )
+    let standardInput = Pipe()
+    let standardOutput = Pipe()
+    process.standardInput = standardInput
+    process.standardOutput = standardOutput
+    process.standardError = Pipe()
+    try process.run()
+
+    usleep(500_000)
+    try standardInput.fileHandleForWriting.write(contentsOf: Data("""
+    \"\"\"
+    hello
+    \"\"\"
+    \u{4}
+    """.replacingOccurrences(of: "\n", with: "\r").utf8))
+    standardInput.fileHandleForWriting.closeFile()
+    process.waitUntilExit()
+
+    let output = String(
+        decoding: standardOutput.fileHandleForReading.readDataToEndOfFile(),
+        as: UTF8.self
+    )
+    #expect(process.terminationStatus == 0)
+    #expect(output.contains("... "))
+    #expect(output.contains("stack: [\"hello\"]"))
+    #expect(!output.contains("A multiline string opener requires a newline"))
+}
+
 @Test func wideSidebarUsesStudioValueColorsOnColorTerminals() throws {
     let executable = try repositoryRoot().appendingPathComponent("bin/sigils").path
     let process = Process()

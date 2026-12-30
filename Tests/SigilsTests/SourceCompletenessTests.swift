@@ -19,6 +19,11 @@ import Sigils
 }
 
 @Test func sourceCompletenessTreatsOrdinaryAndMultilineStringsDifferently() {
+    guard case .incomplete(let newline) = SourceCompletenessChecker.classify("\"\"\"") else {
+        Issue.record("Expected multiline opener to await its newline")
+        return
+    }
+    #expect(newline == "newline")
     guard case .invalid = SourceCompletenessChecker.classify("\"hello") else {
         Issue.record("Expected ordinary string to be invalid")
         return

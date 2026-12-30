@@ -8,24 +8,62 @@ struct REPLTerminalSize: Equatable {
 
 final class REPLStackSidebar {
     static let minimumColumns = 100
-    static let width = 32
+    static let defaultWidth = 32
+    static let minimumWidth = 20
+    static let maximumWidth = 80
+    private(set) var width = defaultWidth
+    private(set) var enabled = true
 
     private let terminal: REPLTerminal
     private var previousHeight: Int?
     private var colorsEnabled: Bool { terminal.supportsColor() }
 
-    init(terminal: REPLTerminal) {
+    init(terminal: REPLTerminal, enabled: Bool = true, width: Int = defaultWidth) {
         self.terminal = terminal
+        self.enabled = enabled
+        self.width = width
     }
 
     var isVisible: Bool {
         guard let size = terminal.size() else { return false }
-        return size.columns >= Self.minimumColumns && size.rows >= 4
+        return enabled && size.columns >= Self.minimumColumns && size.rows >= 4
+    }
+
+    @discardableResult
+    func setEnabled(_ value: Bool) -> Bool {
+        clear()
+        enabled = value
+        return enabled
+    }
+
+    @discardableResult
+    func toggleEnabled() -> Bool {
+        setEnabled(!enabled)
+    }
+
+    func setWidth(_ value: Int) throws -> Int {
+        guard (Self.minimumWidth...Self.maximumWidth).contains(value) else {
+            throw SidebarWidthError(
+                description: "Stack width must be between \(Self.minimumWidth) and \(Self.maximumWidth)"
+            )
+        }
+        clear()
+        width = value
+        return width
+    }
+
+    static func width(from text: String) -> Int? {
+        switch text.lowercased() {
+        case "small": 24
+        case "medium": defaultWidth
+        case "large": 48
+        default: Int(text)
+        }
     }
 
     func render(_ stack: [Value]) {
-        guard let size = terminal.size(),
-              size.columns >= Self.minimumColumns,
+        guard enabled, let size = terminal.size(),
+              size.columns >= Self.minimumColumns + max(0, width - Self.defaultWidth),
               size.rows >= 4 else {
             clear()
             return
@@ -41,16 +79,16 @@ final class REPLStackSidebar {
             writeOutput("\u{1B}8")
             positionRelativeToCursor(
                 rowOffset: row - panelHeight + 1,
-                column: size.columns - Self.width + 1
+                column: size.columns - width + 1
             )
-            writeOutput(String(repeating: " ", count: Self.width))
+            writeOutput(String(repeating: " ", count: width))
             writeOutput("\u{1B}8")
             positionRelativeToCursor(
                 rowOffset: row - panelHeight + 1,
-                column: size.columns - Self.width + 1
+                column: size.columns - width + 1
             )
             writeOutput(rows.indices.contains(row) ? rows[row] : " " + String(
-                repeating: " ", count: Self.width - 2
+                repeating: " ", count: width - 2
             ))
         }
         writeOutput("\u{1B}8")
@@ -59,7 +97,7 @@ final class REPLStackSidebar {
     func clear() {
         guard let previousHeight,
               let size = terminal.size(),
-              size.columns >= Self.width else {
+              size.columns >= width else {
             previousHeight = nil
             return
         }
@@ -69,9 +107,9 @@ final class REPLStackSidebar {
             writeOutput("\u{1B}8")
             positionRelativeToCursor(
                 rowOffset: rowOffset - previousHeight,
-                column: max(1, size.columns - Self.width + 1)
+                column: max(1, size.columns - width + 1)
             )
-            writeOutput(String(repeating: " ", count: Self.width))
+            writeOutput(String(repeating: " ", count: width))
         }
         writeOutput("\u{1B}8")
     }
@@ -102,12 +140,13 @@ final class REPLStackSidebar {
         let indexText = String(index)
         let kind = REPLStackDisplay.runtimeType(of: value)
         let typeText = truncated(kind, to: 9)
-        let valueText = truncated(displayText(for: value), to: 16)
+        let valueWidth = max(8, width - 16)
+        let valueText = truncated(displayText(for: value), to: valueWidth)
         let prefix = " \(indexText.padding(toLength: 2, withPad: " ", startingAt: 0)) "
         let plain = prefix
             + typeText.padding(toLength: 9, withPad: " ", startingAt: 0)
             + " " + valueText
-        let remainder = max(0, Self.width - 2 - Array(plain).count)
+        let remainder = max(0, width - 2 - Array(plain).count)
         return "|" + prefix
             + REPLStackDisplay.style(
                 typeText.padding(toLength: 9, withPad: " ", startingAt: 0),
@@ -122,9 +161,13 @@ final class REPLStackSidebar {
     }
 
     private func panelRow(_ content: String) -> String {
-        "|" + truncated(content, to: Self.width - 2).padding(
-            toLength: Self.width - 2, withPad: " ", startingAt: 0
+        "|" + truncated(content, to: width - 2).padding(
+            toLength: width - 2, withPad: " ", startingAt: 0
         ) + "|"
+    }
+
+    struct SidebarWidthError: Error, CustomStringConvertible {
+        let description: String
     }
 
     private func displayText(for value: Value) -> String {

@@ -153,12 +153,12 @@ code: |
 output:
 stack: [5]
 ---
-name: undefined left-hand variables remain lookup errors
+name: undefined left-hand variables receive attached defaults
 confidence: high
 code: |
   99 missing~0
-error: undefined-variable
-stack: [99]
+output:
+stack: [99, 0]
 ---
 name: a failing fallback lookup preserves the null and caller prefix
 confidence: high

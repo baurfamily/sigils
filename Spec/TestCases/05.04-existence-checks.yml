@@ -1,0 +1,192 @@
+# ?reference is a boolean existence query. It differs from coercion: a bound
+# null or false value still exists. Missing references and fields are .false,
+# not recoverable undefined-variable/undefined-field errors.
+#
+# ?object.field queries strict dot fields without moving the source binding.
+# object^?key queries a computed record key using ordinary record lookup keys.
+# A direct stack receiver is consumed by ^? exactly as it is by ^@; a bound
+# receiver remains bound.
+#
+# A missing binding on the left side of ~ is safely absent and receives its
+# attached default. Existing null remains the existing ~ case, while present
+# non-null falsey values are preserved.
+---
+name: binding existence distinguishes absent null and false values
+confidence: high
+code: |
+  ?missing
+  .null ->nullable
+  .false ->disabled
+  ?nullable
+  ?disabled
+output:
+stack: [false, true, true]
+---
+name: existence checks preserve stored bindings
+confidence: high
+code: |
+  42 ->answer
+  ?answer
+  answer
+output:
+stack: [true, 42]
+---
+name: existence checks support scoped binding references
+confidence: high
+code: |
+  10 ->outer
+  {:probe<0
+    20 ->outer
+    ?::outer
+    ?:outer
+    ?outer
+  }>3
+  !probe
+output:
+stack: [true, true, true]
+---
+name: missing scoped bindings return false
+confidence: high
+code: |
+  ?::missing
+  ?:missing
+output:
+stack: [false, false]
+---
+name: dot field existence does not move the source binding
+confidence: high
+code: |
+  #(name: "Ada") ->person
+  ?person.name
+  person
+output:
+stack: [true, {record: {name: "Ada"}}]
+---
+name: dot field existence distinguishes missing and present null
+confidence: high
+code: |
+  #(age: .null) ->person
+  ?person.age
+  ?person.name
+output:
+stack: [true, false]
+---
+name: dot field existence safely handles a missing root
+confidence: high
+code: |
+  ?missing.name
+output:
+stack: [false]
+---
+name: nested dot field existence returns false at a missing segment
+confidence: high
+code: |
+  #(profile: #(name: "Ada")) ->person
+  ?person.profile.name
+  ?person.profile.age
+  ?person.address.city
+output:
+stack: [true, false, false]
+---
+name: computed record key existence distinguishes missing and present null
+confidence: high
+code: |
+  #("age": .null, "active": .false) ->person
+  person^?"age"
+  person^?"active"
+  person^?"name"
+output:
+stack: [true, true, false]
+---
+name: computed existence accepts dynamic record keys
+confidence: high
+code: |
+  "name" ->key
+  #(name: "Ada") ->person
+  person^?key
+output:
+stack: [true]
+---
+name: computed existence consumes a direct stack receiver
+confidence: high
+code: |
+  #("name": "Ada")^?"name"
+  #("name": "Ada")^?"age"
+output:
+stack: [true, false]
+---
+name: computed existence supports arbitrary record keys
+confidence: high
+code: |
+  (1, 2) ->key
+  #((1, 2): "point") ->locations
+  locations^?key
+output:
+stack: [true]
+---
+name: computed existence requires a record-like source
+confidence: high
+code: |
+  "text"^?"length"
+error: type-error
+stack: ["text"]
+---
+name: dot existence requires record-like values
+confidence: high
+code: |
+  "text" ->value
+  ?value.length
+error: type-error
+stack: []
+---
+name: missing binding receives an attached default
+confidence: high
+code: |
+  missing~"fallback"
+output:
+stack: ["fallback"]
+---
+name: missing binding defaults work inside bracketed expressions
+confidence: high
+code: |
+  [missing~42]
+output:
+stack: [42]
+---
+name: present falsey bindings remain present through defaults
+confidence: high
+code: |
+  .false ->flag
+  "" ->text
+  0 ->number
+  flag~.true
+  text~"fallback"
+  number~42
+output:
+stack: [false, "", 0]
+---
+name: present null still receives an attached default
+confidence: high
+code: |
+  .null ->value
+  value~42
+output:
+stack: [42]
+---
+name: missing scoped binding receives an attached default
+confidence: high
+code: |
+  {:probe<0
+    ::missing~"root"
+    :missing~"parent"
+  }>2
+  !probe
+output:
+stack: ["root", "parent"]
+---
+name: missing binding without a default remains undefined
+confidence: high
+code: |
+  missing
+error: undefined-variable
+stack: []

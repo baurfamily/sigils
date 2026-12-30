@@ -1,0 +1,112 @@
+# (?! condition branch ...) is the inverse selection form of (? ...). The first
+# branch runs when the boolean condition is false. A one-branch unless leaves
+# caller state unchanged when the condition is true. Conditions and selected
+# branches otherwise follow ordinary conditional flow-control rules.
+---
+name: unless runs its first branch only for a false condition
+confidence: high
+code: |
+  99
+  !(?! .false { "unless" !print 1 } { !missing })
+output: "unless"
+stack: [99, 1]
+---
+name: unless runs the second branch for a true condition
+confidence: high
+code: |
+  99
+  !(?! .true { !missing } { "else" !print 2 })
+output: "else"
+stack: [99, 2]
+---
+name: false condition without else invokes the unless branch
+confidence: high
+code: |
+  99
+  !(?! .false { 1 })
+output:
+stack: [99, 1]
+---
+name: true condition without else leaves caller state unchanged
+confidence: high
+code: |
+  99
+  !(?! .true { !missing })
+output:
+stack: [99]
+---
+name: unless uses existence queries without resolving missing values
+confidence: high
+code: |
+  ?age
+  !(?! ?age { "some" } { age })
+output:
+stack: [false, "some"]
+---
+name: unless selected closure remains invocable later
+confidence: high
+code: |
+  (?! .false { "selected" !print 7 } { !missing }) ->saved
+  !saved
+output: "selected"
+stack: [7]
+---
+name: unless supports unbraced caller-scope gates
+confidence: high
+code: |
+  0 ->value
+  (?! .false 1 ->value)
+  value
+output:
+stack: [1]
+---
+name: unless condition result does not leak onto the caller stack
+confidence: high
+code: |
+  .false ->condition
+  99
+  !(?! condition { 1 })
+output:
+stack: [99, 1]
+---
+name: unless rejects nonboolean conditions without running a branch
+confidence: high
+code: |
+  99
+  !(?! 1 { "not run" !print })
+error: type-error
+output:
+stack: [99]
+---
+name: unless propagates missing condition errors
+confidence: high
+code: |
+  99
+  !(?! missing { 1 } { 2 })
+error: undefined-variable
+stack: [99]
+---
+name: unless chains select the first false condition
+confidence: high
+code: |
+  10 ->value
+  !(?!
+    [value < 0] { 1 }
+    [value == 10] { !missing }
+    [value > 0] { 3 }
+    { "default" }
+  )
+output:
+stack: [1]
+---
+name: unless chains run the default when every condition is true
+confidence: high
+code: |
+  99
+  !(?!
+    .true { !missing }
+    .true { !missing }
+    { "default" }
+  )
+output:
+stack: [99, "default"]

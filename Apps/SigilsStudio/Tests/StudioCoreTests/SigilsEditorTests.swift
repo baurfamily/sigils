@@ -50,6 +50,14 @@ import Testing
     #expect(!tokens.contains { $0.kind == .comment && $0.text.contains("reports") })
 }
 
+@Test func tokenizerRecognizesExistenceAndUnlessOperators() {
+    let tokens = lexemes(in: "?person.age person^?\"age\" (?! ?ready !{ 1 })")
+
+    #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "?" })
+    #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "^" })
+    #expect(tokens.contains { $0.kind == .structuralOperator && $0.text == "(?!" })
+}
+
 @Test func tokenizerTreatsFenceContentsAsEmbeddedText() {
     let source = """
     ```html

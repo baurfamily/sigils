@@ -48,7 +48,10 @@ public enum SourceCompletenessChecker {
             if startsWithTripleQuote(characters, at: cursor) {
                 let opening = cursor
                 cursor += 3
-                guard cursor < characters.count, characters[cursor].isNewline else {
+                if cursor == characters.count {
+                    return .incomplete(expected: "newline")
+                }
+                guard characters[cursor].isNewline else {
                     return .invalid(error(
                         "A multiline string opener requires a newline",
                         at: locations[opening]

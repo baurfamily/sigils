@@ -31,6 +31,7 @@ change meaning when separated or combined.
 | `?|` | `99 | ?|` | ask whether the current top is immediately at a boundary |
 | `#()` | `#(name: "Ada")` | construct an anonymous record |
 | `#<()` | `#<(name:string)` | construct a reusable record shape |
+| `{.` | `{.Method<(.get, .post)}` | define a named enum type |
 | `...` in `#` literals | `#(...base, name: "Ada")` | compose record or shape fields left to right |
 | `{#` | `{#Pet<#(name:string); }` | define a named struct contract |
 | `Type#` | `Pet#(name: "Ada")` | construct a struct from a record |
@@ -48,7 +49,8 @@ change meaning when separated or combined.
 | `::` | `::x` | lexical root |
 | `&` | `&:math` | import a rune/module |
 | `=>` | `&:math =>m` | alias the imported module binding |
-| `.` | `.true`, `.null`, `record.name` | literal-value name or strict record field access |
+| `.` | `.get`, `.true`, `record.name` | symbol or builtin case; strict field access after a value |
+| `.(...)` | `.(input)` | construct a symbol from a string expression |
 | `.self` | `.self.name` | current receiver in a struct seed or method |
 | `.type` | `.type#(name: "Ada")` | declaring struct type in a seed or method |
 | `~` | `.null ~5`, `.null ~fallback` | lazy default; invoke one callable result |

@@ -20,6 +20,7 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
     case resource
     case capability(LanguageCapability)
     case structure(StructDefinition)
+    case enumeration(EnumDefinition)
 
     public static let primitiveBindings: [String: Value] = [
         "string": .type(.string),
@@ -27,6 +28,8 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         "boolean": .type(.boolean),
         "resource": .type(.resource),
         "readable": .type(.capability(.readable)),
+        "Boolean": .type(.enumeration(.boolean)),
+        "NullValue": .type(.enumeration(.null)),
     ]
 
     func accepts(_ value: Value) -> Bool {
@@ -45,7 +48,33 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
             return expected == actual.definition
         case (.structure, .record):
             return true
+        case (.enumeration(let expected), .enumeration(let actual)):
+            return expected == actual.definition
+        case (.enumeration(let expected), .symbol(let name)):
+            return expected.cases.contains(name)
+        case (.enumeration(let expected), .boolean):
+            return expected.builtin == .boolean
+        case (.enumeration(let expected), .null):
+            return expected.builtin == .null
         default: return false
+        }
+    }
+
+    func prepare(_ value: Value) -> Value? {
+        guard case .enumeration(let definition) = self else {
+            return accepts(value) ? value : nil
+        }
+        switch value {
+        case .enumeration(let enumeration) where enumeration.definition == definition:
+            return value
+        case .symbol(let name) where definition.cases.contains(name):
+            return definition.value(named: name)
+        case .boolean where definition.builtin == .boolean:
+            return value
+        case .null where definition.builtin == .null:
+            return value
+        default:
+            return nil
         }
     }
 
@@ -58,8 +87,66 @@ public enum LanguageType: Hashable, Sendable, CustomStringConvertible {
         case .resource: return "resource"
         case .capability(let capability): return capability.name
         case .structure(let definition): return definition.name
+        case .enumeration(let definition): return definition.name
         }
     }
+}
+
+public enum BuiltinEnum: Hashable, Sendable {
+    case boolean
+    case null
+}
+
+public struct EnumDefinition: Hashable, Sendable {
+    internal let identity: UUID
+    public let name: String
+    public let cases: [String]
+    internal let builtin: BuiltinEnum?
+
+    internal static let boolean = EnumDefinition(
+        identity: UUID(uuidString: "A20CB1F8-6C2E-4213-9CB5-E7F1C8D6BBA1")!,
+        name: "Boolean", cases: ["false", "true"], builtin: .boolean
+    )
+    internal static let null = EnumDefinition(
+        identity: UUID(uuidString: "10E0E6F3-E7D6-4F86-9D2A-7D00DCC52AD5")!,
+        name: "NullValue", cases: ["null"], builtin: .null
+    )
+
+    internal init(
+        identity: UUID = UUID(), name: String, cases: [String], builtin: BuiltinEnum? = nil
+    ) {
+        self.identity = identity
+        self.name = name
+        self.cases = cases
+        self.builtin = builtin
+    }
+
+    public static func == (lhs: EnumDefinition, rhs: EnumDefinition) -> Bool {
+        lhs.identity == rhs.identity
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(identity)
+    }
+
+    func value(named caseName: String) -> Value? {
+        guard cases.contains(caseName) else { return nil }
+        switch builtin {
+        case .boolean:
+            return .boolean(caseName == "true")
+        case .null:
+            return .null
+        case nil:
+            return .enumeration(EnumValue(definition: self, caseName: caseName))
+        }
+    }
+}
+
+public struct EnumValue: Hashable, Sendable {
+    internal let definition: EnumDefinition
+    public let caseName: String
+
+    public var typeName: String { definition.name }
 }
 
 public struct ShapeValue: Hashable, Sendable {

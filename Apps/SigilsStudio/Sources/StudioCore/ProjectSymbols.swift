@@ -171,6 +171,7 @@ public enum ProjectSymbolIndex {
             var isExported = false
             var opensFunction = false
             var opensStruct = false
+            var opensEnum = false
             let isTopLevel = !braceContexts.contains {
                 if case .function = $0 { return true }
                 return $0 == .struct
@@ -260,6 +261,16 @@ public enum ProjectSymbolIndex {
                 }
             } else if characters[cursor] == "{",
                       cursor + 1 < characters.count,
+                      characters[cursor + 1] == "." {
+                kind = .enum
+                opensEnum = true
+                nameStart = cursor + 2
+                if nameStart < characters.count, characters[nameStart] == ":" {
+                    isExported = true
+                    nameStart += 1
+                }
+            } else if characters[cursor] == "{",
+                      cursor + 1 < characters.count,
                       characters[cursor + 1] == "$" {
                 kind = .error
                 nameStart = cursor + 2
@@ -309,6 +320,8 @@ public enum ProjectSymbolIndex {
                 braceContexts.append(.function(symbols.count - 1))
             } else if opensStruct {
                 braceContexts.append(.struct)
+            } else if opensEnum {
+                braceContexts.append(.other)
             } else if characters[cursor] == "{" {
                 braceContexts.append(.other)
             }

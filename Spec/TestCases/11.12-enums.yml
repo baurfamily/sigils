@@ -112,6 +112,72 @@ stack:
   - {"enum:RequestMethod": "get"}
   - {"enum:RequestMethod": "post"}
 ---
+name: a symbol can be explicitly coerced to an enum
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .maybe !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion preserves a same-type case
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  TriBoolean.maybe !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion rejects a symbol outside its case set
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .always !TriBoolean
+error: type-error
+stack:
+  - {symbol: "always"}
+---
+name: enum coercion does not implicitly convert a string
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  "maybe" !TriBoolean
+error: type-error
+stack:
+  - "maybe"
+---
+name: enum coercion accepts explicitly constructed symbols
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .("maybe") !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion rejects a case from another enum
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  {.Decision<(.maybe)}
+  Decision.maybe !TriBoolean
+error: type-error
+stack:
+  - {"enum:Decision": "maybe"}
+---
+name: a symbol matches same-named cases from either enum in typed comparisons
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  {.Decision<(.maybe)}
+  [.maybe == Decision.maybe]
+  [.maybe == TriBoolean.maybe]
+  [Decision.maybe == TriBoolean.maybe]
+output: ""
+stack: [true, true, false]
+---
 name: symbols with the same name compare equally
 confidence: low
 code: |

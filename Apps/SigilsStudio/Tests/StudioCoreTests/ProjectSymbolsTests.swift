@@ -7,6 +7,7 @@ import Testing
     let symbols = ProjectSymbolIndex.scan(
         """
         {:double<1 2 * }>1
+        {.:RequestMethod<(.get, .post)}
         {#Account<#(name:string);
           {:describe name !print}
         }
@@ -18,6 +19,7 @@ import Testing
     )
     #expect(symbols.contains { $0.name == "math" && $0.kind == .module })
     #expect(symbols.contains { $0.name == "double" && $0.kind == .function })
+    #expect(symbols.contains { $0.name == "RequestMethod" && $0.kind == .enum && $0.isExported })
     #expect(symbols.contains { $0.name == "Account" && $0.kind == .struct })
     #expect(symbols.contains { $0.name == "describe" && $0.kind == .method })
     #expect(symbols.contains { $0.name == "amount" && $0.kind == .variable })

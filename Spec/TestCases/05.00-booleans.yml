@@ -29,12 +29,14 @@ code: |
 output:
 stack: [99, null]
 ---
-name: unknown dot value has valid syntax but fails name lookup
+name: unknown dot value creates an untyped symbol
 confidence: high
 code: |
   99 .maybe
-error: name-lookup-error
-stack: [99]
+output:
+stack:
+  - 99
+  - {symbol: "maybe"}
 ---
 name: explicit numeric coercion distinguishes zero and nonzero values
 confidence: high

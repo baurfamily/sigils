@@ -562,6 +562,14 @@ public enum SpecRunner {
                 }
             case (.structure(let name, let expected), .structure(let instance)):
                 return name == instance.name && ExpectedValue.record(expected).matches(.record(instance.fields))
+            case (.symbol(let name), .symbol(let actual)):
+                return name == actual
+            case (.enumeration(let type, let caseName), .enumeration(let actual)):
+                return type == actual.typeName && caseName == actual.caseName
+            case (.enumeration("Boolean", "true"), .boolean(true)),
+                 (.enumeration("Boolean", "false"), .boolean(false)),
+                 (.enumeration("NullValue", "null"), .null):
+                return true
             case (.fileHandle(let location, let mode, let closed), .fileHandle(let handle)):
                 return location == handle.location.uri && mode == handle.specMode && closed == handle.closed
             case (.resource(let location), .resource(let resource)):

@@ -375,6 +375,13 @@ internal enum SessionSnapshotCodec {
             switch value {
             case .number(let number): return ["type": "number", "value": number]
             case .string(let text): return ["type": "string", "value": text]
+            case .symbol(let name): return ["type": "symbol", "value": name]
+            case .enumeration(let value):
+                return [
+                    "type": "enumeration",
+                    "definition": encodeEnumDefinition(value.definition),
+                    "case": value.caseName,
+                ]
             case .bytes(let bytes):
                 return ["type": "bytes", "value": bytes.data.base64EncodedString()]
             case .boolean(let boolean): return ["type": "boolean", "value": boolean]
@@ -578,7 +585,23 @@ internal enum SessionSnapshotCodec {
                 let id = definition.identity.uuidString
                 structValues[id] = definition
                 return ["name": "structure", "id": id]
+            case .enumeration(let definition):
+                return ["name": "enumeration", "definition": encodeEnumDefinition(definition)]
             }
+        }
+
+        private func encodeEnumDefinition(_ definition: EnumDefinition) -> [String: Any] {
+            [
+                "id": definition.identity.uuidString,
+                "name": definition.name,
+                "cases": definition.cases,
+                "builtin": definition.builtin.map {
+                    switch $0 {
+                    case .boolean: "boolean"
+                    case .null: "null"
+                    }
+                } as Any? ?? NSNull(),
+            ]
         }
 
         private func encodeFunctionInputs(
@@ -687,6 +710,16 @@ internal enum SessionSnapshotCodec {
             case "string":
                 guard let value = object["value"] as? String else { break }
                 return .string(value)
+            case "symbol":
+                guard let value = object["value"] as? String else { break }
+                return .symbol(value)
+            case "enumeration":
+                guard let definitionObject = object["definition"] as? [String: Any],
+                      let caseName = object["case"] as? String,
+                      let value = try decodeEnumDefinition(definitionObject).value(named: caseName) else {
+                    break
+                }
+                return value
             case "bytes":
                 guard let encoded = object["value"] as? String,
                       let data = Data(base64Encoded: encoded) else { break }
@@ -1069,9 +1102,42 @@ internal enum SessionSnapshotCodec {
             case "structure":
                 guard let id = object["id"] as? String else { break }
                 return .structure(try decodeStruct(id))
+            case "enumeration":
+                guard let definition = object["definition"] as? [String: Any] else { break }
+                return .enumeration(try decodeEnumDefinition(definition))
             default: break
             }
             throw SessionSnapshotError.invalidSnapshot("Session language type is invalid")
+        }
+
+        private func decodeEnumDefinition(_ object: [String: Any]) throws -> EnumDefinition {
+            guard let idText = object["id"] as? String,
+                  let identity = UUID(uuidString: idText),
+                  let name = object["name"] as? String,
+                  let cases = object["cases"] as? [String] else {
+                throw SessionSnapshotError.invalidSnapshot("Session enum definition is invalid")
+            }
+            let builtin: BuiltinEnum?
+            switch object["builtin"] {
+            case is NSNull, nil:
+                builtin = nil
+            case let raw as String:
+                switch raw {
+                case "boolean": builtin = .boolean
+                case "null": builtin = .null
+                default:
+                    throw SessionSnapshotError.invalidSnapshot(
+                        "Session builtin enum kind is invalid"
+                    )
+                }
+            default:
+                throw SessionSnapshotError.invalidSnapshot(
+                    "Session builtin enum kind is invalid"
+                )
+            }
+            return EnumDefinition(
+                identity: identity, name: name, cases: cases, builtin: builtin
+            )
         }
 
         private func decodeOptionalLanguageType(_ object: Any?) throws -> LanguageType? {

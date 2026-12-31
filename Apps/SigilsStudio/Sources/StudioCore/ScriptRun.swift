@@ -181,6 +181,12 @@ public struct ScriptRun: Sendable {
             case .boolean:
                 kind = "boolean"
                 text = value.description
+            case .symbol:
+                kind = "symbol"
+                text = value.description
+            case .enumeration(let enumeration):
+                kind = enumeration.typeName
+                text = value.description
             case .array:
                 kind = "array"
                 text = value.description
@@ -337,6 +343,8 @@ public struct ScriptRun: Sendable {
         case .function: ("function", value.description)
         case .module: ("module", value.description)
         case .boolean: ("boolean", value.description)
+        case .symbol: ("symbol", value.description)
+        case .enumeration(let enumeration): (enumeration.typeName, value.description)
         case .array: ("array", value.description)
         case .tuple: ("tuple", value.description)
         case .record: ("record", value.description)

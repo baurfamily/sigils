@@ -39,6 +39,8 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
     case function(FunctionValue)
     case module(ModuleValue)
     case boolean(Bool)
+    case symbol(String)
+    case enumeration(EnumValue)
     case array([Value])
     case tuple([Value])
     case record(RecordValue)
@@ -81,6 +83,10 @@ public enum Value: Hashable, Sendable, CustomStringConvertible {
             return module.description
         case .boolean(let boolean):
             return boolean ? ".true" : ".false"
+        case .symbol(let name):
+            return "." + name
+        case .enumeration(let value):
+            return value.definition.name + "." + value.caseName
         case .array(let elements):
             return "[" + elements.map { element in
                 if case .string(let text) = element { return String(reflecting: text) }
@@ -156,6 +162,7 @@ public enum ErrorCode: String, Sendable {
     case argumentError = "argument-error"
     case ambiguousCall = "ambiguous-call"
     case dispatchMatchError = "dispatch-match-error"
+    case declarationError = "declaration-error"
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
@@ -1295,6 +1302,13 @@ fileprivate struct Parser: Sendable {
         case "`":
             stack.append(try fencedLiteral())
         case ".":
+            if position + 1 < characters.count,
+               (characters[position + 1] == "("
+                    || characterStartsWithQuote(characters[position + 1])) {
+                let expression = try symbolExpression(depth: 0)
+                stack.append(try evaluateExpression(expression))
+                return
+            }
             let start = position
             let name = try dotName()
             let value = try dotValue(name)
@@ -1325,6 +1339,15 @@ fileprivate struct Parser: Sendable {
             if position + 1 < characters.count, characters[position + 1] == "$" {
                 let definition = try errorDefinition()
                 try bind(.errorType(definition), named: definition.name, in: scopeID)
+                return
+            }
+            if position + 1 < characters.count, characters[position + 1] == "." {
+                let result = try enumDefinition()
+                let value = Value.type(.enumeration(result.definition))
+                try bind(value, named: result.definition.name, in: scopeID)
+                if result.exported {
+                    exportValue(value, named: result.definition.name)
+                }
                 return
             }
             if position + 1 < characters.count, characters[position + 1] == "#" {
@@ -1618,6 +1641,9 @@ fileprivate struct Parser: Sendable {
             return outputs
         }
         if try taskConstructorCall(segmentInput: segmentInput) {
+            return .fixed(1)
+        }
+        if try enumCall(segmentInput: segmentInput) {
             return .fixed(1)
         }
         if try shapeCall(segmentInput: segmentInput, output: &output) {
@@ -3828,7 +3854,7 @@ fileprivate struct Parser: Sendable {
             return try jsonObject(from: .record(structure.fields))
         case .tuple(let values):
             return try values.map(jsonObject)
-        case .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
+        case .symbol, .enumeration, .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
              .errorType, .structType, .error, .resource, .fileHandle, .stdioHandle,
              .task, .timer, .taskState, .tcpListener, .tcpStream, .httpRequest,
              .boundary:
@@ -3845,7 +3871,7 @@ fileprivate struct Parser: Sendable {
         case .structType(let definition): return definition.fields.count
         case .string(let string): return string.count
         case .bytes(let bytes): return bytes.data.count
-        case .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .fenceTemplate, .errorType,
+        case .symbol, .enumeration, .number, .boolean, .null, .function, .error, .boundary, .module, .regex, .type, .shape, .fenceTemplate, .errorType,
              .resource, .fileHandle, .stdioHandle, .task, .timer, .taskState,
              .httpRequest, .tcpListener, .tcpStream:
             throw error("Count requires a string or composite value", code: .typeError)
@@ -4226,6 +4252,9 @@ fileprivate struct Parser: Sendable {
             if case .structType(let definition) = value {
                 return (first, .structure(definition))
             }
+            if case .type(let type) = value {
+                return (first, type)
+            }
             return (first, nil)
         }
 
@@ -4236,6 +4265,9 @@ fileprivate struct Parser: Sendable {
         if let value = candidates.first {
             if case .structType(let definition) = value {
                 return (first, .structure(definition))
+            }
+            if case .type(let type) = value {
+                return (first, type)
             }
             throw error("\(first) is not a type", code: .typeError)
         }
@@ -4888,6 +4920,32 @@ fileprivate struct Parser: Sendable {
         return identifier()
     }
 
+    mutating func symbolExpression(depth: Int) throws(LanguageError) -> ParsedExpression {
+        guard depth < 128 else { throw error("Symbol expression nesting exceeds 128 levels") }
+        let start = position
+        position += 1
+        let source: ParsedExpression
+        if position < characters.count, characterStartsWithQuote(characters[position]) {
+            let literalStart = position
+            source = .literal(try scalar(), literalStart)
+        } else if position < characters.count, characters[position] == "(" {
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A symbol constructor requires one string expression")
+            }
+            source = try expressionOperand(depth: depth + 1)
+            skipWhitespace()
+            guard position < characters.count, characters[position] == ")" else {
+                throw error("A symbol constructor requires one string expression")
+            }
+            position += 1
+        } else {
+            throw error("Attach a symbol name or string expression to the dot")
+        }
+        return .symbol(source, start)
+    }
+
     func dotValue(_ name: String) throws(LanguageError) -> Value {
         switch name {
         case "true": return .boolean(true)
@@ -4916,11 +4974,26 @@ fileprivate struct Parser: Sendable {
             case .seed(let definition, _): return .structType(definition)
             case nil: throw error(".type requires a struct context", code: .invalidContext)
             }
-        default: throw error("Unknown value .\(name)", code: .nameLookupError)
+        default: return .symbol(name)
+        }
+    }
+
+    func symbolValue(named name: String) -> Value {
+        switch name {
+        case "true": return .boolean(true)
+        case "false": return .boolean(false)
+        case "null": return .null
+        default: return .symbol(name)
         }
     }
 
     func fieldValue(_ source: Value, name: String) throws(LanguageError) -> Value {
+        if case .type(.enumeration(let definition)) = source {
+            guard let value = definition.value(named: name) else {
+                throw error("Unknown \(definition.name) case .\(name)", code: .typeError)
+            }
+            return value
+        }
         if case .error(let failure) = source {
             switch name {
             case "type":
@@ -5002,8 +5075,14 @@ fileprivate struct Parser: Sendable {
         } else {
             resolved = source
         }
-        let value = try fieldValue(resolved, name: name)
-        _ = stack.removeLast()
+        let value: Value
+        if case .type(.enumeration) = resolved {
+            _ = stack.removeLast()
+            value = try fieldValue(resolved, name: name)
+        } else {
+            value = try fieldValue(resolved, name: name)
+            _ = stack.removeLast()
+        }
         stack.append(value)
     }
 
@@ -5193,7 +5272,23 @@ fileprivate struct Parser: Sendable {
                 return .boolean(operation == .notEqual)
             case (.structure(let lhs), .structure(let rhs)) where lhs.definition != rhs.definition:
                 throw error("Equality between different struct types is not supported yet", code: .typeError)
-            case (.number, .number), (.string, .string), (.bytes, .bytes),
+            case (.enumeration(let lhs), .enumeration(let rhs)):
+                guard lhs.definition == rhs.definition else {
+                    return .boolean(operation == .notEqual)
+                }
+                return .boolean(operation == .equal ? lhs.caseName == rhs.caseName
+                                : lhs.caseName != rhs.caseName)
+            case (.enumeration(let enumeration), .symbol(let name)),
+                 (.symbol(let name), .enumeration(let enumeration)):
+                guard let prepared = enumeration.definition.value(named: name),
+                      prepared == (left == .symbol(name) ? .enumeration(enumeration) : left) else {
+                    throw error(
+                        "Symbol .\(name) is not a case of \(enumeration.definition.name)",
+                        code: .typeError
+                    )
+                }
+                return .boolean(operation == .equal)
+            case (.number, .number), (.string, .string), (.bytes, .bytes), (.symbol, .symbol),
                  (.boolean, .boolean),
                  (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle),
                  (.taskState, .taskState):
@@ -5235,6 +5330,12 @@ fileprivate struct Parser: Sendable {
     func booleanValue(_ value: Value) throws(LanguageError) -> Value {
         switch value {
         case .boolean: return value
+        case .enumeration: return .boolean(true)
+        case .symbol(let name):
+            guard ["true", "false"].contains(name) else {
+                throw error("Symbol .\(name) cannot be coerced to Boolean", code: .typeError)
+            }
+            return .boolean(name == "true")
         case .number(let number): return .boolean(number != 0)
         case .string(let string): return .boolean(!string.isEmpty)
         case .bytes(let bytes): return .boolean(!bytes.data.isEmpty)
@@ -5317,12 +5418,20 @@ fileprivate struct Parser: Sendable {
                 start
             )
         } else if characters[position] == "." {
-            let name = try dotName()
-            let type = ParsedExpression.dot(name, start)
-            if name == "type", position < characters.count, characters[position] == "#" {
-                expression = .structConstruction(type, try structInputExpression(depth: depth + 1), start)
+            if position + 1 < characters.count,
+               (characters[position + 1] == "("
+                    || characterStartsWithQuote(characters[position + 1])) {
+                expression = try symbolExpression(depth: depth + 1)
             } else {
-                expression = type
+                let name = try dotName()
+                let type = ParsedExpression.dot(name, start)
+                if name == "type", position < characters.count, characters[position] == "#" {
+                    expression = .structConstruction(
+                        type, try structInputExpression(depth: depth + 1), start
+                    )
+                } else {
+                    expression = type
+                }
             }
         } else if isIdentifierStart(characters[position]) || characters[position] == ":" {
             var scopeDepth = 0
@@ -5678,6 +5787,13 @@ fileprivate struct Parser: Sendable {
         case .dot(let name, let start):
             instructionStart = start
             return try dotValue(name)
+        case .symbol(let expression, let start):
+            instructionStart = start
+            let value = try evaluateExpression(expression, evaluation: &evaluation)
+            guard case .string(let name) = value else {
+                throw error("Symbol construction requires a string", code: .typeError)
+            }
+            return symbolValue(named: name)
         case .reference(let name, let depth, let start):
             instructionStart = start
             let scope: Int
@@ -5903,6 +6019,8 @@ fileprivate struct Parser: Sendable {
             for expression in expressions {
                 collectStackOperandStyles(expression, stack: &stack, pop: &pop)
             }
+        case .symbol(let expression, _):
+            collectStackOperandStyles(expression, stack: &stack, pop: &pop)
         case .record(let entries, _):
             for entry in entries {
                 switch entry {
@@ -6389,6 +6507,60 @@ fileprivate struct Parser: Sendable {
         return false
     }
 
+    mutating func enumDefinition() throws(LanguageError)
+        -> (definition: EnumDefinition, exported: Bool) {
+        position += 2
+        let exported = position < characters.count && characters[position] == ":"
+        if exported { position += 1 }
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a name to the enum definition")
+        }
+        let name = identifier()
+        guard position + 1 < characters.count,
+              characters[position] == "<", characters[position + 1] == "(" else {
+            throw error("An enum requires an attached case list")
+        }
+        position += 2
+        skipWhitespace()
+        var cases: [String] = []
+        var seen: Set<String> = []
+        guard position < characters.count, characters[position] != ")" else {
+            throw error("An enum requires at least one case", code: .declarationError)
+        }
+        while position < characters.count {
+            guard characters[position] == "." else {
+                throw error("Enum cases require a leading dot")
+            }
+            let caseName = try dotName()
+            guard !["true", "false", "null"].contains(caseName) else {
+                throw error("Enum case .\(caseName) is reserved", code: .declarationError)
+            }
+            guard seen.insert(caseName).inserted else {
+                throw error("Duplicate enum case .\(caseName)", code: .declarationError)
+            }
+            cases.append(caseName)
+            skipWhitespace()
+            if position < characters.count, characters[position] == ")" {
+                position += 1
+                break
+            }
+            guard position < characters.count, characters[position] == "," else {
+                throw error("Enum cases require commas")
+            }
+            position += 1
+            skipWhitespace()
+            guard position < characters.count, characters[position] != ")" else {
+                throw error("A trailing enum comma requires a case")
+            }
+        }
+        skipWhitespace()
+        guard position < characters.count, characters[position] == "}" else {
+            throw error("Unterminated enum definition")
+        }
+        position += 1
+        return (EnumDefinition(name: name, cases: cases), exported)
+    }
+
     mutating func structDefinition() throws(LanguageError)
         -> (definition: StructDefinition, exported: Bool) {
         position += 2
@@ -6839,10 +7011,65 @@ fileprivate struct Parser: Sendable {
         var recoveryProbe = self
         _ = recoveryProbe.stack.removeLast()
         pendingRecoveryStack = recoveryProbe.stack.values
-        let record = try prepareRecord(shape, input: input, output: &output)
+        let record: RecordValue
+        do {
+            record = try prepareRecord(shape, input: input, output: &output)
+        } catch {
+            if shapeHasEnumMismatch(shape, input: input) {
+                _ = stack.removeLast()
+                pendingRecoveryStack = stack.values
+            }
+            throw error
+        }
         _ = stack.removeLast()
         stack.append(.record(record))
         return true
+    }
+
+    mutating func enumCall(segmentInput: Bool) throws(LanguageError) -> Bool {
+        guard position + 1 < characters.count, characters[position] == "!",
+              isIdentifierStart(characters[position + 1]) else { return false }
+        let callStart = position
+        position += 1
+        let resolved: (value: Value, path: String)
+        do {
+            resolved = try parseValueReference()
+        } catch let failure where failure.code == .undefinedVariable {
+            position = callStart
+            return false
+        } catch {
+            position = callStart
+            throw error
+        }
+        guard case .type(.enumeration(let definition)) = resolved.value else {
+            position = callStart
+            return false
+        }
+        guard !segmentInput else {
+            throw error("Enum casts do not accept segment input", code: .typeError)
+        }
+        guard let input = stack.last else {
+            throw error("Enum cast requires a receiver", code: .stackUnderflow)
+        }
+        guard let value = LanguageType.enumeration(definition).prepare(input) else {
+            throw error(
+                "Value cannot be converted to \(definition.name)", code: .typeError
+            )
+        }
+        _ = stack.removeLast()
+        stack.append(value)
+        return true
+    }
+
+    func shapeHasEnumMismatch(_ shape: ShapeValue, input: Value) -> Bool {
+        guard let record = keyedFields(input) else { return false }
+        return shape.fields.contains { field in
+            guard case .enumeration = field.type,
+                  let value = record.fields[.string(field.name)] else {
+                return false
+            }
+            return field.type.prepare(value) == nil
+        }
     }
 
     mutating func prepareStructCall(
@@ -7511,10 +7738,11 @@ fileprivate struct Parser: Sendable {
                         recovery: option.recovery, output: &output
                     )
                 }
-                guard type.accepts(value) else {
+                guard let prepared = type.prepare(value) else {
                     throw error("\(owner) option \(option.name) requires \(option.typeName)",
                                 code: .argumentError)
                 }
+                value = prepared
                 if case .structure(let target) = type {
                     guard keyedFields(value) != nil else {
                         throw error("\(owner) option \(option.name) requires \(option.typeName)",
@@ -7845,6 +8073,12 @@ fileprivate struct Parser: Sendable {
         _ value: Value, as type: LanguageType, description: String,
         code: ErrorCode, output: inout String
     ) throws(LanguageError) -> Value {
+        if case .enumeration = type {
+            guard let prepared = type.prepare(value) else {
+                throw error("\(description) requires \(type.description)", code: .typeError)
+            }
+            return prepared
+        }
         if case .structure(let definition) = type {
             if case .structure(let instance) = value, instance.definition == definition {
                 return value
@@ -8099,7 +8333,7 @@ fileprivate struct Parser: Sendable {
                     return expressionContainsInvocation(source)
                 }
             }
-        case .field(let value, _, _), .boolean(let value, _):
+        case .field(let value, _, _), .boolean(let value, _), .symbol(let value, _):
             return expressionContainsInvocation(value)
         case .binary(_, let left, let right, _):
             return expressionContainsInvocation(left)
@@ -8128,7 +8362,7 @@ fileprivate struct Parser: Sendable {
         case .structConstruction(let target, let input, _):
             return expressionContainsConsumingStackOperand(target)
                 || expressionContainsConsumingStackOperand(input)
-        case .field(let value, _, _), .boolean(let value, _):
+        case .field(let value, _, _), .boolean(let value, _), .symbol(let value, _):
             return expressionContainsConsumingStackOperand(value)
         case .binary(_, let left, let right, _), .defaultValue(let left, let right, _):
             return expressionContainsConsumingStackOperand(left)
@@ -9655,7 +9889,7 @@ fileprivate struct Parser: Sendable {
         }
         switch value {
         case .string(let text): return text
-        case .number, .boolean, .array, .tuple, .record, .shape, .structure,
+        case .symbol, .enumeration, .number, .boolean, .array, .tuple, .record, .shape, .structure,
              .bytes, .resource, .stdioHandle, .taskState, .httpRequest,
              .tcpListener, .tcpStream: return value.description
         case .null: return ""

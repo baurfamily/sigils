@@ -110,13 +110,29 @@ output:
 error: argument-error
 stack: [99, "message"]
 ---
-name: omitted option without a default fails initialization before the body
-confidence: medium
+name: omitted optional option is not bound
+confidence: low
+commentary: |
+  Previously omission reached option initialization and raised
+  initialization-error before the body ran. An optional option now remains
+  unbound, so the body's existence check returns false.
 code: |
-  {report#(~prefix:string)<0 "body" !print prefix }>1
+  {report#(~prefix:string)<0 ?prefix }>1
   !report
 output:
-error: initialization-error
+stack: [false]
+---
+name: reading an omitted optional option is an undefined variable
+confidence: low
+commentary: |
+  Previously the omitted option failed during preparation with
+  initialization-error. The call now enters the body with no binding, so a
+  direct read reports undefined-variable.
+code: |
+  {report#(~prefix:string)<0 prefix }>1
+  !report
+output:
+error: undefined-variable
 ---
 name: a defaulted option is evaluated in the function preparation scope
 confidence: medium

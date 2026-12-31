@@ -154,6 +154,9 @@ public extension Interpreter {
     private func describeSource(_ value: Value, reference: String) -> String {
         switch value {
         case .function(let function):
+            if !function.overloads.isEmpty {
+                return function.dispatchCandidates.map(functionSource).joined(separator: "\n\n")
+            }
             return functionSource(function)
         case .structType(let definition):
             var lines = [
@@ -182,7 +185,7 @@ public extension Interpreter {
                 let type = field.type.description.isEmpty ? "any" : field.type.description
                 return "\(optional)\(field.name): \(type)"
             }
-            return "#(\(fields.joined(separator: ", ")))"
+            return "#<(\(fields.joined(separator: ", ")))"
         case .module(let module):
             return "Module \(module.name)\n" + module.table.keys.sorted().map {
                 "  \($0)  \(module.table[$0].map(introspectionKind) ?? "value")"
@@ -207,10 +210,15 @@ public extension Interpreter {
         case .fixed(let count): ">\(count)"
         case .collection: ">|"
         }
+        let gate = function.dispatchGate.map {
+            "#/ " + String($0.characters).trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ) + " /\n"
+        } ?? ""
         let body = function.source
         if let marker = function.body.sourceURL {
-            return "// \(marker.path)\n{\(name)\(input) \(body) }\(output)"
+            return "// \(marker.path)\n{\(name)\(input)\n\(gate)\(body) }\(output)"
         }
-        return "{\(name)\(input) \(body) }\(output)"
+        return "{\(name)\(input)\n\(gate)\(body) }\(output)"
     }
 }

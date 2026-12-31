@@ -135,6 +135,10 @@ import Testing
     #expect(result.modules.contains { $0.importName == "&:numbers" })
     #expect(result.modules.contains { $0.importName == "&:regex" })
     #expect(result.modules.contains { $0.importName == "&:math" })
+    let http = try #require(result.modules.first { $0.importName == "&:http" })
+    let server = try #require(http.children.first { $0.name == "server" })
+    #expect(server.importName == "http:server")
+    #expect(server.exports.contains { $0.name == "RequestShape" })
 }
 
 @Test func moduleImportScannerIgnoresCommentsStringsAndAliases() {

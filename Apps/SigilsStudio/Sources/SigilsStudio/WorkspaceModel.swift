@@ -200,6 +200,11 @@ enum StudioIndentation {
                 close(.squareBracketOpen, in: &pending)
             case .curlyBracketClose:
                 close(.curlyBracketOpen, in: &pending)
+            case .structuralOperator:
+                let spelling = (prefix as NSString).substring(with: token.range)
+                if spelling == "#(" || spelling == "#<(" {
+                    pending.append(.roundBracketOpen)
+                }
             default:
                 break
             }
@@ -218,6 +223,82 @@ enum StudioIndentation {
         _ opening: SigilsTokenKind, in pending: inout [SigilsTokenKind]
     ) {
         if let index = pending.lastIndex(of: opening) {
+            pending.removeSubrange(index...)
+        }
+    }
+
+    static func closingIndentation(
+        in source: String, at utf16Offset: Int, closing: Character
+    ) -> String? {
+        let text = source as NSString
+        let location = min(max(0, utf16Offset), text.length)
+        let prefix = text.substring(to: location)
+        let lineStart = text.range(
+            of: "\n", options: .backwards,
+            range: NSRange(location: 0, length: location)
+        ).location
+        let linePrefix = lineStart == NSNotFound
+            ? prefix
+            : text.substring(with: NSRange(
+                location: lineStart + 1,
+                length: location - lineStart - 1
+            ))
+        guard linePrefix.allSatisfy({ $0 == " " || $0 == "\t" }) else {
+            return nil
+        }
+        let openingKind: SigilsTokenKind
+        switch closing {
+        case ")": openingKind = .roundBracketOpen
+        case "]": openingKind = .squareBracketOpen
+        case "}": openingKind = .curlyBracketOpen
+        default: return nil
+        }
+
+        var pending: [(kind: SigilsTokenKind, location: Int)] = []
+        for token in SigilsTokenization.tokens(in: prefix)
+        where NSMaxRange(token.range) <= location {
+            switch token.kind {
+            case .roundBracketOpen, .squareBracketOpen, .curlyBracketOpen:
+                pending.append((token.kind, token.range.location))
+            case .roundBracketClose:
+                close(.roundBracketOpen, in: &pending)
+            case .squareBracketClose:
+                close(.squareBracketOpen, in: &pending)
+            case .curlyBracketClose:
+                close(.curlyBracketOpen, in: &pending)
+            case .structuralOperator:
+                let spelling = (prefix as NSString).substring(with: token.range)
+                if spelling == "#(" || spelling == "#<(" {
+                    pending.append((.roundBracketOpen, token.range.location))
+                }
+            default:
+                break
+            }
+        }
+        guard let opening = pending.last, opening.kind == openingKind,
+              opening.location
+                < (lineStart == NSNotFound ? 0 : lineStart + 1) else {
+            return nil
+        }
+        let openingLineStart = text.range(
+            of: "\n", options: .backwards,
+            range: NSRange(location: 0, length: opening.location)
+        ).location
+        let indentationStart = openingLineStart == NSNotFound
+            ? 0
+            : openingLineStart + 1
+        let openingLine = text.substring(with: NSRange(
+            location: indentationStart,
+            length: opening.location - indentationStart
+        ))
+        return String(openingLine.prefix { $0 == " " || $0 == "\t" })
+    }
+
+    private static func close(
+        _ opening: SigilsTokenKind,
+        in pending: inout [(kind: SigilsTokenKind, location: Int)]
+    ) {
+        if let index = pending.lastIndex(where: { $0.kind == opening }) {
             pending.removeSubrange(index...)
         }
     }
@@ -945,6 +1026,35 @@ final class WorkspaceModel: ObservableObject {
         document.position.selections = [
             NSRange(location: range.location + (insertion as NSString).length, length: 0),
         ]
+    }
+
+    func insertClosingDelimiterInActiveDocument(_ closing: Character) -> Bool {
+        guard let document = activeDocument else { return false }
+        let selection = document.position.selections.first
+            ?? NSRange(location: 0, length: 0)
+        guard selection.length == 0,
+              let indentation = StudioIndentation.closingIndentation(
+                in: document.text, at: selection.location, closing: closing
+              ) else {
+            return false
+        }
+        let text = document.text as NSString
+        let lineStart = text.range(
+            of: "\n", options: .backwards,
+            range: NSRange(location: 0, length: selection.location)
+        ).location
+        let start = lineStart == NSNotFound ? 0 : lineStart + 1
+        let insertion = indentation + String(closing)
+        let replacement = NSMutableString(string: document.text)
+        replacement.replaceCharacters(
+            in: NSRange(location: start, length: selection.location - start),
+            with: insertion
+        )
+        document.text = replacement as String
+        document.position.selections = [
+            NSRange(location: start + (insertion as NSString).length, length: 0),
+        ]
+        return true
     }
 
     func smartBackspaceInActiveDocument() -> Bool {

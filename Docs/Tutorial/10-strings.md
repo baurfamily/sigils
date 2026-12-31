@@ -26,6 +26,17 @@ grapheme cluster; Sigils has no separate character or grapheme runtime type:
   result stack: "e"
 ```
 
+Quoted and multiline strings support `\\`, `\"`, `\n`, `\r`, `\t`, `\0`, and
+`\e` escapes. `\e` is the escape control character (U+001B), useful for
+terminal protocols:
+
+```sigils
+"\e[31mwarning\e[0m"
+```
+
+Prefer `console:paint` for terminal styling because it automatically emits no
+escape sequence when the host reports that ANSI output is unsafe.
+
 ## Library helpers
 
 Examples from this point use the standard string library:

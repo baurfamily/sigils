@@ -203,6 +203,12 @@ struct WorkspaceView: View {
     private func installEditorTabMonitor() {
         removeEditorTabMonitor()
         editorTabMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
+               isCodeEditorFocused(),
+               let closing = event.characters?.first,
+               workspace.insertClosingDelimiterInActiveDocument(closing) {
+                return nil
+            }
             if event.keyCode == 36,
                event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
                focusedCodeEditorHasSelection() || isCodeEditorFocused() {
@@ -1094,12 +1100,15 @@ struct WorkspaceView: View {
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
 
-        private func moduleDisclosure(_ module: StudioModule) -> some View {
-            PersistentDisclosure(id: "module:\(module.id)", state: $state) {
-                if module.exports.isEmpty {
+        private func moduleDisclosure(_ module: StudioModule) -> AnyView {
+            AnyView(PersistentDisclosure(id: "module:\(module.id)", state: $state) {
+                if module.exports.isEmpty, module.children.isEmpty {
                     Text("No public exports").foregroundStyle(.secondary)
                 } else {
-                    ForEach(module.exports) { export in
+                    ForEach(module.children) { child in
+                        moduleDisclosure(child)
+                    }
+                    ForEach(module.exports.filter { $0.kind != .module }) { export in
                         RuntimeDataRow(
                             name: export.name,
                             detail: export.detail,
@@ -1122,7 +1131,7 @@ struct WorkspaceView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
+            })
         }
 
         private func navigate(to export: StudioModuleExport, in module: StudioModule) {

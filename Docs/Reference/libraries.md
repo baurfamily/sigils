@@ -63,6 +63,7 @@ null. `stringify` rejects non-string record keys and values unsupported by JSON.
 | --- | --- |
 | `argv` | immutable string array; source name at index 0, then CLI arguments |
 | `env` | immutable record mapping environment-variable names to string values |
+| `stdoutSupportsANSI` | host capability indicating whether ANSI styling is safe |
 
 ```sigils
 &:process
@@ -97,6 +98,7 @@ rather than requiring a fixed identifier for each variable.
 | --- | --- |
 | `print` | converted top value → standard output with LF |
 | `prettyPrint`, `pp` | indented multiline rendering for records and nested records |
+| `paint` | input plus `code` option → ANSI SGR-styled text when supported |
 | `table` | array of records → inferred header and row-oriented text |
 | `prompt` | display value exactly, then read one line from standard input |
 
@@ -106,7 +108,14 @@ rather than requiring a fixed identifier for each variable.
 name !console:print
 | #(name: "Ada", role: "admin") #(name: "Grace", role: "researcher")
 |< !console:table
+"warning" !console:paint#(code: 31)
 ```
+
+`pp` and `prettyPrint` remain self-hosted Sigils renderers. When
+`process:stdoutSupportsANSI` is true, they color structural punctuation, keys,
+strings, numbers/booleans, and null values; otherwise they emit portable text
+without escape sequences. `paint` exposes the same capability check for
+caller-selected ANSI SGR codes.
 
 `prompt` returns `.null` at EOF. Standard input, output, and error remain
 available directly as `stdio://in`, `stdio://out`, and `stdio://err`.
@@ -233,6 +242,41 @@ The result is a task until concrete use resolves it. `requireSuccess` behavior
 is intentionally separate from transport: 4xx and 5xx responses remain ordinary
 response values. Network failures, invalid UTF-8 responses, and timeouts fail the
 task through normal `%`/`$` handling.
+
+### HTTP server
+
+`http:server:listen` creates a self-hosted HTTP/1.1 listener and calls its
+attached callback once per completed request:
+
+```sigils
+&:http
+
+!http:server:listen#(host: "127.0.0.1", port: 8080)%{<1
+  ->request
+  #(status: 200, headers: #(), body: request.path)
+}>1
+```
+
+The exported `http:server:RequestShape` documents and validates the callback
+input. It contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `method` | string | request method |
+| `target` | string | original request target |
+| `path` | string | target portion before `?` |
+| `query` | string | target portion after `?`, without `?` |
+| `version` | string | `HTTP/1.0` or `HTTP/1.1` |
+| `headers` | any | lowercased header-name/value record |
+| `body` | any | raw request body bytes |
+| `text` | any | UTF-8 body text, `.null` for invalid UTF-8, or `""` for an empty body |
+| `remote` | any | record containing `address` and `port` |
+
+The `any` fields are deliberately unconstrained at the shape level. Callers
+can inspect the contract from the REPL with `/source
+http:server:RequestShape`, or test a record with
+`request ?#http:server:RequestShape`. Responses are ordinary records with
+`status`, `headers`, and `body`.
 
 ## `stack`
 

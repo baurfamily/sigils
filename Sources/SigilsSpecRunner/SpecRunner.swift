@@ -319,6 +319,10 @@ public enum SpecRunner {
                 var output = execution.output
                 var asynchronousError: LanguageError?
                 while interpreter.hasPendingAsyncObservers {
+                    if Date() >= deadline {
+                        timedOut = true
+                        break
+                    }
                     RunLoop.current.run(
                         mode: .default, before: Date().addingTimeInterval(0.001)
                     )

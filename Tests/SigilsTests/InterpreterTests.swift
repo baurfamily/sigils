@@ -345,6 +345,43 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(isDirectory.boolValue)
 }
 
+@Test func bundledHTTPServerExportsRequestShape() throws {
+    var interpreter = Interpreter()
+    _ = try interpreter.execute("&:http")
+
+    let server = try #require(interpreter.moduleInfo(named: "http:server"))
+    let request = try #require(server.exports.first { $0.name == "RequestShape" })
+    #expect(request.kind == "shape")
+    #expect(request.summary.contains("method"))
+    #expect(request.summary.contains("text"))
+    #expect(request.summary.contains("remote"))
+    #expect(
+        interpreter.sourceDescription(named: "http:server:RequestShape")?
+            .hasPrefix("#<(") == true
+    )
+}
+
+@Test func consolePrettyPrintUsesSelfHostedANSIWhenEnabled() throws {
+    var interpreter = Interpreter()
+    interpreter.stdoutSupportsANSI = true
+    let output = try interpreter.execute("""
+    &:console
+    #(name: "Ada", active: .true, count: 3, state: .null) !console:pp
+    """)
+
+    #expect(output.contains("\u{1B}[2m#(\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[96mname\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[92mAda\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[93m.true\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[93m3\u{1B}[0m"))
+    #expect(output.contains("\u{1B}[95mnull\u{1B}[0m"))
+
+    _ = try interpreter.execute("""
+    "warning" !console:paint#(code: 31)
+    """)
+    #expect(interpreter.stack.last == .string("\u{1B}[31mwarning\u{1B}[0m"))
+}
+
 @Test func scalarsAndPrint() throws {
     var interpreter = Interpreter()
     let output = try interpreter.execute("5\n12.2 -8 0.1 \"hello\" !print")
@@ -372,7 +409,24 @@ func taskSamplesProduceDocumentedOutput(name: String, expected: String) throws {
     #expect(interpreter.sourceDescription(named: "console:print")?.contains("{:print<1") == true)
     #expect(interpreter.sourceDescription(named: "Named")?.contains("{:show") == true)
     #expect(interpreter.sourceDescription(named: "Named:show")?.contains(".self.text") == true)
-    #expect(interpreter.sourceDescription(named: "Person") == "#(name: string)")
+    #expect(interpreter.sourceDescription(named: "Person") == "#<(name: string)")
+}
+
+@Test func replSourceIntrospectionIncludesGatedOverloads() {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {route<1
+      #/ ?@0:"known" /
+      "known"
+    }>1
+    {route<1
+      "fallback"
+    }>1
+    """)
+    #expect(result.error == nil)
+    let source = interpreter.sourceDescription(named: "route")
+    #expect(source?.contains("#/ ?@0:\"known\" /") == true)
+    #expect(source?.contains("fallback") == true)
 }
 
 @Test func additionConsumesOnlyTopTwoValues() throws {

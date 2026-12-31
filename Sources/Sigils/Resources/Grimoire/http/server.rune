@@ -11,6 +11,18 @@ usage:
 &:numbers
 &:strings
 
+#<(
+  method:string,
+  target:string,
+  path:string,
+  query:string,
+  version:string,
+  headers:,
+  body:,
+  text:,
+  remote:
+) ->:RequestShape
+
 {responseBytes<1
   ->body
   body !bytes:bytes
@@ -75,16 +87,11 @@ usage:
     (? [contentLength == 0]
       | |< !bytes:fromArray ->emptyBody
       #(
-        method: request.method,
-        target: request.target,
-        path: request.path,
-        query: request.query,
-        version: request.version,
-        headers: headers,
+        ...request,
+        headers,
         body: emptyBody,
-        text: "",
-        remote: request.remote
-      ) ->complete
+        text: ""
+      ) !RequestShape ->complete
       complete handler stream !::dispatch
     )
     (? [contentLength > 0]
@@ -93,16 +100,11 @@ usage:
         ->body
         body !bytes:decodeUTF8 $.null ->text
         #(
-          method: request.method,
-          target: request.target,
-          path: request.path,
-          query: request.query,
-          version: request.version,
-          headers: headers,
+          ...request,
+          headers,
           body: body,
-          text: text,
-          remote: request.remote
-        ) ->complete
+          text: text
+        ) !RequestShape ->complete
         complete handler stream !::dispatch
       }>0
     )

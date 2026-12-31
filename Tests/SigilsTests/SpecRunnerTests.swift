@@ -495,6 +495,26 @@ func invalidYAMLCannotSilentlyPass(yaml: String) {
     #expect(Date().timeIntervalSince(started) < 2)
 }
 
+@Test func specTimeoutCoversPendingAsyncObservers() throws {
+    let started = Date()
+    let report = try SpecRunner.evaluate(yaml: """
+    name: times out pending async observers
+    timeout: 0.05
+    code: |
+      &:http
+      !http:server:listen#(host: "127.0.0.1", port: 0)%{<1
+        ->request
+        #(status: 204)
+      }>1
+    output:
+    stack: []
+    """)
+
+    #expect(report.failed == 1, "\(report.results)")
+    #expect(report.results.first?.contains("timed out after 0.05 seconds") == true)
+    #expect(Date().timeIntervalSince(started) < 2)
+}
+
 @Test(arguments: ["low", "medium", "high"])
 func confidenceControlsExecution(confidence: String) throws {
     let report = try SpecRunner.evaluate(yaml: """

@@ -535,6 +535,33 @@ import Testing
     #expect(StudioIndentation.backspaceRange(in: "  value", at: 7) == nil)
 }
 
+@Test func studioClosingDelimiterAlignsWithOpeningDelimiter() {
+    let function = "  {:example<1\n    value\n    "
+    #expect(
+        StudioIndentation.closingIndentation(
+            in: function, at: (function as NSString).length, closing: "}"
+        ) == "  "
+    )
+    let nested = "  {:example<1\n    #(name:\n      \"Ada\"\n    "
+    #expect(
+        StudioIndentation.closingIndentation(
+            in: nested, at: (nested as NSString).length, closing: ")"
+        ) == "    "
+    )
+    #expect(
+        StudioIndentation.closingIndentation(
+            in: "  (value)    ", at: 13, closing: ")"
+        ) == nil
+    )
+    #expect(
+        StudioIndentation.closingIndentation(
+            in: "  (\n    [value\n    ",
+            at: 20,
+            closing: ")"
+        ) == nil
+    )
+}
+
 @Test @MainActor func workspaceInsertsIndentedNewlineAtCursor() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -551,6 +578,26 @@ import Testing
 
     #expect(document.text == "  (1, 2)\n")
     #expect(document.position.selections.first == NSRange(location: 9, length: 0))
+}
+
+@Test @MainActor func workspaceDedentsClosingDelimiterOnOwnLine() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let main = directory.appendingPathComponent("main.sigils")
+    try Data("  {:example<1\n    value\n    ".utf8).write(to: main)
+    let workspace = WorkspaceModel()
+    workspace.openProject(directory)
+    workspace.open(main)
+    let document = try #require(workspace.activeDocument)
+    document.position.selections = [
+        NSRange(location: (document.text as NSString).length, length: 0),
+    ]
+
+    #expect(workspace.insertClosingDelimiterInActiveDocument("}"))
+    #expect(document.text == "  {:example<1\n    value\n  }")
+    #expect(document.position.selections.first == NSRange(location: 27, length: 0))
 }
 
 @Test @MainActor func commandLeftMovesBetweenLineTextAndLineStart() throws {

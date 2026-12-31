@@ -79,3 +79,23 @@ data remains visible through the byte display while the `text` field is `null`.
 
 This sample uses the manually handled `http:server:listen` layer directly. It
 does not add routing or a framework.
+
+## Gated request router
+
+Run the overloaded struct-method routing example:
+
+```sh
+bin/sigils Samples/HTTP/routing-server.sigils
+```
+
+Then try:
+
+```sh
+curl http://127.0.0.1:8765/profile
+curl http://127.0.0.1:8765/name/Ada
+curl http://127.0.0.1:8765/missing
+```
+
+The sample demonstrates `#/ ... /` dispatch gates on request fields, boolean
+shape conformance, regex named captures, receiver-private helper overloads,
+and an ungated 404 fallback.

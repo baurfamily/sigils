@@ -80,6 +80,30 @@ import Sigils
     #expect(restored.stack.last?.description == "[hello, Ada]")
 }
 
+@Test func sessionSnapshotRestoresGatedFunctionOverloads() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {route<1
+      #/ ?@0.path:"/known" /
+      "known"
+    }>1
+    {route<1
+      "fallback"
+    }>1
+    """)
+    #expect(result.error == nil)
+
+    var restored = try Interpreter(
+        restoringSession: interpreter.sessionSnapshotData(name: "gated-functions")
+    )
+    let dispatched = restored.evaluate(#"""
+    #(path: "/known") !route
+    #(path: "/other") !route
+    """#)
+    #expect(dispatched.error == nil)
+    #expect(restored.stack == [.string("known"), .string("fallback")])
+}
+
 @Test func sessionSnapshotRestoresModulesStructsAndHandlers() throws {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("""

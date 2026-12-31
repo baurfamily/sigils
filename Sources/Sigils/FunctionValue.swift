@@ -12,9 +12,52 @@ public struct FunctionValue: Hashable, Sendable {
     internal let options: [StructOption]?
     internal let optionsPrepared: Bool
     internal let callback: CallbackContract?
+    internal let dispatchGate: FunctionBody?
     internal let body: FunctionBody
     internal let captured: [String: Value]
     internal let parentScope: Int
+    internal let overloads: [FunctionValue]
+
+    internal init(
+        identity: UUID,
+        name: String?,
+        isFenceConstructor: Bool,
+        exported: Bool,
+        inputs: FunctionInputs,
+        copiesInputs: Bool,
+        outputs: FunctionOutputs,
+        options: [StructOption]?,
+        optionsPrepared: Bool,
+        callback: CallbackContract?,
+        dispatchGate: FunctionBody? = nil,
+        body: FunctionBody,
+        captured: [String: Value],
+        parentScope: Int,
+        overloads: [FunctionValue] = []
+    ) {
+        self.identity = identity
+        self.name = name
+        self.isFenceConstructor = isFenceConstructor
+        self.exported = exported
+        self.inputs = inputs
+        self.copiesInputs = copiesInputs
+        self.outputs = outputs
+        self.options = options
+        self.optionsPrepared = optionsPrepared
+        self.callback = callback
+        self.dispatchGate = dispatchGate
+        self.body = body
+        self.captured = captured
+        self.parentScope = parentScope
+        self.overloads = overloads
+    }
+
+    internal var dispatchCandidates: [FunctionValue] {
+        guard !overloads.isEmpty else { return [self] }
+        return overloads.flatMap(\.dispatchCandidates)
+    }
+
+
 
     public static func == (lhs: FunctionValue, rhs: FunctionValue) -> Bool {
         lhs.identity == rhs.identity
@@ -179,6 +222,7 @@ internal struct FunctionContext: Sendable {
     var interactivePrelude = true
     var processArguments: [String] = []
     var processEnvironment: [String: String] = [:]
+    var stdoutSupportsANSI = false
     mutating func makeScope(
         bindings: [String: Value], parent: Int?, taskOwner: UUID? = nil
     ) -> Int {

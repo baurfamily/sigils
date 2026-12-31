@@ -1,0 +1,83 @@
+#!/usr/bin/env sigils
+&:console
+&:http
+&:json
+&:time
+
+#<(name:string, role:string, active:boolean) ->BodyShape
+
+{#RequestRouter<#();
+  {response<2
+    #/ [?@1 ?# BodyShape], [?@0 > 0], [?@0 < 600] /
+    ->status ->employee
+    #(employee) !json:stringify ->encoded
+    #(
+      status: status,
+      headers: #("Content-Type": "application/json"),
+      body: encoded
+    )
+  }>1
+
+  {response<2
+    #/ [?@0 > 0], [?@0 < 600] /
+    ->status ->body
+    body !json:stringify ->encoded
+    #(
+      status: status,
+      headers: #("Content-Type": "application/json"),
+      body: encoded
+    )
+  }>1
+
+  {:process<1
+    #/ ?@0.method:"GET", ?@0.path:"/profile" /
+    ->request
+    #(name: "Ada", role: "engineer", active: .true) 200 !!response
+  }>1
+
+  {:process<1
+    #/ ?@0.method:"GET", ?@0.path:"/slow" /
+    ->request
+    !time:delay#(milliseconds: 200) !
+    #(ready: .true) 200 !!response
+  }>1
+
+  {:process<1
+    #/ ?@0.method:"POST", ?@0.path:"/echo" /
+    ->request
+    request.headers^@"content-type" ->contentType
+    request.headers^@"x-request-id" ->requestId
+    #(method: request.method, body: request.text, contentType, requestId)
+      201 !!response
+  }>1
+
+  {:process<1
+    #/ ?@0.method:"GET", ?@0.path:/^\/name\/(?<name>\w+)$/ /
+    ->request
+    #(name, role: "member", active: .true) 200 !!response
+  }>1
+
+  {:process<1
+    ->request
+    #(error: "not found") 404 !!response
+  }>1
+}
+
+RequestRouter#() ->router
+
+!http:server:listen#(
+  host: "127.0.0.1",
+  port: 8765
+)%{<1
+  ->request
+  request router !process${<1
+    ->failure
+    failure.message !console:print
+    #(status: 500, headers: #(), body: "internal server error")
+  }>1
+}>1 ->server
+
+"HTTP fixture listening on http://{{server.local.address}}:{{server.local.port}}"
+  !console:print
+
+server !completion !

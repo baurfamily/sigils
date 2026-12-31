@@ -526,15 +526,15 @@ func recordKeysAndValuesRetainClosureEnvironments(inKey: Bool) {
     }
 }
 
-@Test func optionalMethodOptionsWithoutDefaultsRequireInitialization() {
+@Test func optionalMethodOptionsWithoutDefaultsRemainUnbound() throws {
     var interpreter = Interpreter()
-    let result = interpreter.evaluate("""
+    _ = try interpreter.execute("""
     {#Stats<#(score:integer);
-      {:passes#(~threshold:integer)<0 [score >= threshold] }>1
+      {:hasThreshold#(~threshold:integer)<0 ?threshold }>1
     }
-    Stats#(score: 80) !passes
+    Stats#(score: 80) !hasThreshold
     """)
-    #expect(result.error?.code == .initializationError)
+    #expect(interpreter.stack == [.boolean(false)])
 }
 
 @Test func structConstructionWorksInRecordExpressionsAndShortCircuits() throws {

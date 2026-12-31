@@ -99,16 +99,80 @@ default. The resulting `Address` value does conform. Passing an ordinary
 matching record where an `Address` is required prepares a typed value of that
 struct without changing the source record.
 
+To publish a shape from a rune library, store it with the root export marker:
+
+```sigils
+#<(
+  method:string,
+  target:string,
+  path:string,
+  query:string,
+  version:string,
+  headers:,
+  body:,
+  text:,
+  remote:
+) ->:RequestShape
+```
+
+`->RequestShape` would create a private local binding. `->:RequestShape` at a
+rune's root additionally adds the shape to the module's export table. After
+the module is imported, callers can read the shape, use it for hydration, or
+test a record without knowing its implementation:
+
+```sigils
+&:http
+
+http:server:RequestShape
+candidate ?#http:server:RequestShape
+candidate !http:server:RequestShape
+```
+
+The first expression reads the contract as a value. `?#Shape` returns a
+boolean reporting whether the receiver conforms. `!Shape` hydrates an ordinary
+record: required fields are checked, defaults and converters run, undeclared
+fields are dropped, and an ordinary record is returned.
+
 Shape fields use `field:type` for required fields and `~field:type` for
 optional fields. A trailing colon, as in `metadata:`, accepts any present value;
 defaults belong to declarations in a separate `~#(...)` overlay rather than to
 the reusable shape itself.
 
-**Gotcha: optional does not mean defaulted.** `~prefix:string` permits the input
-key to be omitted. It does not choose a value for the missing key. A record
-hydration may therefore leave an optional field absent, but a function or
-method option must be initialized before the function runs. Omitting
-`~prefix:string` from a call therefore raises `initialization-error`.
+Records and shapes can be composed with spread entries:
+
+```sigils
+#(method: "GET", path: "/orders") ->baseRequest
+#(...baseRequest, path: "/archive")
+
+#<(method:string, path:string) ->RouteFields
+#<(...RouteFields, authenticated:boolean) ->AuthenticatedRouteFields
+```
+
+Spread entries are comma-separated and compose from left to right. A later
+spread or explicit entry replaces an earlier field with the same name. The
+source remains unchanged. Record spread accepts ordinary records and struct
+values; spreading a struct copies its stored fields into an ordinary record and
+does not retain its type identity or methods. Shape spread accepts shape values,
+including qualified module exports.
+
+Explicit duplicate keys written twice in one record literal remain errors.
+An override introduced by spread is allowed:
+
+```sigils
+#(...baseRequest, path: "/archive")
+```
+
+Shape field types use the same primitive type and named-struct references as
+other contracts. A shape itself is not a field type, so a nested record is
+declared `remote:` (for any value) unless it has a named struct contract.
+Resolve imported types before declaring a shape that references them; shape
+literals capture their type values when they are evaluated.
+
+**Optional does not mean defaulted.** `~prefix:string` permits the input key to
+be omitted and does not choose a value for the missing key. Omitted optional
+shape fields, struct fields, and function or method options remain absent.
+Inside a function or method, `?prefix` distinguishes absence from a supplied
+value; reading `prefix` directly raises `undefined-variable`.
 
 Give the option an explicit default when omission should succeed:
 
@@ -118,7 +182,7 @@ Give the option an explicit default when omission should succeed:
 }>0
 ```
 
-`!report` now uses the empty string. With `~prefix:string` alone, no implicit
+`!report` now binds the empty string. With `~prefix:string` alone, no implicit
 default—including `.null`—is supplied.
 
 An individual shape field can compose an input fallback, converter, converter
@@ -159,9 +223,10 @@ dog !report
 The seed runs between the contract and `;`. Without a seed, the separator can
 be omitted and the remaining body contains only method definitions. A prefix
 `~` on a field name permits that key to be omitted, while a postfix `~4`
-permits omission and supplies a default. Thus `~paws:integer` expects the seed
-to initialize `paws`, and `legs:integer~4` supplies `4` before the seed runs.
-Any omitted typed field must be initialized before the seed finishes. A bare
+permits omission and supplies a default. Thus `~paws:integer` may remain
+absent after the seed, while `legs:integer~4` supplies `4` before the seed runs.
+Any omitted required typed field must be initialized before the seed finishes.
+Omitted optional fields may remain absent in the completed struct. A bare
 trailing `~` is invalid. `string`, `integer`, and `boolean` are supported field
 types. A supplied `.null` is not a valid value for these types.
 
@@ -183,14 +248,13 @@ receiver as `.self`. Assigning a field binding in a method raises
 runs whenever a conversion is needed, including repeated
 calls on the original record. Calls on an already matching struct do not
 re-run its seed. A supplied value of the wrong type raises `argument-error`;
-an uninitialized field after the seed raises `initialization-error`.
+a required uninitialized field after the seed raises `initialization-error`.
 
-In a seed, `.self` reflects the current fields, including temporarily null
-omitted inputs; saved values remain snapshots. An incomplete receiver cannot
-be used to call a method. In seeds and methods, `.type` is the declaring type,
-and `.type#(...)` constructs a new value of it. Both `.self` and `.type`
-raise `invalid-context` elsewhere and are not implicitly captured by nested
-functions.
+In a seed, `.self` reflects the current fields; omitted optional fields are
+absent, and saved values remain snapshots. Optional absence does not prevent
+calling a method. In seeds and methods, `.type` is the declaring type, and
+`.type#(...)` constructs a new value of it. Both `.self` and `.type` raise
+`invalid-context` elsewhere and are not implicitly captured by nested functions.
 
 Same-type structs compare by completed fields.
 
@@ -251,6 +315,58 @@ single matching contract can use its normal option converters. Local function
 bindings keep lexical precedence; if no method contract matches, resolution
 can also continue to an imported function. Multiple equally applicable methods
 raise `ambiguous-call`; unmatched options raise `argument-error`.
+
+Named functions and struct methods can add dispatch gates after their complete
+signature:
+
+```sigils
+{route<1
+  #/ ?@0.method:"GET", ?@0.path:"/profile" /
+  "profile"
+}>1
+
+{route<1
+  #/ ?@0.method:"GET", ?@0.path:/^\/users\/(?<name>\w+)$/ /
+  name
+}>1
+
+{route<1
+  "not found"
+}>1
+```
+
+`?@` peeks the immutable private-input frame, so gate evaluation never consumes
+the call's inputs. Equality criteria compare values or record fields. A regex
+criterion requires a string and exposes named captures as body bindings.
+Bracketed criteria are boolean predicates and may include conformance:
+
+```sigils
+{respond<2
+  #/ [?@1 ?#Employee], [?@0 >= 200], [?@0 < 300] /
+  "employee"
+}>1
+```
+
+The gate is ANDed left to right. A false criterion skips the candidate and
+short-circuits later criteria; an evaluation error propagates. This permits an
+explicit shape guard before strict field access. Gate expressions cannot
+invoke callables or consume stack values.
+
+Bare gate criteria inspect prepared attached option values. A method gate can
+also inspect its receiver through `.self`:
+
+```sigils
+{:handle#(mode:string)<1
+  #/ mode:"GET", [.self.enabled] /
+  ...
+}>1
+```
+
+Contract matching happens before gates. The matching gate with the most
+criteria wins; equal specificity raises `ambiguous-call`. Ungated declarations
+have zero specificity and serve as fallbacks. If every gate fails and no
+ungated or lexical/imported fallback resolves, dispatch raises
+`dispatch-match-error`.
 
 ## Structured call arguments
 

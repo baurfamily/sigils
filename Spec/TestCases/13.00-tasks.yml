@@ -12,6 +12,18 @@
 # outcome without consuming it, so another alias can observe the same failure.
 # Resolving a cancelled task raises task-cancelled.
 #
+# Task lifecycle values are builtin enum cases:
+#
+#   TaskState.pending
+#   TaskState.running
+#   TaskState.completed
+#   TaskState.failed
+#   TaskState.cancelled
+#   TaskState.stopped
+#
+# The existing `.pending`, `.running`, and other spellings are contextual aliases
+# for the corresponding canonical cases.
+#
 # A task's !- form cancels pending work; task aliases share one operation,
 # settlement, and cancellation state. A task
 # capture snapshots ordinary values. Outer bindings remain readable through
@@ -25,6 +37,31 @@
 # initial implementation may cooperate on one thread; later implementations
 # may execute independent task frames concurrently without changing the syntax
 # or observable contracts below.
+---
+name: task lifecycle state is a builtin enum
+confidence: low
+code: |
+  !%{ .null } ->work
+  work ?!
+  work !
+  work ?!
+output:
+stack:
+  - {"enum:TaskState": "pending"}
+  - null
+  - {"enum:TaskState": "completed"}
+---
+name: qualified task lifecycle cases equal dot state literals
+confidence: low
+code: |
+  [.pending == TaskState.pending]
+  [.running == TaskState.running]
+  [.completed == TaskState.completed]
+  [.failed == TaskState.failed]
+  [.cancelled == TaskState.cancelled]
+  [.stopped == TaskState.stopped]
+output: ""
+stack: [true, true, true, true, true, true]
 ---
 name: detached invocation defaults to zero inputs and one result
 confidence: low

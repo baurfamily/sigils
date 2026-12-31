@@ -514,7 +514,7 @@ public enum SpecRunner {
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
         case stdioHandle(String)
-        case request(url: String, method: String, headers: [ExpectedField], body: String)
+        case request(url: String, method: ExpectedValue, headers: [ExpectedField], body: String)
         case task(String)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
@@ -581,7 +581,18 @@ public enum SpecRunner {
                 return state == actual.state
             case (.request(let url, let method, let headers, let body),
                   .httpRequest(let actual)):
-                return url == actual.url && method == actual.method
+                let methodMatches: Bool
+                switch method {
+                case .scalar(.string(let expected)):
+                    methodMatches = expected == actual.method
+                case .enumeration("RequestMethod", let expected):
+                    methodMatches = expected.uppercased() == actual.method
+                case .symbol(let expected):
+                    methodMatches = expected.uppercased() == actual.method
+                default:
+                    methodMatches = false
+                }
+                return url == actual.url && methodMatches
                     && body == actual.body
                     && headers.allSatisfy { header in
                         guard case .scalar(.string(let key)) = header.key,
@@ -622,7 +633,7 @@ public enum SpecRunner {
                 let headerText = headers.map {
                     "\($0.key.description): \($0.value.description)"
                 }.joined(separator: ", ")
-                return "request:(\(String(reflecting: url)), \(method), "
+                return "request:(\(String(reflecting: url)), \(method.description), "
                     + "#(\(headerText)), "
                     + String(reflecting: body) + ")"
             }
@@ -1084,7 +1095,7 @@ public enum SpecRunner {
                     ($0.key.string!, $0.value)
                 })
                 guard let url = values["url"]?.string,
-                      let method = values["method"]?.string,
+                      let methodNode = values["method"],
                       let headersNode = values["headers"],
                       let body = values["body"]?.string else {
                     throw invalid("request requires url, method, headers, and body")
@@ -1100,7 +1111,8 @@ public enum SpecRunner {
                     ExpectedField(key: try value($0.key), value: try value($0.value))
                 }
                 return .request(
-                    url: url, method: method, headers: headerFields, body: body
+                    url: url, method: try value(methodNode),
+                    headers: headerFields, body: body
                 )
             }
             if tag == "resource", mapping[0].value.tag == Tag(.str),

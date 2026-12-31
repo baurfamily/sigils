@@ -124,10 +124,11 @@ code: |
     host: "127.0.0.1", port: 0
   )%{<1
     ->request
+    request.method .get ==
     #(
       status: 200,
       headers: #("Content-Type": "text/plain"),
-      body: "{{request.method}} {{request.path}} {{request.query}}"
+      body: "{{request.path}} {{request.query}}"
     )
   }>1 ->server
   server.local.port ->port
@@ -136,7 +137,32 @@ code: |
   response.body
   server !-
 output:
-stack: [200, "GET /search q=sigils"]
+stack: [true, 200, "/search q=sigils"]
+---
+name: server exposes HEAD and OPTIONS as RequestMethod cases
+confidence: low
+timeout: 3
+code: |
+  &:http
+  !http:server:listen#(
+    host: "127.0.0.1", port: 0
+  )%{<1
+    ->request
+    "options" ->body
+    (? [request.method == .head] "head" ->body)
+    #(
+      status: 200,
+      body: body
+    )
+  }>1 ->server
+  server.local.port ->port
+  "http://127.0.0.1:{{port}}/" !head ->headResponse
+  headResponse.body
+  "http://127.0.0.1:{{port}}/" !options ->optionsResponse
+  optionsResponse.body
+  server !-
+output:
+stack: ["", "options"]
 ---
 name: request headers are exposed with lowercase names
 confidence: low

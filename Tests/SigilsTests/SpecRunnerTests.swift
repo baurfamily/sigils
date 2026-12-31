@@ -287,6 +287,24 @@ func invalidSymbolExpectationsRemainBlocking(fields: String) throws {
     #expect(report.lowFailed == 0)
 }
 
+@Test func requestExpectationsAcceptEnumMethods() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: request enum method
+    confidence: low
+    code: '1'
+    output:
+    stack:
+      - request:
+          url: "https://example.com"
+          method: {"enum:RequestMethod": "post"}
+          headers: {record: {}}
+          body: ""
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 1)
+    #expect(report.results[0].contains("RequestMethod.post"))
+}
+
 @Test func standardStreamSpecFieldsAreDecodedWithoutBlocking() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: future standard stream

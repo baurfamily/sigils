@@ -1221,6 +1221,8 @@ fileprivate struct Parser: Sendable {
             try collectSegment()
         case ",":
             try composeTuple()
+        case "&" where position + 1 < characters.count && characters[position + 1] == "!":
+            try inlineScript(output: &output)
         case "&" where position + 1 < characters.count
             && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
             try importLibrary()
@@ -4434,6 +4436,60 @@ fileprivate struct Parser: Sendable {
             position = beforeAlias
         }
         try bind(module, named: bindingName, in: scopeID)
+    }
+
+    mutating func inlineScript(output: inout String) throws(LanguageError) {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a .sigils path to &!")
+        }
+        var segments = [identifier()]
+        while position < characters.count, characters[position] == "/" {
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach a path segment to / in an inline script")
+            }
+            segments.append(identifier())
+        }
+        let relative = segments.joined(separator: "/")
+        let file = importBaseURL.appendingPathComponent(relative).appendingPathExtension("sigils")
+            .resolvingSymlinksInPath().standardizedFileURL
+        guard FileManager.default.isReadableFile(atPath: file.path) else {
+            throw error("Cannot resolve inline script \(relative)", code: .nameLookupError)
+        }
+        let canonical = file.path
+        guard !context.activeLoads.contains(canonical) else {
+            throw error("Executing \(relative) closes an inline script cycle", code: .invalidContext)
+        }
+        guard let data = FileManager.default.contents(atPath: file.path),
+              let source = String(data: data, encoding: .utf8) else {
+            throw error("Cannot read inline script \(relative)", code: .nameLookupError)
+        }
+        context.activeLoads.append(canonical)
+        let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
+        debugger?.enterSource(file)
+        var child = Parser(
+            source: source, stack: stack.values, context: context,
+            importBase: file.deletingLastPathComponent(), sourceURL: file,
+            scopeID: scopeID, allowingFrontmatter: true,
+            debugging: debugging, taskOwner: taskOwner
+        )
+        defer {
+            stack = child.stack
+            context = child.context
+            context.activeLoads.removeAll(where: { $0 == canonical })
+            debugger?.exitSource()
+        }
+        if let lexicalError = child.lexicalError { throw lexicalError }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            if child.debugging {
+                try child.executeInstructionDebug(output: &output)
+            } else {
+                try child.executeInstruction(output: &output)
+            }
+        }
     }
 
     mutating func loadRelativeLibrary(segments: [String]) throws(LanguageError) -> Value {

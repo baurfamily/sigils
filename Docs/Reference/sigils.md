@@ -48,6 +48,7 @@ change meaning when separated or combined.
 | `:` | `:x`, `!:f` | one lexical scope outward |
 | `::` | `::x` | lexical root |
 | `&` | `&:math` | import a rune/module |
+| `&!` | `&!setup` | execute a `.sigils` file inline in the current scope and stack |
 | `=>` | `&:math =>m` | alias the imported module binding |
 | `.` | `.get`, `.true`, `record.name` | symbol or builtin case; strict field access after a value |
 | `.(...)` | `.(input)` | construct a symbol from a string expression |

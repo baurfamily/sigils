@@ -166,6 +166,12 @@ import Testing
     #expect(items.map(\.candidate.label) == ["greet"])
 }
 
+@Test func tokenizerRecognizesInlineScriptExecutionOperator() {
+    #expect(lexemes(in: "&!setup &module").contains {
+        $0.kind == .structuralOperator && $0.text == "&!"
+    })
+}
+
 @Test func completionProviderIndexesEnumDeclarations() {
     let provider = SigilsCompletionProvider()
     let source = "{.:RequestMethod<(.get, .post)}\n Reque"

@@ -513,6 +513,7 @@ public enum SigilsTokenization {
             ("!~", .invocationOperator),
             ("~!", .invocationOperator),
             ("=", .structuralOperator),
+            ("&!", .structuralOperator),
             ("&", .structuralOperator),
             ("!", .invocationOperator),
             (":", .namespaceOperator),

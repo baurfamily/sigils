@@ -90,6 +90,120 @@ long-lived task is intentionally a wait for completion.
 
 There are two distinct observations to separate.
 
+### Execution stack versus channel stack
+
+A detached task currently begins with a copied execution stack and then owns
+that stack privately. That private stack must remain inaccessible to parents
+and siblings. An interpreter may be between partial instruction effects, and
+ordinary stack operators can depend on boundaries, arity, and temporary
+values. Exposing it would let another task mutate an incomplete parser state.
+
+The more useful idea is to give each task a separate **channel stack**:
+
+- the execution stack remains private parser state;
+- the channel stack contains complete published values;
+- every write and read is atomic;
+- channel access cannot address parser temporaries;
+- ordinary published values are copied;
+- opaque handles retain explicit shared identity.
+
+This preserves the existing "task stack is copied on start" model while
+offering the Go-like ergonomics of a stack-like communication surface.
+
+A channel stack is conceptually:
+
+```sigils
+!%{ &!server } ->server
+server.stack
+```
+
+but `server.stack` should mean a controlled channel handle, not the live
+interpreter stack used to execute the server body.
+
+### Direction and queue semantics
+
+A single channel stack has two different directions:
+
+- parent-to-task input;
+- task-to-parent output.
+
+Those directions need separate handles unless the syntax supplies an explicit
+direction. Paired handles are less ambiguous:
+
+```sigils
+server.inbox
+server.outbox
+```
+
+Possible first operations are:
+
+```sigils
+"foo" server.inbox !stack:push
+server.outbox !stack:next
+server.outbox !stack:watch%{<1
+  ->message
+}>0
+```
+
+Ordinary Sigils stack operations are LIFO, while message protocols normally
+need FIFO. The proposal should therefore either:
+
+1. make this a real stack and document LIFO consumption; or
+2. call it a channel/mailbox and provide FIFO `push`/`next` operations.
+
+The second option is likely less surprising for readiness, logs, and command
+streams, but `stack:` integration may still provide a familiar operation
+vocabulary.
+
+Consumption and observation are also different:
+
+- `next`/`pop` consumes one value for one reader;
+- `watch` receives a separate cursor or subscription;
+- multiple consumers may divide a consumptive queue;
+- multiple watchers may each observe every value.
+
+### Controlled parent access
+
+The literal examples that motivated this model were:
+
+```sigils
+server.stack !stack:watch%{
+  ->message
+}
+
+"foo" =>server.stack
+```
+
+They communicate the desired ergonomics, but direct indexable storage would
+imply race-prone semantics. A first implementation should prefer operations
+that establish atomic ownership:
+
+```sigils
+"foo" server.inbox !stack:push
+server.outbox !stack:next
+server.outbox !stack:watch%{<1 ->message }>0
+```
+
+The underlying channel may still use a stack rune or stack-shaped handle, but
+directly assigning arbitrary positions should be deferred.
+
+### Channel lifecycle
+
+Inbox and outbox handles should close predictably:
+
+- producer completion closes the outbox after pending values are consumed;
+- task failure closes the outbox after ordinary failure information becomes
+  observable through the task result;
+- cancellation closes both directions and wakes pending readers;
+- a parent may close an inbox to request a graceful task shutdown;
+- reads after close report a distinct end-of-channel condition or `.null`,
+  chosen consistently across stream and task APIs.
+
+Backpressure remains unresolved. A bounded inbox can prevent runaway
+production, while an unbounded inbox is easier for the first prototype but
+permits unbounded memory growth. The language needs a clear blocking behavior
+for a full outbound channel.
+
 ### Standard-output observation
 
 A task could expose a readable stream corresponding to its captured stdout:
@@ -175,6 +289,16 @@ A small first slice could expose:
 - a bounded/unbounded policy decision;
 - close on task completion, failure, or cancellation.
 
+An equivalent stack-oriented sketch is:
+
+```sigils
+serverTask.outbox !stack:next ->ready
+"request" serverTask.inbox !stack:push
+```
+
+This keeps the message queue inspectable through a familiar handle without
+exposing the private execution stack.
+
 ## Avoiding hidden shared state
 
 Messages must not become unrestricted shared mutable state. Ordinary values
@@ -192,10 +316,12 @@ handles, not as incidental task-memory access.
    while another task performs requests.
 3. Decide output handling: inherited stdout, redirectable stdout, and stderr.
 4. Specify one-way structured events from task to observer.
-5. Add cancellation, completion, and failure behavior for pending readers.
-6. Decide whether bidirectional request/reply is required or should be built
+5. Choose FIFO channel semantics versus LIFO stack compatibility, and decide
+   consumptive reads versus independent watchers.
+6. Add cancellation, completion, and failure behavior for pending readers.
+7. Decide whether bidirectional request/reply is required or should be built
    from paired channels.
-7. Only then consider general actor-like mutable services.
+8. Only then consider general actor-like mutable services.
 
 ## Open questions
 
@@ -203,6 +329,10 @@ handles, not as incidental task-memory access.
 - Which mutable runtime structures must be synchronized before parallel frames
   are safe?
 - May a task publish after cancellation is requested?
+- Is the task-facing value a channel/mailbox, or a literal stack handle?
+- Do `push`/`next` operate FIFO while `pop` retains LIFO stack semantics?
+- Are inbox and outbox separate handles, or is direction attached to each
+  operation?
 - Are message queues unbounded, bounded, or selectable per task?
 - Does a slow observer block the producer?
 - Can multiple readers consume one stream, or do they independently observe all

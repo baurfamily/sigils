@@ -37,6 +37,27 @@ import Sigils
     #expect(error.context.fields[.string("count")] == .number(-1))
 }
 
+@Test func sessionSnapshotRestoresSymbolsAndEnums() throws {
+    var interpreter = Interpreter()
+    let result = interpreter.evaluate("""
+    {.RequestMethod<(.get: "GET", .post: "POST")}
+    .get ->plain
+    RequestMethod.get ->method
+    """)
+    #expect(result.error == nil)
+
+    var restored = try Interpreter(
+        restoringSession: interpreter.sessionSnapshotData(name: "enums")
+    )
+    let checked = restored.evaluate("""
+    [plain == .get]
+    [method == RequestMethod.get]
+    RequestMethod.get !toString
+    """)
+    #expect(checked.error == nil)
+    #expect(restored.stack.map(\.description) == [".true", ".true", "GET"])
+}
+
 @Test func sessionSnapshotRejectsAStableButDifferentLanguageVersion() throws {
     let data = try Interpreter().sessionSnapshotData()
     var object = try #require(

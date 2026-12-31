@@ -7,8 +7,20 @@ expressions, first-match conditionals, short-circuit logic, and lazy defaults.
 
 ## Dot values
 
-`.true`, `.false`, and `.null` are literal values. The dot keeps them visually
-separate from ordinary variable names such as `true`.
+`.true`, `.false`, and `.null` are canonical builtin enum cases. `Boolean`
+contains `.false` and `.true`; `NullValue` contains `.null`.
+
+Other dot names are first-class symbols:
+
+```sigils
+.get
+."get"
+.(input)
+```
+
+`.get` and `."get"` construct the same symbol. `.(input)` explicitly converts a
+string expression into a symbol. `.get` never indirectly reads a binding named
+`get`.
 
 ## Comparisons are postfix
 

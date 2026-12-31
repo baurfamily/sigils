@@ -618,6 +618,7 @@ public enum StudioCompletionKind: String, Equatable, Sendable {
     case function
     case `struct`
     case method
+    case `enum`
     case module
     case error
 }
@@ -704,11 +705,18 @@ public struct SigilsCompletionProvider: Sendable {
                 && cursor + 1 < characters.count && characters[cursor + 1] == ":"
             let isStructDeclaration = isFunctionDeclaration
                 && cursor + 1 < characters.count && characters[cursor + 1] == "#"
-            guard isFunctionDeclaration, cursor + (isExportedFunction || isStructDeclaration ? 2 : 1) <= characters.count else {
+            let isEnumDeclaration = isFunctionDeclaration
+                && cursor + 1 < characters.count && characters[cursor + 1] == "."
+            let declarationLength = isExportedFunction || isStructDeclaration
+                || isEnumDeclaration ? 2 : 1
+            guard isFunctionDeclaration, cursor + declarationLength <= characters.count else {
                 cursor += 1
                 continue
             }
-            let nameStart = cursor + (isExportedFunction || isStructDeclaration ? 2 : 1)
+            var nameStart = cursor + declarationLength
+            if isEnumDeclaration, nameStart < characters.count, characters[nameStart] == ":" {
+                nameStart += 1
+            }
             guard nameStart < characters.count, characters[nameStart].isSigilsIdentifierStart else {
                 cursor += 1
                 continue
@@ -718,9 +726,9 @@ public struct SigilsCompletionProvider: Sendable {
             let name = String(characters[nameStart..<end])
             candidates.append(
                 StudioCompletionCandidate(
-                    id: "\(isStructDeclaration ? "struct" : "function"):\(name)",
+                    id: "\(isStructDeclaration ? "struct" : isEnumDeclaration ? "enum" : "function"):\(name)",
                     label: name,
-                    kind: isStructDeclaration ? .struct : .function
+                    kind: isStructDeclaration ? .struct : isEnumDeclaration ? .enum : .function
                 )
             )
             cursor = end

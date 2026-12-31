@@ -10,7 +10,7 @@ profileResponse !console:pp
 // A reusable request object separates description from execution.
 http://127.0.0.1:8765/echo
   !http:request#(
-    method: "POST",
+    method: .post,
     headers: #(
       "Content-Type": "text/plain",
       "X-Request-ID": "sigils-demo"

@@ -179,6 +179,12 @@ public extension Interpreter {
             return lines.joined(separator: "\n")
         case .structure(let structure):
             return describeSource(.structType(structure.definition), reference: reference)
+        case .type(.enumeration(let definition)):
+            return "{.:\(definition.name)<(" + definition.cases.map { caseName in
+                let raw = definition.rawValues?[caseName].map { ": \(String(reflecting: $0))" } ?? ""
+                return ".\(caseName)\(raw)"
+            }
+                .joined(separator: ", ") + ")}"
         case .shape(let shape):
             let fields = shape.fields.map { field in
                 let optional = field.optional ? "~" : ""

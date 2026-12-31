@@ -537,13 +537,13 @@ code: |
   {parseFailure<1 !$invalid-number#() }>1
   #<(number:integer%parseNull~0$7) ->NullFields
   #<(number:integer%parseFailure~0$7) ->FailureFields
-  {#NullValue<NullFields}
+  {#NullRecovery<NullFields}
   {#FailureValue<FailureFields}
-  NullValue#(number: "bad")
+  NullRecovery#(number: "bad")
   FailureValue#(number: "bad")
 output:
 stack:
-  - "struct:NullValue": {number: 0}
+  - "struct:NullRecovery": {number: 0}
   - "struct:FailureValue": {number: 7}
 ---
 name: anonymous converter supports attached error recovery

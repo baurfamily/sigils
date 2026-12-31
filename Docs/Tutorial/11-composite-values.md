@@ -406,6 +406,78 @@ call can attach another record to override only selected values:
 Here later recursive calls inherit `limit` and retain the overridden `step`.
 An ordinary call still prepares a complete option record independently.
 
+## Enums
+
+A closed enum declares payload-free cases:
+
+```sigils
+{.RequestMethod<(.get, .post, .delete, .options, .head)}
+```
+
+Cases may declare all-or-none string raw values:
+
+```sigils
+{.RequestMethod<(
+  .get: "GET",
+  .post: "POST",
+  .head: "HEAD",
+  .options: "OPTIONS"
+)}
+```
+
+Cases can be constructed explicitly with `RequestMethod.get`. An untyped
+`.get` remains a symbol until an expected enum type coerces it:
+
+```sigils
+#<(method:RequestMethod, path:string) ->RequestShape
+#(method: .get, path: "/orders") !RequestShape
+```
+
+The result contains `RequestMethod.get`; before hydration the record contains
+the symbol `.get`. Symbols can also come from explicit string conversion:
+
+```sigils
+"get" ->input
+#(method: .(input)) !RequestShape
+```
+
+For this raw-valued enum, `"GET" !RequestMethod` converts directly to
+`RequestMethod.get`. `"get" !RequestMethod` does not: case-name lookup remains
+explicit through `.( "get" )`. If the enum declares no raw values, its case
+names are its implicit raw values, so `"get" !RequestMethod` is valid.
+
+Symbols stringify as case names without the decorative dot. Typed enum values
+stringify as their raw value, or as their case name when no raw mapping exists:
+
+```sigils
+.get !toString            // "get"
+RequestMethod.get !toString // "GET"
+```
+
+The same-name rule for comparison is contextual. An untyped symbol can match a
+case from either enum type, while two typed cases from different enum types are
+unequal:
+
+```sigils
+{.TriBoolean<(.maybe)}
+{.Decision<(.maybe)}
+
+[.maybe == Decision.maybe]            // .true
+[.maybe == TriBoolean.maybe]          // .true
+[Decision.maybe == TriBoolean.maybe]  // .false
+```
+
+Direct enum invocation performs the same strict conversion explicitly:
+
+```sigils
+.maybe !TriBoolean
+```
+
+`Boolean.true`, `Boolean.false`, and `NullValue.null` are the typed builtin
+representations of `.true`, `.false`, and `.null`. A symbol named `true` or
+`false` is canonicalized to the corresponding Boolean case when explicitly
+constructed from text.
+
 ## Distinguishing call channels
 
 Sigils keeps structured and ordinary inputs distinct. Compare:

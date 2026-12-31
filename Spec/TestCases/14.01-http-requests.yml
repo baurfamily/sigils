@@ -8,7 +8,7 @@
 # A request object is a separate immutable description:
 #
 #   http://... !http:request#(
-#     method: "POST",
+#     method: .post,
 #     headers: ...,
 #     body: "..."
 #   ) ->request
@@ -18,18 +18,29 @@
 # returns a lazy response task using the existing HTTP task behavior. A request
 # URL may instead be supplied through the attached options:
 #
-#   !http:request#(url: http://..., method: "GET")
+#   !http:request#(url: http://..., method: .get)
 #
 # Headers are an ordinary record with string keys and string values. The body
 # is UTF-8 text in this slice. Request fields are immutable; changing one
 # option constructs a new request rather than mutating a sent request.
+---
+name: HTTP exports one RequestMethod enum
+confidence: low
+code: |
+  &:http
+  http:RequestMethod.head
+  http:RequestMethod.options
+output: ""
+stack:
+  - {"enum:RequestMethod": "head"}
+  - {"enum:RequestMethod": "options"}
 ---
 name: request constructs an immutable description without sending
 confidence: low
 code: |
   &:http
   http://127.0.0.1:8765/orders
-    !http:request#(method: "POST")
+    !http:request#(method: .post)
     ->request
   request ?! 
 output:
@@ -37,7 +48,7 @@ error: type-error
 stack:
   - request:
       url: "http://127.0.0.1:8765/orders"
-      method: "POST"
+      method: {"enum:RequestMethod": "post"}
       headers: {record: {}}
       body: ""
 ---
@@ -51,7 +62,7 @@ loopback_http:
 code: |
   &:http
   http://127.0.0.1:8765/orders
-    !http:request#(method: "POST", body: "new order")
+    !http:request#(method: .post, body: "new order")
     ->request
   request !send ->response
   response.status
@@ -69,7 +80,7 @@ code: |
   &:http
   !http:request#(
     url: http://127.0.0.1:8765/orders,
-    method: "GET"
+    method: .get
   ) ->request
   request !send ->response
   response.body
@@ -82,7 +93,7 @@ code: |
   &:http
   http://127.0.0.1:8765/orders
     !http:request#(
-      method: "POST",
+      method: .post,
       headers: #(
         "Authorization": "Bearer token",
         "Content-Type": "application/json"
@@ -93,7 +104,7 @@ output:
 stack:
   - request:
       url: "http://127.0.0.1:8765/orders"
-      method: "POST"
+      method: {"enum:RequestMethod": "post"}
       headers: {record: {Authorization: "Bearer token", Content-Type: "application/json"}}
       body: "{}"
 ---
@@ -127,6 +138,11 @@ loopback_http:
 code: |
   http://127.0.0.1:8765/resource !get ->getResponse
   getResponse.status
+  http://127.0.0.1:8765/resource !head ->headResponse
+  headResponse.status
+  headResponse.body
+  http://127.0.0.1:8765/resource !options ->optionsResponse
+  optionsResponse.status
   http://127.0.0.1:8765/resource !put ->putResponse
   putResponse.status
   http://127.0.0.1:8765/resource !patch ->patchResponse
@@ -134,13 +150,13 @@ code: |
   http://127.0.0.1:8765/resource !delete ->deleteResponse
   deleteResponse.status
 output:
-stack: [200, 200, 200, 200]
+stack: [200, 200, "", 200, 200, 200, 200]
 ---
 name: request requires either a receiver URL or URL option
 confidence: low
 code: |
   &:http
-  !http:request#(method: "GET")
+  !http:request#(method: .get)
 output:
 error: argument-error
 stack:
@@ -155,12 +171,12 @@ output:
 error: argument-error
 stack: [{resource: "http://127.0.0.1:8765/a"}]
 ---
-name: request method must be a supported uppercase HTTP verb
+name: request method must be a RequestMethod case
 confidence: low
 code: |
   &:http
   http://127.0.0.1:8765/ok
-    !http:request#(method: "FETCH")
+    !http:request#(method: .fetch)
 output:
 error: argument-error
 stack: [{resource: "http://127.0.0.1:8765/ok"}]
@@ -170,7 +186,7 @@ confidence: low
 code: |
   &:http
   http://127.0.0.1:8765/ok
-    !http:request#(method: "GET", headers: #("X-Count": 2))
+    !http:request#(method: .get, headers: #("X-Count": 2))
 output:
 error: type-error
 stack: [{resource: "http://127.0.0.1:8765/ok"}]
@@ -185,7 +201,7 @@ loopback_http:
 code: |
   &:http
   http://127.0.0.1:8765/slow
-    !http:request#(method: "GET", timeoutMilliseconds: 10)
+    !http:request#(method: .get, timeoutMilliseconds: 10)
     ->request
   request !send !
 output:
@@ -201,7 +217,7 @@ loopback_http:
 code: |
   &:http
   http://127.0.0.1:8765/repeat
-    !http:request#(method: "GET")
+    !http:request#(method: .get)
     ->request
   request !send ->first
   request !send ->second

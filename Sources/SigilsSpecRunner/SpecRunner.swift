@@ -509,10 +509,12 @@ public enum SpecRunner {
         case tuple([ExpectedValue])
         case record([ExpectedField])
         case structure(String, [ExpectedField])
+        case symbol(String)
+        case enumeration(String, String)
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
         case stdioHandle(String)
-        case request(url: String, method: String, headers: [ExpectedField], body: String)
+        case request(url: String, method: ExpectedValue, headers: [ExpectedField], body: String)
         case task(String)
 
         static func == (lhs: ExpectedValue, rhs: ExpectedValue) -> Bool {
@@ -525,6 +527,11 @@ public enum SpecRunner {
             case (.structure(let leftName, let left), .structure(let rightName, let right)):
                 return leftName == rightName
                     && left.count == right.count && left.allSatisfy { right.contains($0) }
+            case (.symbol(let left), .symbol(let right)):
+                return left == right
+            case (.enumeration(let leftType, let leftCase),
+                  .enumeration(let rightType, let rightCase)):
+                return leftType == rightType && leftCase == rightCase
             case (.fileHandle(let leftLocation, let leftMode, let leftClosed),
                   .fileHandle(let rightLocation, let rightMode, let rightClosed)):
                 return leftLocation == rightLocation && leftMode == rightMode && leftClosed == rightClosed
@@ -555,6 +562,18 @@ public enum SpecRunner {
                 }
             case (.structure(let name, let expected), .structure(let instance)):
                 return name == instance.name && ExpectedValue.record(expected).matches(.record(instance.fields))
+            case (.symbol(let name), .symbol(let actual)):
+                return name == actual
+            case (.enumeration(let type, let caseName), .enumeration(let actual)):
+                return type == actual.typeName && caseName == actual.caseName
+            case (.enumeration("Boolean", "true"), .boolean(true)),
+                 (.enumeration("Boolean", "false"), .boolean(false)),
+                 (.enumeration("NullValue", "null"), .null):
+                return true
+            case (.enumeration("TaskState", let expected), .taskState(let actual)):
+                return expected == actual.rawValue
+            case (.enumeration("RequestMethod", let expected), .httpRequest(let actual)):
+                return expected.uppercased() == actual.method
             case (.fileHandle(let location, let mode, let closed), .fileHandle(let handle)):
                 return location == handle.location.uri && mode == handle.specMode && closed == handle.closed
             case (.resource(let location), .resource(let resource)):
@@ -566,7 +585,18 @@ public enum SpecRunner {
                 return state == actual.state
             case (.request(let url, let method, let headers, let body),
                   .httpRequest(let actual)):
-                return url == actual.url && method == actual.method
+                let methodMatches: Bool
+                switch method {
+                case .scalar(.string(let expected)):
+                    methodMatches = expected == actual.method
+                case .enumeration("RequestMethod", let expected):
+                    methodMatches = expected.uppercased() == actual.method
+                case .symbol(let expected):
+                    methodMatches = expected.uppercased() == actual.method
+                default:
+                    methodMatches = false
+                }
+                return url == actual.url && methodMatches
                     && body == actual.body
                     && headers.allSatisfy { header in
                         guard case .scalar(.string(let key)) = header.key,
@@ -591,6 +621,10 @@ public enum SpecRunner {
             case .structure(let name, let fields):
                 return name + "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
                     .joined(separator: ", ") + ")"
+            case .symbol(let name):
+                return ".\(name)"
+            case .enumeration(let type, let caseName):
+                return "\(type).\(caseName)"
             case .fileHandle(let location, let mode, let closed):
                 return "file-handle:(\(String(reflecting: location)), \(String(reflecting: mode)), closed: \(closed))"
             case .resource(let location):
@@ -603,7 +637,7 @@ public enum SpecRunner {
                 let headerText = headers.map {
                     "\($0.key.description): \($0.value.description)"
                 }.joined(separator: ", ")
-                return "request:(\(String(reflecting: url)), \(method), "
+                return "request:(\(String(reflecting: url)), \(method.description), "
                     + "#(\(headerText)), "
                     + String(reflecting: body) + ")"
             }
@@ -1002,6 +1036,23 @@ public enum SpecRunner {
                 if let structName { return .structure(structName, fields) }
                 return .record(fields)
             }
+            let enumName = tag.hasPrefix("enum:") ? String(tag.dropFirst("enum:".count)) : nil
+            if let enumName {
+                guard !enumName.isEmpty else {
+                    throw invalid("Expected enum type name must not be empty")
+                }
+                guard mapping[0].value.tag == Tag(.str),
+                      let caseName = mapping[0].value.string,
+                      !caseName.isEmpty else {
+                    throw invalid("Expected enum case must be one nonempty string")
+                }
+                return .enumeration(enumName, caseName)
+            }
+            if tag == "symbol", mapping[0].value.tag == Tag(.str),
+               let name = mapping[0].value.string,
+               !name.isEmpty {
+                return .symbol(name)
+            }
             if tag == "file-handle", mapping[0].value.tag == Tag(.map),
                let fields = mapping[0].value.mapping {
                 guard fields.count == 3 else {
@@ -1048,7 +1099,7 @@ public enum SpecRunner {
                     ($0.key.string!, $0.value)
                 })
                 guard let url = values["url"]?.string,
-                      let method = values["method"]?.string,
+                      let methodNode = values["method"],
                       let headersNode = values["headers"],
                       let body = values["body"]?.string else {
                     throw invalid("request requires url, method, headers, and body")
@@ -1064,7 +1115,8 @@ public enum SpecRunner {
                     ExpectedField(key: try value($0.key), value: try value($0.value))
                 }
                 return .request(
-                    url: url, method: method, headers: headerFields, body: body
+                    url: url, method: try value(methodNode),
+                    headers: headerFields, body: body
                 )
             }
             if tag == "resource", mapping[0].value.tag == Tag(.str),
@@ -1081,7 +1133,7 @@ public enum SpecRunner {
                ["pending", "running", "completed", "failed", "cancelled"].contains(state) {
                 return .task(state)
             }
-            throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
+            throw invalid("Expected composite values require a tuple sequence, record, struct, symbol, enum, or file-handle mapping")
         }
         if node.tag == Tag(.null) { return .scalar(.null) }
         if node.tag == Tag(.str), let text = node.string {
@@ -1097,7 +1149,7 @@ public enum SpecRunner {
             return .scalar(.number(number))
         }
         throw invalid(
-            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, resources, or file handles"
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, symbols, enums, resources, or file handles"
         )
     }
 

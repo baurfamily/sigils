@@ -604,7 +604,7 @@ Usage:
   sigils run <file|-> [-- args ...] Execute a UTF-8 file or STDIN
   sigils <file> [-- args ...]  Execute a UTF-8 file
   sigils - [-- args ...]        Execute STDIN
-  sigils spec [paths ...]       Run YAML cases (default: Spec/TestCases)
+  sigils spec [paths ...]       Run YAML cases (defaults to language and bundled rune specs)
   sigils runes [paths ...]      List runes below the current directory and Grimoire
   sigils --version             Print the Sigils version
   sigils --help
@@ -700,7 +700,8 @@ func main() throws -> Bool {
         }
     case "spec":
         let report = try SpecRunner.run(paths: arguments.count == 1
-                                       ? ["Spec/TestCases"] : Array(arguments.dropFirst()))
+            ? ["Spec/TestCases", "Sources/Sigils/Resources/Grimoire"]
+            : Array(arguments.dropFirst()))
         for result in report.results { writeOutput(result + "\n") }
         writeOutput("\(report.passed) passed, \(report.failed) failed; "
                     + "low confidence: \(report.lowPassed) passed, \(report.lowFailed) failed (non-blocking)\n")

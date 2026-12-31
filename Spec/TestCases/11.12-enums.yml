@@ -1,0 +1,624 @@
+# Proposed closed enums, for designer review.
+#
+# `{.Name<( .case, ... )}` declares a named enum type. The `{.` declaration
+# marker pairs with the existing `{#` struct marker, while cases retain the
+# leading-dot spelling already used by `.true`, `.false`, and `.null`.
+#
+# Before coercion, `.get` is an ordinary symbol value backed by an immutable
+# name. It does not carry an enum type. Passing that symbol through a shape or
+# struct contract can coerce it into a declared case.
+#
+# A case therefore has two observable forms:
+#
+#   .get                untyped symbol
+#   RequestMethod.get   typed enum case
+#
+# A shape field, function option, struct field, or comparison with a typed enum
+# value may provide the expected type. Without a type context, `.get` remains a
+# symbol and can be stored, compared, or passed around normally.
+#
+# `.name` always denotes symbol `name`; it is not an indirection operator for
+# a binding with that name. `."get"` constructs a symbol from string-literal
+# contents, and `.(expression)` constructs one from a computed string. This
+# keeps runtime string conversion explicit and avoids collisions between symbol
+# spelling, binding names, and enum cases.
+#
+# Boolean and null values use the same typed-case runtime model:
+#
+#   .true  == Boolean.true
+#   .false == Boolean.false
+#   .null  == NullValue.null
+#
+# `Boolean` and `NullValue` are runtime-preloaded types. They have the observable
+# behavior of system enum exports but cannot require an import.
+#
+# This proposal covers closed enums with payload-free string raw values.
+# Associated values, methods, and pattern matching remain deferred.
+#
+# Runtime fixtures use `{symbol: "get"}` for an untyped symbol and
+# `{"enum:RequestMethod": "get"}` for a coerced enum case.
+#
+# Raw values are an optional per-enum string mapping:
+#
+#   {.RequestMethod<(.get: "GET", .post: "POST")}
+#
+# If one case declares a raw value, every case must declare one and raw values
+# must be unique. An enum without raw values uses its case names as its accepted
+# textual forms. An enum with raw values accepts either its raw value or its
+# case-name value through a typed contract. The decorative dotted spelling
+# itself is never accepted as text: `".get"` is different from `"get"`.
+#
+# Stringification is intentionally not a display spelling:
+#
+#   .get !toString                  -> "get"
+#   RequestMethod.get !toString     -> "GET"  # when raw value is "GET"
+---
+name: an enum declaration binds a type without leaving a stack value
+confidence: low
+code: |
+  {.RequestMethod<(
+    .get,
+    .post,
+    .delete,
+    .options,
+    .head
+  )}
+output: ""
+stack: []
+---
+name: an enum can declare string raw values
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  RequestMethod.get
+  RequestMethod.post
+output: ""
+stack:
+  - {"enum:RequestMethod": "get"}
+  - {"enum:RequestMethod": "post"}
+---
+name: raw enum declarations require every case to have a raw value
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post)}
+error: declaration-error
+stack: []
+---
+name: enum raw values must be unique
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .getAlias: "GET")}
+error: declaration-error
+stack: []
+---
+name: an enum only accepts string raw values
+confidence: low
+code: |
+  {.RequestMethod<(.get: 1, .post: 2)}
+error: type-error
+stack: []
+---
+name: a bare enum-looking dot value is an untyped symbol
+confidence: low
+code: |
+  .get
+output: ""
+stack:
+  - {symbol: "get"}
+---
+name: an untyped symbol can be stored without inferring an enum
+confidence: low
+code: |
+  .get ->method
+  method
+output: ""
+stack:
+  - {symbol: "get"}
+---
+name: a quoted symbol uses its string contents
+confidence: low
+code: |
+  ."get"
+output: ""
+stack:
+  - {symbol: "get"}
+---
+name: a dynamic string can be explicitly converted to a symbol
+confidence: low
+code: |
+  "get" ->method
+  .(method)
+output: ""
+stack:
+  - {symbol: "get"}
+---
+name: symbol construction requires a string
+confidence: low
+code: |
+  .(42)
+error: type-error
+stack: []
+---
+name: raw enum coercion accepts the raw string
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  "GET" !RequestMethod
+output: ""
+stack:
+  - {"enum:RequestMethod": "get"}
+---
+name: raw enum coercion does not accept the case-name string
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  "get" !RequestMethod
+error: enum-value-not-found
+stack:
+  - "get"
+---
+name: enum coercion rejects dotted display strings
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  ".get" !RequestMethod
+error: enum-value-not-found
+stack:
+  - ".get"
+---
+name: enum fields accept matching raw strings directly
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  #<(method:RequestMethod) ->RequestShape
+  #(method: "GET") !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+---
+name: an enum without raw values accepts its case name as raw text
+confidence: low
+code: |
+  {.MyEnum<(.foo, .bar)}
+  "foo" !MyEnum
+  .("foo") !MyEnum
+  "foo" ->method
+  .(method) !MyEnum
+  .foo !MyEnum
+output: ""
+stack:
+  - {"enum:MyEnum": "foo"}
+  - {"enum:MyEnum": "foo"}
+  - {"enum:MyEnum": "foo"}
+  - {"enum:MyEnum": "foo"}
+---
+name: enum fields reject dotted display strings
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  #<(method:RequestMethod) ->RequestShape
+  #(method: ".get") !RequestShape
+error: type-error
+stack: []
+---
+name: a dot value never indirectly reads a binding
+confidence: low
+code: |
+  "post" ->method
+  .method
+output: ""
+stack:
+  - {symbol: "method"}
+---
+name: an enum case can be explicitly qualified
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post, .delete, .options, .head)}
+  RequestMethod.get
+  RequestMethod.post
+output: ""
+stack:
+  - {"enum:RequestMethod": "get"}
+  - {"enum:RequestMethod": "post"}
+---
+name: a symbol can be explicitly coerced to an enum
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .maybe !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion preserves a same-type case
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  TriBoolean.maybe !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion rejects a symbol outside its case set
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .always !TriBoolean
+error: type-error
+stack:
+  - {symbol: "always"}
+---
+name: enum coercion accepts a case-name string
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  "maybe" !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion accepts explicitly constructed symbols
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  .("maybe") !TriBoolean
+output: ""
+stack:
+  - {"enum:TriBoolean": "maybe"}
+---
+name: enum coercion rejects a case from another enum
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  {.Decision<(.maybe)}
+  Decision.maybe !TriBoolean
+error: type-error
+stack:
+  - {"enum:Decision": "maybe"}
+---
+name: a symbol matches same-named cases from either enum in typed comparisons
+confidence: low
+code: |
+  {.TriBoolean<(.maybe)}
+  {.Decision<(.maybe)}
+  [.maybe == Decision.maybe]
+  [.maybe == TriBoolean.maybe]
+  [Decision.maybe == TriBoolean.maybe]
+output: ""
+stack: [true, true, false]
+---
+name: symbols with the same name compare equally
+confidence: low
+code: |
+  .get .get ==
+output: ""
+stack: [true]
+---
+name: symbols with different names compare unequally
+confidence: low
+code: |
+  .get .give ==
+output: ""
+stack: [false]
+---
+name: a symbol stringifies without its decorative dot
+confidence: low
+code: |
+  .get !toString
+output: ""
+stack: ["get"]
+---
+name: symbol JSON round trips through explicit symbol reconstruction
+confidence: low
+code: |
+  &:json
+  .get !json:stringify ->encoded
+  encoded !json:parse ->name
+  .(name) ->restored
+  [.get == restored]
+output: ""
+stack: [true]
+---
+name: an enum type is a first-class type value
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod ->MethodType
+  #<(method:MethodType) ->RequestShape
+  #(method: RequestMethod.get) !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+---
+name: an enum with raw values stringifies to its raw value
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  RequestMethod.get !toString
+output: ""
+stack: ["GET"]
+---
+name: an enum without raw values stringifies to its case name
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod.get !toString
+output: ""
+stack: ["get"]
+---
+name: a raw enum round trips through JSON and typed coercion
+confidence: low
+code: |
+  &:json
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  RequestMethod.get !json:stringify ->encoded
+  encoded !json:parse ->raw
+  raw !RequestMethod ->restored
+  [restored == RequestMethod.get]
+output: ""
+stack: [true]
+---
+name: boolean literals are builtin enum cases
+confidence: low
+code: |
+  .true
+  .false
+output: ""
+stack:
+  - {"enum:Boolean": "true"}
+  - {"enum:Boolean": "false"}
+---
+name: qualified builtin boolean cases equal boolean literals
+confidence: low
+code: |
+  [.true == Boolean.true]
+  [.false == Boolean.false]
+output: ""
+stack: [true, true]
+---
+name: builtin enum cases stringify without a decorative dot
+confidence: low
+code: |
+  .true !toString
+  .false !toString
+  .null !toString
+output: ""
+stack: ["true", "false", "null"]
+---
+name: boolean-producing expressions return builtin enum cases
+confidence: low
+code: |
+  [1]
+  [1 == 1]
+output: ""
+stack:
+  - {"enum:Boolean": "true"}
+  - {"enum:Boolean": "true"}
+---
+name: text can explicitly convert to a boolean enum case
+confidence: low
+code: |
+  "true" ->answer
+  .(answer)
+output: ""
+stack:
+  - {"enum:Boolean": "true"}
+---
+name: a quoted symbol in a boolean expression coerces to Boolean
+confidence: low
+code: |
+  "false" ->answer
+  [.(answer)]
+output: ""
+stack:
+  - {"enum:Boolean": "false"}
+---
+name: a computed symbol that is not a boolean case fails in boolean context
+confidence: low
+code: |
+  "sometimes" ->answer
+  [.(answer)]
+error: type-error
+stack: []
+---
+name: null is a builtin singleton enum case
+confidence: low
+code: |
+  .null
+  NullValue.null
+output: ""
+stack:
+  - {"enum:NullValue": "null"}
+  - {"enum:NullValue": "null"}
+---
+name: a shape field provides enum case context
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post, .delete)}
+  #<(method:RequestMethod, path:string) ->RequestShape
+  #(method: .get, path: "/orders") !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+      path: "/orders"
+---
+name: an explicit string symbol can satisfy an enum contract
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  #<(method:RequestMethod) ->RequestShape
+  #(method: .("get")) !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+---
+name: a computed string symbol can satisfy an enum contract
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  #<(method:RequestMethod) ->RequestShape
+  "get" ->method
+  #(method: .(method)) !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+---
+name: an enum field accepts a matching case-name string
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  #<(method:RequestMethod) ->RequestShape
+  "get" ->method
+  #(method) !RequestShape
+output: ""
+stack:
+  - record:
+      method: {"enum:RequestMethod": "get"}
+---
+name: record construction retains an untyped symbol until hydration
+confidence: low
+code: |
+  #(method: .get, path: "/orders")
+output: ""
+stack:
+  - record:
+      method: {symbol: "get"}
+      path: "/orders"
+---
+name: a function option contract provides enum case context
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post, .delete)}
+  {:send#(method:RequestMethod)<1
+    method
+  }>1
+  "/orders" !send#(method: .post)
+output: ""
+stack:
+  - {"enum:RequestMethod": "post"}
+---
+name: a struct field provides enum case context
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  {#Request<#(method:RequestMethod, path:string)}
+  Request#(method: .get, path: "/orders")
+output: ""
+stack:
+  - "struct:Request":
+      method: {"enum:RequestMethod": "get"}
+      path: "/orders"
+---
+name: an enum value provides comparison context
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod.get ->method
+  [method == .get]
+output: ""
+stack: [true]
+---
+name: a builtin boolean case coerces a matching symbol for equality
+confidence: low
+code: |
+  .true ->value
+  [value == .true]
+output: ""
+stack: [true]
+---
+name: enum equality accepts matching textual representations
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  RequestMethod.get ->method
+  [method == "get"]
+  [method == "GET"]
+  [method == ".get"]
+output: ""
+stack: [false, true, false]
+---
+name: different cases from the same enum are unequal
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod.get RequestMethod.post ==
+output: ""
+stack: [false]
+---
+name: the same case from the same enum is equal
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod.get RequestMethod.get ==
+output: ""
+stack: [true]
+---
+name: enum cases from different types are not equal
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  {.State<(.get, .failed)}
+  RequestMethod.get State.get ==
+output: ""
+stack: [false]
+---
+name: an unknown enum case is a type error
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  RequestMethod.patch
+error: type-error
+stack: []
+---
+name: a contextual case not accepted by its enum is a type error
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  #<(method:RequestMethod) ->RequestShape
+  #(method: .delete) !RequestShape
+error: type-error
+stack: []
+---
+name: the same symbol can coerce to cases in different enum types
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  {.Operation<(.get, .give)}
+  #<(request:RequestMethod, operation:Operation) ->Options
+  #(request: .get, operation: .get) !Options
+output: ""
+stack:
+  - record:
+      request: {"enum:RequestMethod": "get"}
+      operation: {"enum:Operation": "get"}
+---
+name: an enum declaration rejects duplicate cases
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post, .get)}
+error: declaration-error
+stack: []
+---
+name: an enum declaration requires at least one case
+confidence: low
+code: |
+  {.Never<()}
+error: declaration-error
+stack: []
+---
+name: an exported enum follows root export punctuation
+confidence: low
+commentary: |
+  This case is intended for a project fixture once exported enum syntax is
+  approved. The source would place `{.:RequestMethod<(.get, .post)}` at a
+  rune's root, and an importer would refer to the qualified type as
+  http:RequestMethod and its case as http:RequestMethod.get.
+code: |
+  {.:RequestMethod<(.get, .post)}
+output: ""
+stack: []

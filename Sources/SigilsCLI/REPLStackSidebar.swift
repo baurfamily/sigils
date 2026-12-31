@@ -215,6 +215,8 @@ enum REPLStackDisplay {
         case .function: return "function"
         case .module: return "module"
         case .boolean: return "boolean"
+        case .symbol: return "symbol"
+        case .enumeration(let value): return value.typeName
         case .array: return "array"
         case .tuple: return "tuple"
         case .record: return "record"

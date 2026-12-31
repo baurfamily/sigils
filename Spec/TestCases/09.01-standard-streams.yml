@@ -191,7 +191,7 @@ code: |
   .true !toString
   #(name: "Ada") !toString
 output:
-stack: ["42", ".true", "#(name: \"Ada\")"]
+stack: ["42", "true", "#(name: \"Ada\")"]
 ---
 name: toString renders opaque standard handles
 confidence: medium

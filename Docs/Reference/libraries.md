@@ -212,7 +212,8 @@ them. `write` accepts either a string or bytes and completes synchronously.
 | --- | --- |
 | `get` | HTTP/HTTPS string or resource → lazy task producing one response record |
 | `request` | URL receiver or `url` option plus method/options → reusable request value |
-| URL `post`/`put`/`patch`/`delete` | concise method-specific request task |
+| URL `head`/`options`/`post`/`put`/`patch`/`delete` | concise method-specific request task |
+| `RequestMethod` | enum with `get`, `head`, `options`, `post`, `put`, `patch`, and `delete` |
 
 ```sigils
 &:http
@@ -229,7 +230,7 @@ An immutable request can be configured once and sent repeatedly:
 ```sigils
 http://localhost:8080/orders
   !http:request#(
-    method: "POST",
+    method: .post,
     headers: #("Content-Type": "application/json"),
     body: "{}"
   ) ->request
@@ -237,6 +238,15 @@ http://localhost:8080/orders
 request !send ->first
 request !send ->second
 ```
+
+Method options use enum context:
+
+```sigils
+!http:request#(url: http://localhost:8080/orders, method: .post)
+```
+
+`HEAD` requests produce an empty response body. Server requests retain the
+typed `method` plus the original protocol token in `methodText`.
 
 The result is a task until concrete use resolves it. `requireSuccess` behavior
 is intentionally separate from transport: 4xx and 5xx responses remain ordinary
@@ -262,7 +272,8 @@ input. It contains:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `method` | string | request method |
+| `method` | RequestMethod | parsed request method |
+| `methodText` | string | original request method token |
 | `target` | string | original request target |
 | `path` | string | target portion before `?` |
 | `query` | string | target portion after `?`, without `?` |

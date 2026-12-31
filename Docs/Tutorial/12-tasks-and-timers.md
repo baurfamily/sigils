@@ -132,7 +132,9 @@ ticks ?!
 ```
 
 Inspection returns dot lifecycle values such as `.pending`, `.running`,
-`.completed`, `.failed`, `.cancelled`, and `.stopped`.
+`.completed`, `.failed`, `.cancelled`, and `.stopped`. These are canonical
+builtin `TaskState` enum cases, so the qualified forms `TaskState.pending`
+through `TaskState.stopped` have the same values.
 
 ## Inspecting active work
 

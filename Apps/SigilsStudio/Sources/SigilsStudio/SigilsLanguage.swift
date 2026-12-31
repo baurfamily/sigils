@@ -556,6 +556,7 @@ private extension StudioCompletionKind {
         case .variable: "v.circle"
         case .function: "f.cursive"
         case .struct: "shippingbox"
+        case .enum: "list.bullet.circle"
         case .method: "m.circle"
         case .module: "folder"
         case .error: "exclamationmark.triangle"
@@ -567,6 +568,7 @@ private extension StudioCompletionKind {
         case .variable: .identifier(.variable)
         case .function: .identifier(.function)
         case .struct: .identifier(.type(.struct))
+        case .enum: .identifier(.type(.enum))
         case .method: .identifier(.method)
         case .module: .identifier(.module)
         case .error: .identifier(.type(.enum))

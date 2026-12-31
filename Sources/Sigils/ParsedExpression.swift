@@ -18,6 +18,7 @@ internal enum BinaryOperation: String, Sendable {
 internal indirect enum ParsedExpression: Sendable {
     case literal(Value, Int)
     case dot(String, Int)
+    case symbol(ParsedExpression, Int)
     case reference(String, Int, Int)
     case referenceExists(String, Int, [String], Int)
     case stack(IndexSelector, Bool, Int)

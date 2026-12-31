@@ -166,6 +166,15 @@ import Testing
     #expect(items.map(\.candidate.label) == ["greet"])
 }
 
+@Test func completionProviderIndexesEnumDeclarations() {
+    let provider = SigilsCompletionProvider()
+    let source = "{.:RequestMethod<(.get, .post)}\n Reque"
+    let items = provider.completions(in: source, at: (source as NSString).length)
+
+    #expect(items.map(\.candidate.label) == ["RequestMethod"])
+    #expect(items.first?.candidate.kind == .enum)
+}
+
 @Test func completionProviderRejectsInvalidCursors() {
     let provider = SigilsCompletionProvider()
     #expect(provider.completions(in: "value", at: -1).isEmpty)

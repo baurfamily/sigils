@@ -509,6 +509,8 @@ public enum SpecRunner {
         case tuple([ExpectedValue])
         case record([ExpectedField])
         case structure(String, [ExpectedField])
+        case symbol(String)
+        case enumeration(String, String)
         case resource(String)
         case fileHandle(location: String, mode: String, closed: Bool)
         case stdioHandle(String)
@@ -525,6 +527,11 @@ public enum SpecRunner {
             case (.structure(let leftName, let left), .structure(let rightName, let right)):
                 return leftName == rightName
                     && left.count == right.count && left.allSatisfy { right.contains($0) }
+            case (.symbol(let left), .symbol(let right)):
+                return left == right
+            case (.enumeration(let leftType, let leftCase),
+                  .enumeration(let rightType, let rightCase)):
+                return leftType == rightType && leftCase == rightCase
             case (.fileHandle(let leftLocation, let leftMode, let leftClosed),
                   .fileHandle(let rightLocation, let rightMode, let rightClosed)):
                 return leftLocation == rightLocation && leftMode == rightMode && leftClosed == rightClosed
@@ -591,6 +598,10 @@ public enum SpecRunner {
             case .structure(let name, let fields):
                 return name + "#(" + fields.map { "\($0.key.description): \($0.value.description)" }
                     .joined(separator: ", ") + ")"
+            case .symbol(let name):
+                return ".\(name)"
+            case .enumeration(let type, let caseName):
+                return "\(type).\(caseName)"
             case .fileHandle(let location, let mode, let closed):
                 return "file-handle:(\(String(reflecting: location)), \(String(reflecting: mode)), closed: \(closed))"
             case .resource(let location):
@@ -1002,6 +1013,23 @@ public enum SpecRunner {
                 if let structName { return .structure(structName, fields) }
                 return .record(fields)
             }
+            let enumName = tag.hasPrefix("enum:") ? String(tag.dropFirst("enum:".count)) : nil
+            if let enumName {
+                guard !enumName.isEmpty else {
+                    throw invalid("Expected enum type name must not be empty")
+                }
+                guard mapping[0].value.tag == Tag(.str),
+                      let caseName = mapping[0].value.string,
+                      !caseName.isEmpty else {
+                    throw invalid("Expected enum case must be one nonempty string")
+                }
+                return .enumeration(enumName, caseName)
+            }
+            if tag == "symbol", mapping[0].value.tag == Tag(.str),
+               let name = mapping[0].value.string,
+               !name.isEmpty {
+                return .symbol(name)
+            }
             if tag == "file-handle", mapping[0].value.tag == Tag(.map),
                let fields = mapping[0].value.mapping {
                 guard fields.count == 3 else {
@@ -1081,7 +1109,7 @@ public enum SpecRunner {
                ["pending", "running", "completed", "failed", "cancelled"].contains(state) {
                 return .task(state)
             }
-            throw invalid("Expected composite values require a tuple sequence, record, struct, or file-handle mapping")
+            throw invalid("Expected composite values require a tuple sequence, record, struct, symbol, enum, or file-handle mapping")
         }
         if node.tag == Tag(.null) { return .scalar(.null) }
         if node.tag == Tag(.str), let text = node.string {
@@ -1097,7 +1125,7 @@ public enum SpecRunner {
             return .scalar(.number(number))
         }
         throw invalid(
-            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, resources, or file handles"
+            "Expected stack values must be finite numbers, strings, booleans, null, arrays, tuples, records, structs, symbols, enums, resources, or file handles"
         )
     }
 

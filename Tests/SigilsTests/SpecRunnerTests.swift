@@ -226,6 +226,67 @@ func invalidSchemaFails(fields: String) throws {
     #expect(report.results[0].contains("stack expected"))
 }
 
+@Test func enumExpectationsAreDecodedForFutureLanguageValues() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: enum expectation
+    confidence: low
+    code: '1'
+    output:
+    stack:
+      - "enum:RequestMethod": get
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 1)
+    #expect(report.results[0].contains("stack expected [RequestMethod.get]"))
+}
+
+@Test func symbolExpectationsAreDecodedForFutureLanguageValues() throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: untyped symbol expectation
+    confidence: low
+    code: '1'
+    output:
+    stack:
+      - symbol: get
+    """)
+    #expect(report.failed == 0)
+    #expect(report.lowFailed == 1)
+    #expect(report.results[0].contains("stack expected [.get]"))
+}
+
+@Test(arguments: [
+    "stack: [{\"enum:\": get}]",
+    "stack: [{\"enum:RequestMethod\": \"\"}]",
+    "stack: [{\"enum:RequestMethod\": 1}]",
+])
+func invalidEnumExpectationsRemainBlocking(fields: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid enum expectation
+    confidence: low
+    code: ""
+    output:
+    \(fields)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.lowFailed == 0)
+}
+
+@Test(arguments: [
+    "stack: [{symbol: \"\"}]",
+    "stack: [{symbol: 1}]",
+])
+func invalidSymbolExpectationsRemainBlocking(fields: String) throws {
+    let report = try SpecRunner.evaluate(yaml: """
+    name: invalid symbol expectation
+    confidence: low
+    code: ""
+    output:
+    \(fields)
+    """)
+    #expect(report.failed == 1)
+    #expect(report.lowFailed == 0)
+}
+
 @Test func standardStreamSpecFieldsAreDecodedWithoutBlocking() throws {
     let report = try SpecRunner.evaluate(yaml: """
     name: future standard stream

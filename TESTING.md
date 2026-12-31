@@ -60,7 +60,10 @@ low-confidence case.
   `{tuple: [1, "two", {tuple: [3]}]}`;
 - records use `record`, for example `{record: {name: "Ada"}}`;
 - structs use a struct-name key, for example
-  `{"struct:Mammal": {sound: "Bark"}}`.
+  `{"struct:Mammal": {sound: "Bark"}}`;
+- untyped dot values use `symbol`, for example `{symbol: "get"}`;
+- enums use an enum-name key and case string, for example
+  `{"enum:RequestMethod": "get"}`.
 
 Record and struct field order is ignored. Tuple and record values may be used
 as YAML explicit keys.

@@ -80,4 +80,6 @@ RequestRouter#() ->router
 "HTTP fixture listening on http://{{server.local.address}}:{{server.local.port}}"
   !console:print
 
-server !completion !
+// if included, return the server
+// if run directly, wait on completion and block
+server (?:: !completion ! )

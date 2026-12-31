@@ -1,6 +1,12 @@
 import Foundation
 import Sigils
 
+private final class StudioRunBox: @unchecked Sendable {
+    let completion = DispatchSemaphore(value: 0)
+    var interpreter: Interpreter?
+    var run: ScriptRun?
+}
+
 public actor StudioRuntime {
     private var interpreter = Interpreter()
     private let allowsFrontmatter: Bool
@@ -16,32 +22,48 @@ public actor StudioRuntime {
     public func run(
         _ source: String, standardInput: String = "", io: StudioRunIO? = nil
     ) -> ScriptRun {
-        var freshInterpreter = Interpreter()
-        freshInterpreter.importRoot = interpreter.importRoot
-        freshInterpreter.sourceURL = interpreter.sourceURL
-        freshInterpreter.allowsFrontmatter = allowsFrontmatter
-        freshInterpreter.interactivePrelude = false
-        freshInterpreter.standardInput = standardInput
-        freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }
-        freshInterpreter.standardOutputFlusher = io.map { io in { io.flushOutput($0) } }
-        freshInterpreter.standardErrorFlusher = io.map { io in { io.flushStandardError($0) } }
-        freshInterpreter.standardInputCancellation = io.map { io in { io.isCancelled } }
-        let result = freshInterpreter.evaluate(source)
+        let importRoot = interpreter.importRoot
+        let sourceURL = interpreter.sourceURL
+        let box = StudioRunBox()
+        let thread = Thread {
+            var freshInterpreter = Interpreter()
+            freshInterpreter.importRoot = importRoot
+            freshInterpreter.sourceURL = sourceURL
+            freshInterpreter.allowsFrontmatter = self.allowsFrontmatter
+            freshInterpreter.interactivePrelude = false
+            freshInterpreter.standardInput = standardInput
+            freshInterpreter.standardInputReader = io.map { io in { io.readLine() } }
+            freshInterpreter.standardOutputFlusher = io.map { io in { io.flushOutput($0) } }
+            freshInterpreter.standardErrorFlusher = io.map { io in { io.flushStandardError($0) } }
+            freshInterpreter.standardInputCancellation = io.map { io in { io.isCancelled } }
+            let result = freshInterpreter.evaluate(source)
+            box.run = ScriptRun.snapshot(
+                stack: freshInterpreter.stack, bindings: freshInterpreter.variables,
+                output: result.output,
+                standardError: result.standardError, diagnostic: result.error?.description,
+                notices: result.diagnostics, warnings: result.warnings,
+                handledErrors: result.handledErrors,
+                completeOutput: io?.flushedOutput ?? "",
+                completeStandardError: io?.flushedStandardError ?? "",
+                diagnosticURL: result.error?.sourceURL,
+                diagnosticLine: result.error?.line,
+                diagnosticColumn: result.error?.column,
+                fallbackSourceURL: freshInterpreter.sourceURL,
+                tasks: freshInterpreter.taskSnapshots()
+            )
+            box.interpreter = freshInterpreter
+            box.completion.signal()
+        }
+        thread.name = "Sigils Studio run"
+        thread.stackSize = 8 * 1024 * 1024
+        thread.start()
+        box.completion.wait()
+        guard let freshInterpreter = box.interpreter, let run = box.run else {
+            preconditionFailure("Studio run thread did not publish its result")
+        }
         interpreter = freshInterpreter
         consolePreloaded = false
-        return ScriptRun.snapshot(
-            stack: interpreter.stack, bindings: interpreter.variables, output: result.output,
-            standardError: result.standardError, diagnostic: result.error?.description,
-            notices: result.diagnostics, warnings: result.warnings,
-            handledErrors: result.handledErrors,
-            completeOutput: io?.flushedOutput ?? "",
-            completeStandardError: io?.flushedStandardError ?? "",
-            diagnosticURL: result.error?.sourceURL,
-            diagnosticLine: result.error?.line,
-            diagnosticColumn: result.error?.column,
-            fallbackSourceURL: interpreter.sourceURL,
-            tasks: interpreter.taskSnapshots()
-        )
+        return run
     }
 
     public func evaluate(_ source: String) -> ScriptRun {

@@ -39,7 +39,7 @@ the matching chapter.
     - Regex literals, captures, matching, splitting, and replacement
 13. **Tasks and asynchronous execution**
     - Task creation, suspension, completion, cancellation, callbacks, task-local
-      execution, delays, and recurring timers
+       execution, delays, recurring timers, and proposed parallel scheduling
 14. **Networking**
     - Task-backed HTTP requests, structured responses, cancellation, timeouts,
       and transport failures

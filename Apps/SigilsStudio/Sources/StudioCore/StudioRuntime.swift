@@ -28,6 +28,7 @@ public actor StudioRuntime {
         let thread = Thread {
             var freshInterpreter = Interpreter()
             freshInterpreter.importRoot = importRoot
+            freshInterpreter.stdoutSupportsANSI = true
             freshInterpreter.sourceURL = sourceURL
             freshInterpreter.allowsFrontmatter = self.allowsFrontmatter
             freshInterpreter.interactivePrelude = false
@@ -67,6 +68,7 @@ public actor StudioRuntime {
     }
 
     public func evaluate(_ source: String) -> ScriptRun {
+        interpreter.stdoutSupportsANSI = true
         if !consolePreloaded {
             for prelude in ["&:stack", "&:console"] {
                 let preload = interpreter.executeInteractive(prelude)

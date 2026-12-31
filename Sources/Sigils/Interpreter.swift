@@ -7656,7 +7656,12 @@ fileprivate struct Parser: Sendable {
                         gateParser.context.scopes[gateScope]?.bindings[name] = value
                     }
                 } else {
-                    matches = actual == expected
+                    guard case .boolean(let equal) = try gateParser.evaluateOperation(
+                        .equal, left: actual, right: expected
+                    ) else {
+                        preconditionFailure("Enum equality did not produce a boolean")
+                    }
+                    matches = equal
                 }
             }
             if !matches { return nil }

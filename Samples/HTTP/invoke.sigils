@@ -1,0 +1,12 @@
+#!sigils
+
+&:time
+
+//start server
+&!routing-server ->server
+
+// run the client examples
+&!client
+
+// stop server task
+server !-

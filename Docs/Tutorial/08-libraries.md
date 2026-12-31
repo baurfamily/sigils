@@ -55,6 +55,52 @@ The importer can call `double` but cannot see `helper`.
 Libraries run once per canonical path in an empty root scope. Values left on
 their execution stack are discarded.
 
+## Inline scripts
+
+Use `&!name` to execute `name.sigils` inline in the caller's current program:
+
+```sigils
+&!setup
+&!scripts/client
+```
+
+Unlike `&name`, this does not create a module binding or isolated scope.
+Bindings and stack values produced by the script continue in the caller, and
+output is emitted normally. A script may be executed repeatedly, and nested
+imports resolve relative to the included file's directory.
+
+```sigils
+// setup.sigils
+40 ->count
+
+// invoke.sigils
+&!setup
+count 2 +
+```
+
+`&!` requires a `.sigils` file and never falls back to a same-named `.rune`.
+Direct and indirect execution cycles are errors.
+
+## Root execution context
+
+`?::` reports whether code belongs to the original execution document:
+
+```sigils
+?:: // .true at the CLI/Studio entrypoint
+```
+
+Imported `.rune` files and `.sigils` files run with `&!` report `.false`. A
+directly executed `.rune` reports `.true`, so a reusable library can protect
+standalone diagnostics or examples:
+
+```sigils
+{:value<0 42 }>1
+
+(?:: !value !console:pp)
+```
+
+`(?:: body)` is shorthand for executing `body` only when `?::` is true.
+
 ## Standard set
 
 ```sigils

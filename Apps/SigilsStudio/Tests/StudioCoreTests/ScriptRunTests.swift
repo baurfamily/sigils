@@ -352,3 +352,12 @@ import Foundation
     #expect(run.stack.map(\.text) == ["42"])
     #expect(run.warnings.isEmpty)
 }
+
+@Test func studioRuntimeEnablesANSIConsoleOutput() async {
+    let runtime = StudioRuntime(importRoot: FileManager.default.temporaryDirectory)
+    let run = await runtime.run("&:console\n#(name: \"Ada\") !console:pp")
+    #expect(run.diagnostic == nil)
+    #expect(run.output.contains("\u{1B}[2m"))
+    #expect(run.output.contains("\u{1B}[96m"))
+    #expect(run.output.contains("\u{1B}[0m"))
+}

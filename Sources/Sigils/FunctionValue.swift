@@ -209,6 +209,8 @@ internal struct FunctionContext: Sendable {
     var loadedModules: [String: Value] = [:]
     /// Canonical paths currently mid-load, for import cycle detection.
     var activeLoads: [String] = []
+    var rootDocumentURL: URL?
+    var hasRootDocument = false
     /// Non-fatal channel: import-time library output diverts here.
     var diagnostics = ""
     /// Recoverable errors that were successfully handled during this execution.

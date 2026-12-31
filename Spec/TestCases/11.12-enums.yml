@@ -523,6 +523,36 @@ code: |
 output: ""
 stack: [true]
 ---
+name: enum symbol comparisons work in dispatch gates
+confidence: low
+code: |
+  {.RequestMethod<(.get, .post)}
+  {route<1
+    #/ ?@0.method:.get /
+    "matched"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  #(method: RequestMethod.get) !route
+output:
+stack: ["matched"]
+---
+name: enum raw strings work in dispatch gates
+confidence: low
+code: |
+  {.RequestMethod<(.get: "GET", .post: "POST")}
+  {route<1
+    #/ ?@0.method:"GET" /
+    "matched"
+  }>1
+  {route<1
+    "fallback"
+  }>1
+  #(method: RequestMethod.get) !route
+output:
+stack: ["matched"]
+---
 name: a builtin boolean case coerces a matching symbol for equality
 confidence: low
 code: |

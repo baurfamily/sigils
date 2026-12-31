@@ -132,6 +132,7 @@ public struct ScriptRun: Sendable {
         }
         var interpreter = Interpreter()
         interpreter.importRoot = importRoot
+        interpreter.stdoutSupportsANSI = true
         interpreter.allowsFrontmatter = allowsFrontmatter
         let result = interpreter.evaluate(source)
         return snapshot(

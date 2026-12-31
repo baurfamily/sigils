@@ -1093,7 +1093,12 @@ fileprivate struct Parser: Sendable {
             )
         }
         self.stack = EvaluationStack(stack)
-        self.context = context
+        var initializedContext = context
+        if !initializedContext.hasRootDocument {
+            initializedContext.hasRootDocument = true
+            initializedContext.rootDocumentURL = sourceURL
+        }
+        self.context = initializedContext
         self.importBase = importBase
         self.sourceURL = sourceURL
         self.scopeID = scopeID
@@ -1151,6 +1156,10 @@ fileprivate struct Parser: Sendable {
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "$" {
                 try recoveryBoundary(output: &output)
+            } else if position + 3 < characters.count, characters[position + 1] == "?",
+                      characters[position + 2] == ":", characters[position + 3] == ":",
+                      isRootQueryEnd(at: position + 4) {
+                try rootConditional(output: &output)
             } else if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
             } else if try looksLikeTupleLiteral() {
@@ -1160,6 +1169,12 @@ fileprivate struct Parser: Sendable {
             }
         case "?":
             position += 1
+            if isRootQueryEnd(at: position + 2) && position + 1 < characters.count,
+               characters[position] == ":", characters[position + 1] == ":" {
+                position += 2
+                stack.append(.boolean(isRootExecution))
+                return
+            }
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
             } else if position < characters.count, characters[position] == "#" {
@@ -1221,6 +1236,8 @@ fileprivate struct Parser: Sendable {
             try collectSegment()
         case ",":
             try composeTuple()
+        case "&" where position + 1 < characters.count && characters[position + 1] == "!":
+            try inlineScript(output: &output)
         case "&" where position + 1 < characters.count
             && (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":"):
             try importLibrary()
@@ -4409,13 +4426,13 @@ fileprivate struct Parser: Sendable {
             defaultName = identifier()
             module = try loadSystemLibrary(named: defaultName)
         } else {
-            var segments = [identifier()]
+            var segments = [errorIdentifier()]
             while position < characters.count, characters[position] == "/" {
                 position += 1
                 guard position < characters.count, isIdentifierStart(characters[position]) else {
                     throw error("Attach a path segment to / in an import")
                 }
-                segments.append(identifier())
+                segments.append(errorIdentifier())
             }
             defaultName = segments[segments.count - 1]
             module = try loadRelativeLibrary(segments: segments)
@@ -4434,6 +4451,60 @@ fileprivate struct Parser: Sendable {
             position = beforeAlias
         }
         try bind(module, named: bindingName, in: scopeID)
+    }
+
+    mutating func inlineScript(output: inout String) throws(LanguageError) {
+        position += 2
+        guard position < characters.count, isIdentifierStart(characters[position]) else {
+            throw error("Attach a .sigils path to &!")
+        }
+        var segments = [errorIdentifier()]
+        while position < characters.count, characters[position] == "/" {
+            position += 1
+            guard position < characters.count, isIdentifierStart(characters[position]) else {
+                throw error("Attach a path segment to / in an inline script")
+            }
+            segments.append(errorIdentifier())
+        }
+        let relative = segments.joined(separator: "/")
+        let file = importBaseURL.appendingPathComponent(relative).appendingPathExtension("sigils")
+            .resolvingSymlinksInPath().standardizedFileURL
+        guard FileManager.default.isReadableFile(atPath: file.path) else {
+            throw error("Cannot resolve inline script \(relative)", code: .nameLookupError)
+        }
+        let canonical = file.path
+        guard !context.activeLoads.contains(canonical) else {
+            throw error("Executing \(relative) closes an inline script cycle", code: .invalidContext)
+        }
+        guard let data = FileManager.default.contents(atPath: file.path),
+              let source = String(data: data, encoding: .utf8) else {
+            throw error("Cannot read inline script \(relative)", code: .nameLookupError)
+        }
+        context.activeLoads.append(canonical)
+        let debugger = debugging ? ExecutionSession.DebuggerTrace.current : nil
+        debugger?.enterSource(file)
+        var child = Parser(
+            source: source, stack: stack.values, context: context,
+            importBase: file.deletingLastPathComponent(), sourceURL: file,
+            scopeID: scopeID, allowingFrontmatter: true,
+            debugging: debugging, taskOwner: taskOwner
+        )
+        defer {
+            stack = child.stack
+            context = child.context
+            context.activeLoads.removeAll(where: { $0 == canonical })
+            debugger?.exitSource()
+        }
+        if let lexicalError = child.lexicalError { throw lexicalError }
+        while let next = child.nextPosition {
+            child.position = next
+            child.instructionStart = next
+            if child.debugging {
+                try child.executeInstructionDebug(output: &output)
+            } else {
+                try child.executeInstruction(output: &output)
+            }
+        }
     }
 
     mutating func loadRelativeLibrary(segments: [String]) throws(LanguageError) -> Value {
@@ -5448,7 +5519,12 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         var expression: ParsedExpression
-        if characters[position] == "?", position + 1 < characters.count,
+        if position + 2 < characters.count,
+           characters[position] == "?", characters[position + 1] == ":",
+           characters[position + 2] == ":", isRootQueryEnd(at: position + 3) {
+            position += 3
+            expression = .rootContext(start)
+        } else if characters[position] == "?", position + 1 < characters.count,
            (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":") {
             expression = try existenceExpression()
         } else if characters[position] == "@" {
@@ -5958,6 +6034,9 @@ fileprivate struct Parser: Sendable {
                 return .taskState(TaskState(rawValue: timer.status)!)
             }
             throw error("Task state inspection requires a task or timer", code: .typeError)
+        case .rootContext(let start):
+            instructionStart = start
+            return .boolean(isRootExecution)
         case .pop(let start):
             instructionStart = start
             let position = evaluation.values.count - 1 - evaluation.popCount
@@ -6132,7 +6211,7 @@ fileprivate struct Parser: Sendable {
         case .defaultValue(let source, let fallback, _):
             collectStackOperandStyles(source, stack: &stack, pop: &pop)
             collectStackOperandStyles(fallback, stack: &stack, pop: &pop)
-        case .literal, .dot, .reference, .referenceExists:
+        case .literal, .dot, .rootContext, .reference, .referenceExists:
             break
         }
     }
@@ -6595,6 +6674,29 @@ fileprivate struct Parser: Sendable {
             return true
         }
         return false
+    }
+
+    mutating func rootConditional(output: inout String) throws(LanguageError) {
+        let end = try balancedEnd(from: position)
+        position += 4
+        if isRootExecution {
+            try executeBody(position..<end, output: &output)
+        }
+        position = end + 1
+    }
+
+    var isRootExecution: Bool {
+        switch (context.rootDocumentURL, sourceURL) {
+        case (nil, nil): return true
+        case let (expected?, actual?): return expected == actual
+        default: return false
+        }
+    }
+
+    func isRootQueryEnd(at position: Int) -> Bool {
+        guard position < characters.count else { return true }
+        return characters[position].isWhitespace
+            || ")]},<>=%!&|+*/~?-".contains(characters[position])
     }
 
     mutating func enumDefinition() throws(LanguageError)
@@ -7600,7 +7702,12 @@ fileprivate struct Parser: Sendable {
                         gateParser.context.scopes[gateScope]?.bindings[name] = value
                     }
                 } else {
-                    matches = actual == expected
+                    guard case .boolean(let equal) = try gateParser.evaluateOperation(
+                        .equal, left: actual, right: expected
+                    ) else {
+                        preconditionFailure("Enum equality did not produce a boolean")
+                    }
+                    matches = equal
                 }
             }
             if !matches { return nil }
@@ -8463,7 +8570,7 @@ fileprivate struct Parser: Sendable {
         case .binary(_, let left, let right, _):
             return expressionContainsInvocation(left)
                 || expressionContainsInvocation(right)
-        case .literal, .dot, .reference, .referenceExists, .stack, .stackCount:
+        case .literal, .dot, .rootContext, .reference, .referenceExists, .stack, .stackCount:
             return false
         }
     }
@@ -8492,7 +8599,7 @@ fileprivate struct Parser: Sendable {
         case .binary(_, let left, let right, _), .defaultValue(let left, let right, _):
             return expressionContainsConsumingStackOperand(left)
                 || expressionContainsConsumingStackOperand(right)
-        case .literal, .dot, .reference, .referenceExists, .stackCount, .taskState:
+        case .literal, .dot, .rootContext, .reference, .referenceExists, .stackCount, .taskState:
             return false
         }
     }

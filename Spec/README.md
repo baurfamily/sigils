@@ -26,7 +26,8 @@ the matching chapter.
 7. **Recursion and carried state**
    - Recursive invocation, lexical state, and depth limits
 8. **Imports and libraries**
-   - Imports, comments, rune metadata, and library isolation
+   - Imports, comments, rune metadata, library isolation, inline scripts, and
+     root execution context
 9. **Files and interactive I/O**
    - File handles, standard streams, process arguments and environment,
      prompting, random integers, and pretty display
@@ -39,7 +40,7 @@ the matching chapter.
     - Regex literals, captures, matching, splitting, and replacement
 13. **Tasks and asynchronous execution**
     - Task creation, suspension, completion, cancellation, callbacks, task-local
-      execution, delays, and recurring timers
+       execution, delays, recurring timers, and proposed parallel scheduling
 14. **Networking**
     - Task-backed HTTP requests, structured responses, cancellation, timeouts,
       and transport failures

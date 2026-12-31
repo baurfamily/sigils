@@ -1,0 +1,200 @@
+# Proposed inline script execution, for designer review.
+#
+# `&name` imports an isolated `.rune` module. `&!name` instead resolves
+# `name.sigils` and executes that file inline in the caller's current lexical
+# scope and stack. It is source inclusion with runtime execution, not an import
+# of a value or module.
+#
+# Inline scripts:
+#
+# - retain the caller's stack, bindings, and lexical scope;
+# - use their own directory as the base for nested imports and inline scripts;
+# - may execute repeatedly and are not module-cached;
+# - do not create or bind a module value;
+# - propagate output and failures;
+# - participate in the ordinary cycle detector.
+#
+# The `!` is attached to `&`. System `&:name` and detached `!` retain their
+# existing meanings. `&!` only resolves `.sigils`; it does not fall back to a
+# same-named `.rune`.
+---
+name: an inline script shares the caller stack and scope
+confidence: low
+files:
+  setup.sigils: |
+    top 2 + ->result
+code: |
+  40 ->top
+  &!setup
+  result
+output:
+stack: [42]
+---
+name: definitions from an inline script remain visible
+confidence: low
+files:
+  helpers.sigils: |
+    {double<1 2 * }>1
+code: |
+  &!helpers
+  21 !double
+output:
+stack: [42]
+---
+name: an inline script does not create a module binding
+confidence: low
+files:
+  setup.sigils: |
+    42 ->answer
+code: |
+  &!setup
+  ?setup
+output:
+stack: [false]
+---
+name: output and stack values from an inline script continue at the call site
+confidence: low
+files:
+  say.sigils: |
+    "from script" !print
+    7
+code: |
+  1
+  &!say
+  2 +
+output: |
+  from script
+stack: [1, 9]
+---
+name: an inline script may execute repeatedly
+confidence: low
+files:
+  bump.sigils: |
+    count 1 + ->count
+code: |
+  0 ->count
+  &!bump
+  &!bump
+  count
+output:
+stack: [2]
+---
+name: inline execution resolves nested scripts relative to the included file
+confidence: low
+files:
+  nested/start.sigils: |
+    &!steps/one
+    value
+  nested/steps/one.sigils: |
+    21 ->value
+code: |
+  &!nested/start
+output:
+stack: [21]
+---
+name: relative rune imports inside an inline script use the script directory
+confidence: low
+files:
+  nested/main.sigils: |
+    &mathy
+    21 !mathy:double
+  nested/mathy.rune: |
+    {:double<1 2 * }>1
+code: |
+  &!nested/main
+output:
+stack: [42]
+---
+name: inline execution accepts nested path separators
+confidence: low
+files:
+  scripts/setup.sigils: |
+    7 ->value
+code: |
+  &!scripts/setup
+  value
+output:
+stack: [7]
+---
+name: inline execution accepts hyphens in script names
+confidence: low
+files:
+  routing-server.sigils: |
+    42
+code: |
+  &!routing-server
+output:
+stack: [42]
+---
+name: inline execution requires the sigils extension
+confidence: low
+files:
+  only.rune: |
+    {:value 42 }>1
+code: |
+  &!only
+error: name-lookup-error
+stack: []
+---
+name: a missing inline script is a name lookup error
+confidence: low
+code: |
+  99
+  &!missing
+error: name-lookup-error
+stack: [99]
+---
+name: an inline script failure propagates after earlier inline effects
+confidence: low
+files:
+  partial.sigils: |
+    7 ->value
+    missing
+code: |
+  99
+  &!partial
+error: undefined-variable
+stack: [99]
+---
+name: a direct inline cycle is rejected
+confidence: low
+files:
+  loop.sigils: |
+    &!loop
+code: |
+  &!loop
+error: invalid-context
+stack: []
+---
+name: an indirect inline cycle is rejected
+confidence: low
+files:
+  first.sigils: |
+    &!second
+  second.sigils: |
+    &!first
+code: |
+  &!first
+error: invalid-context
+stack: []
+---
+name: an inline script may not import itself through its own relative rune tree
+confidence: low
+files:
+  main.sigils: |
+    &mathy
+    !mathy:value
+  mathy.rune: |
+    &!main
+    {:value 42 }>1
+code: |
+  &!main
+error: invalid-context
+stack: []
+---
+name: detached ampersand bang syntax remains an error
+confidence: low
+code: |
+  & !setup
+error: syntax-error
+stack: []

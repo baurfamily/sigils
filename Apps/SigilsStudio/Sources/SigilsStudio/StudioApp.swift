@@ -4,6 +4,29 @@ import Combine
 import SwiftUI
 import StudioCore
 
+private struct ANSIConsoleText: View {
+    let source: String
+
+    init(_ source: String) {
+        self.source = source
+    }
+
+    var body: some View {
+        ANSIText.spans(in: source).reduce(Text("")) { result, span in
+            var text = Text(span.text)
+            switch span.colour {
+            case .brightGreen: text = text.foregroundColor(.green)
+            case .brightYellow: text = text.foregroundColor(.yellow)
+            case .brightMagenta: text = text.foregroundColor(.purple)
+            case .brightCyan: text = text.foregroundColor(.cyan)
+            case .defaultColour: break
+            }
+            if span.dim { text = text.foregroundColor(.secondary) }
+            return result + text
+        }
+    }
+}
+
 @main
 struct StudioApp: App {
     @NSApplicationDelegateAdaptor(StudioAppDelegate.self) private var appDelegate
@@ -583,7 +606,7 @@ struct WorkspaceView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(workspace.displayedTranscript)
+                            ANSIConsoleText(workspace.displayedTranscript)
                             if workspace.isTesting {
                                 Text("Running tests...")
                                     .foregroundStyle(.secondary)
@@ -817,7 +840,7 @@ struct WorkspaceView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             if workspace.isRunning {
                                 if !workspace.consoleTranscript.isEmpty {
-                                    Text(workspace.consoleTranscript)
+                                    ANSIConsoleText(workspace.consoleTranscript)
                                 }
                                 Label(
                                     workspace.isAwaitingRunInput
@@ -830,7 +853,7 @@ struct WorkspaceView: View {
                                       systemImage: "play.fill")
                                     .foregroundStyle(.secondary)
                             } else if let result, !workspace.runOutputCleared {
-                                if !result.output.isEmpty { Text(result.output) }
+                                if !result.output.isEmpty { ANSIConsoleText(result.output) }
                                 if !result.notices.isEmpty {
                                     Text(result.notices).foregroundStyle(.secondary)
                                 }

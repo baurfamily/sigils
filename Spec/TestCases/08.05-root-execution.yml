@@ -1,0 +1,107 @@
+# Proposed root-execution context, for designer review.
+#
+# `?::` is a boolean query reporting whether the current parser belongs to
+# the original top-level execution document. The CLI entrypoint, Studio Run
+# source, and a directly executed `.rune` report .true. A `.rune` imported into
+# another source reports .false. A `.sigils` file executed with &! reports
+# .false.
+#
+# `(?:: body)` is convenience syntax for:
+#
+#   (? [?::] body)
+#
+# The conditional form executes only in the root document. It requires ordinary
+# conditional body syntax and does not introduce a new lexical scope.
+---
+name: the primary execution source is at the root
+confidence: low
+code: |
+  ?::
+output:
+stack: [true]
+---
+name: root query composes as an ordinary expression operand
+confidence: low
+code: |
+  [?:: == .true]
+output:
+stack: [true]
+---
+name: inline scripts are not at the root
+confidence: low
+files:
+  child.sigils: |
+    ?::
+code: |
+  &!child
+output:
+stack: [false]
+---
+name: inline script code can branch on root context
+confidence: low
+files:
+  child.sigils: |
+    (? [?::] "root" "inline")
+code: |
+  &!child
+output:
+stack: ["inline"]
+---
+name: imported runes are not at the root
+confidence: low
+files:
+  library.rune: |
+    {:isRoot ?:: }>1
+code: |
+  &library
+  !library:isRoot
+output:
+stack: [false]
+---
+name: a directly executed rune is at the root
+confidence: low
+files:
+  tool.rune: |
+    ?::
+invoke: tool.rune
+output:
+stack: [true]
+---
+name: root conditional sugar executes at the root
+confidence: low
+code: |
+  (?:: 42)
+output:
+stack: [42]
+---
+name: root conditional sugar skips an inline child
+confidence: low
+files:
+  child.sigils: |
+    (?:: 42)
+code: |
+  99
+  &!child
+output:
+stack: [99]
+---
+name: a root-only block can protect standalone startup behavior
+confidence: low
+files:
+  server.rune: |
+    {:value 42 }>1
+    (?:: "running standalone")
+code: |
+  &server
+  !server:value
+output:
+stack: [42]
+---
+name: root conditional sugar shares the surrounding lexical scope
+confidence: low
+code: |
+  1 ->value
+  (?:: 2 ->value)
+  value
+output:
+stack: [2]

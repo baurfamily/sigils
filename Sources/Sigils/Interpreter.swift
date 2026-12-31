@@ -4411,13 +4411,13 @@ fileprivate struct Parser: Sendable {
             defaultName = identifier()
             module = try loadSystemLibrary(named: defaultName)
         } else {
-            var segments = [identifier()]
+            var segments = [errorIdentifier()]
             while position < characters.count, characters[position] == "/" {
                 position += 1
                 guard position < characters.count, isIdentifierStart(characters[position]) else {
                     throw error("Attach a path segment to / in an import")
                 }
-                segments.append(identifier())
+                segments.append(errorIdentifier())
             }
             defaultName = segments[segments.count - 1]
             module = try loadRelativeLibrary(segments: segments)
@@ -4443,13 +4443,13 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count, isIdentifierStart(characters[position]) else {
             throw error("Attach a .sigils path to &!")
         }
-        var segments = [identifier()]
+        var segments = [errorIdentifier()]
         while position < characters.count, characters[position] == "/" {
             position += 1
             guard position < characters.count, isIdentifierStart(characters[position]) else {
                 throw error("Attach a path segment to / in an inline script")
             }
-            segments.append(identifier())
+            segments.append(errorIdentifier())
         }
         let relative = segments.joined(separator: "/")
         let file = importBaseURL.appendingPathComponent(relative).appendingPathExtension("sigils")

@@ -116,6 +116,16 @@ code: |
 output:
 stack: [7]
 ---
+name: inline execution accepts hyphens in script names
+confidence: low
+files:
+  routing-server.sigils: |
+    42
+code: |
+  &!routing-server
+output:
+stack: [42]
+---
 name: inline execution requires the sigils extension
 confidence: low
 files:

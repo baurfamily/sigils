@@ -84,7 +84,9 @@ review even when a case is low confidence.
 `Brainstorming` contains proposals and historical alternatives. It is not
 authoritative behavior.
 
-Run the complete suite with:
+Builtin rune specs may live beside their `.rune` in
+`Sources/Sigils/Resources/Grimoire`. Run the complete language and bundled-rune
+suite with:
 
 ```sh
 swift run sigils spec

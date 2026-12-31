@@ -26,7 +26,7 @@ the matching chapter.
 7. **Recursion and carried state**
    - Recursive invocation, lexical state, and depth limits
 8. **Imports and libraries**
-   - Imports, comments, rune metadata, and library isolation
+   - Imports, comments, rune metadata, library isolation, and inline scripts
 9. **Files and interactive I/O**
    - File handles, standard streams, process arguments and environment,
      prompting, random integers, and pretty display

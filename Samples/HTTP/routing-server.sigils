@@ -30,29 +30,29 @@
   }>1
 
   {:process<1
-    #/ ?@0.method:"GET", ?@0.path:"/profile" /
+    #/ ?@0.method:.get, ?@0.path:"/profile" /
     ->request
     #(name: "Ada", role: "engineer", active: .true) 200 !!response
   }>1
 
   {:process<1
-    #/ ?@0.method:"GET", ?@0.path:"/slow" /
+    #/ ?@0.method:.get, ?@0.path:"/slow" /
     ->request
     !time:delay#(milliseconds: 200) !
     #(ready: .true) 200 !!response
   }>1
 
   {:process<1
-    #/ ?@0.method:"POST", ?@0.path:"/echo" /
+    #/ ?@0.method:.post, ?@0.path:"/echo" /
     ->request
     request.headers^@"content-type" ->contentType
     request.headers^@"x-request-id" ->requestId
-    #(method: request.method, body: request.text, contentType, requestId)
+    #(method: request.methodText, body: request.text, contentType, requestId)
       201 !!response
   }>1
 
   {:process<1
-    #/ ?@0.method:"GET", ?@0.path:/^\/name\/(?<name>\w+)$/ /
+    #/ ?@0.method:.get, ?@0.path:/^\/name\/(?<name>\w+)$/ /
     ->request
     #(name, role: "member", active: .true) 200 !!response
   }>1

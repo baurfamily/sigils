@@ -595,10 +595,12 @@ internal enum SessionSnapshotCodec {
                 "id": definition.identity.uuidString,
                 "name": definition.name,
                 "cases": definition.cases,
+                "rawValues": definition.rawValues as Any? ?? NSNull(),
                 "builtin": definition.builtin.map {
                     switch $0 {
                     case .boolean: "boolean"
                     case .null: "null"
+                    case .taskState: "taskState"
                     }
                 } as Any? ?? NSNull(),
             ]
@@ -1125,6 +1127,7 @@ internal enum SessionSnapshotCodec {
                 switch raw {
                 case "boolean": builtin = .boolean
                 case "null": builtin = .null
+                case "taskState": builtin = .taskState
                 default:
                     throw SessionSnapshotError.invalidSnapshot(
                         "Session builtin enum kind is invalid"
@@ -1136,7 +1139,9 @@ internal enum SessionSnapshotCodec {
                 )
             }
             return EnumDefinition(
-                identity: identity, name: name, cases: cases, builtin: builtin
+                identity: identity, name: name, cases: cases,
+                rawValues: object["rawValues"] as? [String: String],
+                builtin: builtin
             )
         }
 

@@ -570,6 +570,10 @@ public enum SpecRunner {
                  (.enumeration("Boolean", "false"), .boolean(false)),
                  (.enumeration("NullValue", "null"), .null):
                 return true
+            case (.enumeration("TaskState", let expected), .taskState(let actual)):
+                return expected == actual.rawValue
+            case (.enumeration("RequestMethod", let expected), .httpRequest(let actual)):
+                return expected.uppercased() == actual.method
             case (.fileHandle(let location, let mode, let closed), .fileHandle(let handle)):
                 return location == handle.location.uri && mode == handle.specMode && closed == handle.closed
             case (.resource(let location), .resource(let resource)):

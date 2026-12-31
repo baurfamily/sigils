@@ -71,19 +71,19 @@ code: |
 output:
 stack: ["word=hello"]
 ---
-name: interpolation formats booleans with their literal spelling
+name: interpolation formats booleans using their raw values
 confidence: high
 code: |
   "truth={{.true}}, false={{.false}}"
 output:
-stack: ["truth=.true, false=.false"]
+stack: ["truth=true, false=false"]
 ---
-name: interpolation formats null as empty text
+name: interpolation formats null using its raw value
 confidence: high
 code: |
   "before{{.null}}after"
 output:
-stack: ["beforeafter"]
+stack: ["beforenullafter"]
 ---
 name: interpolation formats arrays and tuples with their display forms
 confidence: high
@@ -160,12 +160,12 @@ code: |
 error: undefined-variable
 stack: [99]
 ---
-name: interpolation can format an expression that evaluates to null
+name: interpolation formats expressions that evaluate to null
 confidence: high
 code: |
   99 "prefix {{[1 / 0]}} suffix"
 output:
-stack: [99, "prefix  suffix"]
+stack: [99, "prefix null suffix"]
 ---
 name: invalid interpolation formatting preserves the caller stack
 confidence: high

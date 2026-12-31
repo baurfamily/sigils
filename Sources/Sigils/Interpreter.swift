@@ -163,6 +163,7 @@ public enum ErrorCode: String, Sendable {
     case ambiguousCall = "ambiguous-call"
     case dispatchMatchError = "dispatch-match-error"
     case declarationError = "declaration-error"
+    case enumValueNotFound = "enum-value-not-found"
     case initializationError = "initialization-error"
     case immutableStructUpdate = "immutable-struct-update"
     case invalidContext = "invalid-context"
@@ -2782,10 +2783,19 @@ fileprivate struct Parser: Sendable {
         case ("open", .resource):
             break
         case ("get", .resource),
+            ("head", .resource),
+            ("options", .resource),
              ("post", .resource),
              ("put", .resource),
              ("patch", .resource),
-             ("delete", .resource):
+             ("delete", .resource),
+             ("get", .string),
+             ("head", .string),
+             ("options", .string),
+             ("post", .string),
+             ("put", .string),
+             ("patch", .string),
+             ("delete", .string):
             break
         case ("send", .httpRequest):
             break
@@ -2830,7 +2840,7 @@ fileprivate struct Parser: Sendable {
             stack.append(.task(task))
             return .fixed(1)
         case .resource(let location):
-            if ["get", "post", "put", "patch", "delete"].contains(method) {
+            if ["get", "head", "options", "post", "put", "patch", "delete"].contains(method) {
                 guard location.uri.hasPrefix("http://")
                         || location.uri.hasPrefix("https://") else {
                     return nil
@@ -2941,6 +2951,72 @@ fileprivate struct Parser: Sendable {
             }
             _ = stack.removeLast()
             stack.append(.fileHandle(handle))
+            return .fixed(1)
+        case .string(let text):
+            guard text.hasPrefix("http://") || text.hasPrefix("https://"),
+                  let url = URL(string: text), url.host != nil else {
+                return nil
+            }
+            let timeout: Int
+            var headers: [String: String] = [:]
+            var body = ""
+            if position < characters.count, characters[position] == "#" {
+                let options = try structInputExpression(depth: 0)
+                guard case .record(let record) = try evaluateExpression(options),
+                      record.fields.count <= 3,
+                      record.fields.keys.allSatisfy({
+                          [.string("timeoutMilliseconds"), .string("headers"), .string("body")]
+                              .contains($0)
+                      }) else {
+                    throw error("HTTP method options are invalid", code: .argumentError)
+                }
+                if let supplied = record.fields[.string("timeoutMilliseconds")] {
+                    guard case .number(let number) = supplied,
+                          let parsed = Int(exactly: number), parsed > 0 else {
+                        throw error(
+                            "HTTP methods require positive integer timeoutMilliseconds",
+                            code: .argumentError
+                        )
+                    }
+                    timeout = parsed
+                } else {
+                    timeout = 30_000
+                }
+                if let supplied = record.fields[.string("headers")] {
+                    guard case .record(let record) = supplied else {
+                        throw error("HTTP headers require a record", code: .typeError)
+                    }
+                    for (key, value) in record.fields {
+                        guard case .string(let name) = key,
+                              case .string(let text) = value else {
+                            throw error(
+                                "HTTP header names and values must be strings",
+                                code: .typeError
+                            )
+                        }
+                        headers[name] = text
+                    }
+                }
+                if let supplied = record.fields[.string("body")] {
+                    guard case .string(let suppliedBody) = supplied else {
+                        throw error("HTTP body must be a string", code: .typeError)
+                    }
+                    body = suppliedBody
+                }
+            } else {
+                timeout = 30_000
+            }
+            _ = stack.removeLast()
+            let task = TaskValue(external: true)
+            context.pendingTasks.append(task)
+            HTTPClient.send(
+                HTTPClient.request(
+                    url: url.absoluteString, method: method.uppercased(),
+                    headers: headers, body: body, timeoutMilliseconds: timeout
+                ),
+                task: task, sourceURL: sourceURL
+            )
+            stack.append(.task(task))
             return .fixed(1)
         case .fileHandle(let handle):
             guard !handle.closed else {
@@ -3840,6 +3916,8 @@ fileprivate struct Parser: Sendable {
             }
             return number
         case .string(let string): return string
+        case .symbol(let name): return name
+        case .enumeration(let enumeration): return enumeration.rawValue
         case .array(let values): return try values.map(jsonObject)
         case .record(let record):
             var object: [String: Any] = [:]
@@ -3854,7 +3932,7 @@ fileprivate struct Parser: Sendable {
             return try jsonObject(from: .record(structure.fields))
         case .tuple(let values):
             return try values.map(jsonObject)
-        case .symbol, .enumeration, .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
+        case .bytes, .regex, .function, .module, .type, .shape, .fenceTemplate,
              .errorType, .structType, .error, .resource, .fileHandle, .stdioHandle,
              .task, .timer, .taskState, .tcpListener, .tcpStream, .httpRequest,
              .boundary:
@@ -4637,6 +4715,7 @@ fileprivate struct Parser: Sendable {
             let key = "native:http"
             if let cached = context.loadedModules[key] { return cached }
             var table: [String: Value] = [
+                    "RequestMethod": .type(.enumeration(.requestMethod)),
                     "get": .function(nativeFunction(
                         named: "get", kind: .httpGet, outputs: .fixed(1),
                         options: [
@@ -4658,9 +4737,11 @@ fileprivate struct Parser: Sendable {
                                 converter: nil, recovery: nil
                             ),
                             StructOption(
-                                name: "method", typeName: "string", type: .string,
+                                name: "method", typeName: "RequestMethod",
+                                type: .enumeration(.requestMethod),
                                 optional: true, defaultValue: nil,
-                                literalDefault: .string("GET"), converter: nil,
+                                literalDefault: EnumDefinition.requestMethod.value(named: "get"),
+                                converter: nil,
                                 recovery: nil
                             ),
                             StructOption(
@@ -4685,6 +4766,11 @@ fileprivate struct Parser: Sendable {
                         inputs: .shared
                     )),
                 ]
+            let moduleIdentity = UUID()
+            let partialModule = Value.module(ModuleValue(
+                identity: moduleIdentity, name: name, table: table
+            ))
+            context.loadedModules[key] = partialModule
             var roots: [URL] = []
             if let override = ProcessInfo.processInfo.environment["SIGILS_GRIMOIRE"] {
                 roots.append(URL(fileURLWithPath: override))
@@ -4700,7 +4786,7 @@ fileprivate struct Parser: Sendable {
                 }
             }
             let module = Value.module(ModuleValue(
-                identity: UUID(), name: name, table: table
+                identity: moduleIdentity, name: name, table: table
             ))
             context.loadedModules[key] = module
             return module
@@ -5280,14 +5366,18 @@ fileprivate struct Parser: Sendable {
                                 : lhs.caseName != rhs.caseName)
             case (.enumeration(let enumeration), .symbol(let name)),
                  (.symbol(let name), .enumeration(let enumeration)):
-                guard let prepared = enumeration.definition.value(named: name),
-                      prepared == (left == .symbol(name) ? .enumeration(enumeration) : left) else {
+                guard let coerced = enumeration.definition.value(named: name) else {
                     throw error(
                         "Symbol .\(name) is not a case of \(enumeration.definition.name)",
                         code: .typeError
                     )
                 }
-                return .boolean(operation == .equal)
+                let typed = Value.enumeration(enumeration)
+                return .boolean(operation == .equal ? coerced == typed : coerced != typed)
+            case (.enumeration(let enumeration), .string(let rawValue)),
+                 (.string(let rawValue), .enumeration(let enumeration)):
+                let matches = enumeration.definition.rawValue(for: enumeration.caseName) == rawValue
+                return .boolean(operation == .equal ? matches : !matches)
             case (.number, .number), (.string, .string), (.bytes, .bytes), (.symbol, .symbol),
                  (.boolean, .boolean),
                  (.record, .record), (.structure, .structure), (.stdioHandle, .stdioHandle),
@@ -6523,6 +6613,9 @@ fileprivate struct Parser: Sendable {
         position += 2
         skipWhitespace()
         var cases: [String] = []
+        var rawValues: [String: String]? = nil
+        var hasRawValue = false
+        var hasImplicitCase = false
         var seen: Set<String> = []
         guard position < characters.count, characters[position] != ")" else {
             throw error("An enum requires at least one case", code: .declarationError)
@@ -6540,6 +6633,27 @@ fileprivate struct Parser: Sendable {
             }
             cases.append(caseName)
             skipWhitespace()
+            if position < characters.count, characters[position] == ":" {
+                hasRawValue = true
+                position += 1
+                skipWhitespace()
+                guard position < characters.count,
+                      characterStartsWithQuote(characters[position]) else {
+                    throw error("Enum raw values must be strings", code: .typeError)
+                }
+                guard case .string(let rawValue) = try scalar() else {
+                    throw error("Enum raw values must be strings", code: .typeError)
+                }
+                var values = rawValues ?? [:]
+                guard !values.values.contains(rawValue) else {
+                    throw error("Duplicate enum raw value \(rawValue)", code: .declarationError)
+                }
+                values[caseName] = rawValue
+                rawValues = values
+                skipWhitespace()
+            } else {
+                hasImplicitCase = true
+            }
             if position < characters.count, characters[position] == ")" {
                 position += 1
                 break
@@ -6558,7 +6672,13 @@ fileprivate struct Parser: Sendable {
             throw error("Unterminated enum definition")
         }
         position += 1
-        return (EnumDefinition(name: name, cases: cases), exported)
+        if hasRawValue && hasImplicitCase {
+            throw error(
+                "Every enum case requires a raw value once raw values are used",
+                code: .declarationError
+            )
+        }
+        return (EnumDefinition(name: name, cases: cases, rawValues: rawValues), exported)
     }
 
     mutating func structDefinition() throws(LanguageError)
@@ -7052,8 +7172,13 @@ fileprivate struct Parser: Sendable {
             throw error("Enum cast requires a receiver", code: .stackUnderflow)
         }
         guard let value = LanguageType.enumeration(definition).prepare(input) else {
+            let code: ErrorCode = {
+                if case .string = input { return .enumValueNotFound }
+                return .typeError
+            }()
             throw error(
-                "Value cannot be converted to \(definition.name)", code: .typeError
+                "\(definition.name) has no value for \(input.description)",
+                code: code
             )
         }
         _ = stack.removeLast()
@@ -8714,8 +8839,8 @@ fileprivate struct Parser: Sendable {
                     code: .argumentError
                 )
             }
-            guard case .string(let method) = function.captured["method"],
-                  ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method) else {
+            guard case .enumeration(let method) = function.captured["method"],
+                  method.definition == .requestMethod else {
                 throw error("Unsupported HTTP method", code: .argumentError)
             }
             guard case .record(let headerRecord) = function.captured["headers"] else {
@@ -8738,7 +8863,7 @@ fileprivate struct Parser: Sendable {
             }
             if receiverURL != nil { _ = stack.popLast() }
             stack.append(.httpRequest(HTTPClient.request(
-                url: url, method: method, headers: headers,
+                url: url, method: method.caseName.uppercased(), headers: headers,
                 body: body, timeoutMilliseconds: timeout
             )))
         case .httpGet:
@@ -8911,7 +9036,20 @@ fileprivate struct Parser: Sendable {
                 stack.append(.string(resolved.description))
                 break
             }
-            stack.append(.string(input.description))
+            switch input {
+            case .symbol(let name):
+                stack.append(.string(name))
+            case .enumeration(let enumeration):
+                stack.append(.string(enumeration.rawValue))
+            case .boolean(let boolean):
+                stack.append(.string(boolean ? "true" : "false"))
+            case .null:
+                stack.append(.string("null"))
+            case .taskState(let state):
+                stack.append(.string(state.rawValue))
+            default:
+                stack.append(.string(input.description))
+            }
         case .bytesFromArray:
             guard let input = stack.last else {
                 throw error("bytes:fromArray requires an array", code: .stackUnderflow)
@@ -9889,10 +10027,13 @@ fileprivate struct Parser: Sendable {
         }
         switch value {
         case .string(let text): return text
-        case .symbol, .enumeration, .number, .boolean, .array, .tuple, .record, .shape, .structure,
+        case .symbol(let name): return name
+        case .enumeration(let enumeration): return enumeration.rawValue
+        case .boolean(let boolean): return boolean ? "true" : "false"
+        case .null: return "null"
+        case .number, .array, .tuple, .record, .shape, .structure,
              .bytes, .resource, .stdioHandle, .taskState, .httpRequest,
              .tcpListener, .tcpStream: return value.description
-        case .null: return ""
         case .function, .module, .type, .errorType, .structType, .fenceTemplate, .error, .boundary, .fileHandle,
              .regex, .task, .timer:
             throw error("This value cannot be interpolated", code: .typeError)

@@ -414,6 +414,17 @@ A closed enum declares payload-free cases:
 {.RequestMethod<(.get, .post, .delete, .options, .head)}
 ```
 
+Cases may declare all-or-none string raw values:
+
+```sigils
+{.RequestMethod<(
+  .get: "GET",
+  .post: "POST",
+  .head: "HEAD",
+  .options: "OPTIONS"
+)}
+```
+
 Cases can be constructed explicitly with `RequestMethod.get`. An untyped
 `.get` remains a symbol until an expected enum type coerces it:
 
@@ -430,11 +441,17 @@ the symbol `.get`. Symbols can also come from explicit string conversion:
 #(method: .(input)) !RequestShape
 ```
 
-A plain string is not implicitly converted:
+For this raw-valued enum, `"GET" !RequestMethod` converts directly to
+`RequestMethod.get`. `"get" !RequestMethod` does not: case-name lookup remains
+explicit through `.( "get" )`. If the enum declares no raw values, its case
+names are its implicit raw values, so `"get" !RequestMethod` is valid.
+
+Symbols stringify as case names without the decorative dot. Typed enum values
+stringify as their raw value, or as their case name when no raw mapping exists:
 
 ```sigils
-"get" ->method
-#(method) !RequestShape // type error
+.get !toString            // "get"
+RequestMethod.get !toString // "GET"
 ```
 
 The same-name rule for comparison is contextual. An untyped symbol can match a

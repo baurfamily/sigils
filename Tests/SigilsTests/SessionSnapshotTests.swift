@@ -40,7 +40,7 @@ import Sigils
 @Test func sessionSnapshotRestoresSymbolsAndEnums() throws {
     var interpreter = Interpreter()
     let result = interpreter.evaluate("""
-    {.RequestMethod<(.get, .post)}
+    {.RequestMethod<(.get: "GET", .post: "POST")}
     .get ->plain
     RequestMethod.get ->method
     """)
@@ -52,9 +52,10 @@ import Sigils
     let checked = restored.evaluate("""
     [plain == .get]
     [method == RequestMethod.get]
+    RequestMethod.get !toString
     """)
     #expect(checked.error == nil)
-    #expect(restored.stack.map(\.description) == [".true", ".true"])
+    #expect(restored.stack.map(\.description) == [".true", ".true", "GET"])
 }
 
 @Test func sessionSnapshotRejectsAStableButDifferentLanguageVersion() throws {

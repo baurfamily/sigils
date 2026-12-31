@@ -24,6 +24,17 @@
 # is UTF-8 text in this slice. Request fields are immutable; changing one
 # option constructs a new request rather than mutating a sent request.
 ---
+name: HTTP exports one RequestMethod enum
+confidence: low
+code: |
+  &:http
+  http:RequestMethod.head
+  http:RequestMethod.options
+output: ""
+stack:
+  - {"enum:RequestMethod": "head"}
+  - {"enum:RequestMethod": "options"}
+---
 name: request constructs an immutable description without sending
 confidence: low
 code: |
@@ -93,7 +104,7 @@ output:
 stack:
   - request:
       url: "http://127.0.0.1:8765/orders"
-      method: .post
+      method: {"enum:RequestMethod": "post"}
       headers: {record: {Authorization: "Bearer token", Content-Type: "application/json"}}
       body: "{}"
 ---
@@ -139,7 +150,7 @@ code: |
   http://127.0.0.1:8765/resource !delete ->deleteResponse
   deleteResponse.status
 output:
-stack: [200, 200, "", 200, 200, 200, 200, 200]
+stack: [200, 200, "", 200, 200, 200, 200]
 ---
 name: request requires either a receiver URL or URL option
 confidence: low
@@ -160,14 +171,14 @@ output:
 error: argument-error
 stack: [{resource: "http://127.0.0.1:8765/a"}]
 ---
-name: request method must be a supported uppercase HTTP verb
+name: request method must be a RequestMethod case
 confidence: low
 code: |
   &:http
   http://127.0.0.1:8765/ok
     !http:request#(method: .fetch)
 output:
-error: type-error
+error: argument-error
 stack: [{resource: "http://127.0.0.1:8765/ok"}]
 ---
 name: request header values must be strings

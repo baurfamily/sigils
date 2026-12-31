@@ -172,7 +172,7 @@ name: inequality remains distinct from adjacent print invocation
 confidence: high
 code: |
   1 2<>!print
-output: ".true"
+output: "true"
 stack: []
 ---
 name: mismatched inequality types report a type error

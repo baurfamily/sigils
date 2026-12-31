@@ -474,4 +474,4 @@ code: |
   "aa" ->source
   "{{ &:regex source /a{2}/ !regex:isMatch }}"
 output:
-stack: [".true"]
+stack: ["true"]

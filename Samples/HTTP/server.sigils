@@ -20,20 +20,20 @@
 )%{<1
   ->request
   !(?
-    [[request.method == "GET"] && [request.path == "/profile"]] {
+    [[request.method == .get] && [request.path == "/profile"]] {
       #(name: "Ada", role: "engineer", active: .true) 200 !response
     }
-    [[request.method == "POST"] && [request.path == "/echo"]] {
+    [[request.method == .post] && [request.path == "/echo"]] {
       request.headers^@"content-type" ->contentType
       request.headers^@"x-request-id" ->requestId
       #(
-        method: request.method,
+        method: request.methodText,
         body: request.text,
         contentType: contentType,
         requestId: requestId
       ) 201 !response
     }
-    [[request.method == "GET"] && [request.path == "/slow"]] {
+    [[request.method == .get] && [request.path == "/slow"]] {
       !time:delay#(milliseconds: 200) !
       #(ready: .true) 200 !response
     }

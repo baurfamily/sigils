@@ -172,6 +172,15 @@ import Testing
     })
 }
 
+@Test func tokenizerRecognizesRootExecutionContext() {
+    #expect(lexemes(in: "?:: (?:: 42)").contains {
+        $0.kind == .structuralOperator && $0.text == "?::"
+    })
+    #expect(lexemes(in: "(?:: 42)").contains {
+        $0.kind == .structuralOperator && $0.text == "(?::"
+    })
+}
+
 @Test func completionProviderIndexesEnumDeclarations() {
     let provider = SigilsCompletionProvider()
     let source = "{.:RequestMethod<(.get, .post)}\n Reque"

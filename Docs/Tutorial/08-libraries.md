@@ -81,6 +81,26 @@ count 2 +
 `&!` requires a `.sigils` file and never falls back to a same-named `.rune`.
 Direct and indirect execution cycles are errors.
 
+## Root execution context
+
+`?::` reports whether code belongs to the original execution document:
+
+```sigils
+?:: // .true at the CLI/Studio entrypoint
+```
+
+Imported `.rune` files and `.sigils` files run with `&!` report `.false`. A
+directly executed `.rune` reports `.true`, so a reusable library can protect
+standalone diagnostics or examples:
+
+```sigils
+{:value<0 42 }>1
+
+(?:: !value !console:pp)
+```
+
+`(?:: body)` is shorthand for executing `body` only when `?::` is true.
+
 ## Standard set
 
 ```sigils

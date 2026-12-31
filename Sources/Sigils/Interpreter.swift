@@ -1093,7 +1093,12 @@ fileprivate struct Parser: Sendable {
             )
         }
         self.stack = EvaluationStack(stack)
-        self.context = context
+        var initializedContext = context
+        if !initializedContext.hasRootDocument {
+            initializedContext.hasRootDocument = true
+            initializedContext.rootDocumentURL = sourceURL
+        }
+        self.context = initializedContext
         self.importBase = importBase
         self.sourceURL = sourceURL
         self.scopeID = scopeID
@@ -1151,6 +1156,10 @@ fileprivate struct Parser: Sendable {
         case "(":
             if position + 1 < characters.count, characters[position + 1] == "$" {
                 try recoveryBoundary(output: &output)
+            } else if position + 3 < characters.count, characters[position + 1] == "?",
+                      characters[position + 2] == ":", characters[position + 3] == ":",
+                      isRootQueryEnd(at: position + 4) {
+                try rootConditional(output: &output)
             } else if position + 1 < characters.count, characters[position + 1] == "?" {
                 _ = try conditional(output: &output)
             } else if try looksLikeTupleLiteral() {
@@ -1160,6 +1169,12 @@ fileprivate struct Parser: Sendable {
             }
         case "?":
             position += 1
+            if isRootQueryEnd(at: position + 2) && position + 1 < characters.count,
+               characters[position] == ":", characters[position + 1] == ":" {
+                position += 2
+                stack.append(.boolean(isRootExecution))
+                return
+            }
             if position < characters.count, characters[position] == "[" {
                 try loopTest()
             } else if position < characters.count, characters[position] == "#" {
@@ -5504,7 +5519,12 @@ fileprivate struct Parser: Sendable {
         guard position < characters.count else { throw error("Expected an expression operand") }
         let start = position
         var expression: ParsedExpression
-        if characters[position] == "?", position + 1 < characters.count,
+        if position + 2 < characters.count,
+           characters[position] == "?", characters[position + 1] == ":",
+           characters[position + 2] == ":", isRootQueryEnd(at: position + 3) {
+            position += 3
+            expression = .rootContext(start)
+        } else if characters[position] == "?", position + 1 < characters.count,
            (isIdentifierStart(characters[position + 1]) || characters[position + 1] == ":") {
             expression = try existenceExpression()
         } else if characters[position] == "@" {
@@ -6014,6 +6034,9 @@ fileprivate struct Parser: Sendable {
                 return .taskState(TaskState(rawValue: timer.status)!)
             }
             throw error("Task state inspection requires a task or timer", code: .typeError)
+        case .rootContext(let start):
+            instructionStart = start
+            return .boolean(isRootExecution)
         case .pop(let start):
             instructionStart = start
             let position = evaluation.values.count - 1 - evaluation.popCount
@@ -6188,7 +6211,7 @@ fileprivate struct Parser: Sendable {
         case .defaultValue(let source, let fallback, _):
             collectStackOperandStyles(source, stack: &stack, pop: &pop)
             collectStackOperandStyles(fallback, stack: &stack, pop: &pop)
-        case .literal, .dot, .reference, .referenceExists:
+        case .literal, .dot, .rootContext, .reference, .referenceExists:
             break
         }
     }
@@ -6651,6 +6674,29 @@ fileprivate struct Parser: Sendable {
             return true
         }
         return false
+    }
+
+    mutating func rootConditional(output: inout String) throws(LanguageError) {
+        let end = try balancedEnd(from: position)
+        position += 4
+        if isRootExecution {
+            try executeBody(position..<end, output: &output)
+        }
+        position = end + 1
+    }
+
+    var isRootExecution: Bool {
+        switch (context.rootDocumentURL, sourceURL) {
+        case (nil, nil): return true
+        case let (expected?, actual?): return expected == actual
+        default: return false
+        }
+    }
+
+    func isRootQueryEnd(at position: Int) -> Bool {
+        guard position < characters.count else { return true }
+        return characters[position].isWhitespace
+            || ")]},<>=%!&|+*/~?-".contains(characters[position])
     }
 
     mutating func enumDefinition() throws(LanguageError)
@@ -8524,7 +8570,7 @@ fileprivate struct Parser: Sendable {
         case .binary(_, let left, let right, _):
             return expressionContainsInvocation(left)
                 || expressionContainsInvocation(right)
-        case .literal, .dot, .reference, .referenceExists, .stack, .stackCount:
+        case .literal, .dot, .rootContext, .reference, .referenceExists, .stack, .stackCount:
             return false
         }
     }
@@ -8553,7 +8599,7 @@ fileprivate struct Parser: Sendable {
         case .binary(_, let left, let right, _), .defaultValue(let left, let right, _):
             return expressionContainsConsumingStackOperand(left)
                 || expressionContainsConsumingStackOperand(right)
-        case .literal, .dot, .reference, .referenceExists, .stackCount, .taskState:
+        case .literal, .dot, .rootContext, .reference, .referenceExists, .stackCount, .taskState:
             return false
         }
     }

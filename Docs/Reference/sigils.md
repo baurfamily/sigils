@@ -18,6 +18,7 @@ change meaning when separated or combined.
 | `!!method` | `!!describe` | call a sibling method on the current struct receiver |
 | `->` | `5 ->x` | arrow pushes the top value into a binding |
 | `?->` | `5 ?->x` | question asks to inspect/store without consuming |
+| `?::` | `?::`, `(?:: body)` | root-execution query or root-only body |
 | `@` | `@1` | access “at” a live-stack position from the top |
 | `?@` | `?@1` | copy from an “at” position |
 | <code>&#124;</code> | <code>99 &#124; 1 2</code> | a wall/boundary on the stack |

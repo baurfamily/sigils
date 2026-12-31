@@ -41,7 +41,8 @@ name: inline script code can branch on root context
 confidence: low
 files:
   child.sigils: |
-    (? [?::] "root" "inline")
+    (? [?::] "root")
+    (?! [?::] "inline")
 code: |
   &!child
 output:
@@ -51,7 +52,7 @@ name: imported runes are not at the root
 confidence: low
 files:
   library.rune: |
-    {:isRoot ?:: }>1
+    {:isRoot<0 ?:: }>1
 code: |
   &library
   !library:isRoot
@@ -89,7 +90,7 @@ name: a root-only block can protect standalone startup behavior
 confidence: low
 files:
   server.rune: |
-    {:value 42 }>1
+    {:value<0 42 }>1
     (?:: "running standalone")
 code: |
   &server
